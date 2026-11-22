@@ -19,6 +19,7 @@ Unity에서 직접 빌드하고 다른 Windows PC로 옮기는 안내입니다. 
 스토어 제출·외부 배포에는 개발 빌드가 아니라 **Knockbox → Build → Windows Release (배포용)**을 씁니다(2026-11-21).
 
 - 제품 정보는 PlayerSettings 값입니다: 회사 **WOMBAT**, 제품 **KnockBox**, 버전 **0.1.0**(Edit → Project Settings → Player). 버전을 올릴 때는 여기의 Version만 바꾸고 빌드합니다. 폴더·ZIP 이름에 버전이 들어갑니다.
+- 실행 파일 아이콘은 `Assets/_Project/Art/UI/KnockBox_AppIcon.png`(1024×1024 투명 PNG)를 사용합니다. PlayerSettings의 기본 아이콘과 Standalone 1024/512/256/128/64/48/32/16 슬롯에 연결했습니다(2026-11-22). **다음 빌드부터 적용될 설정**이며, 기존에 만든 EXE나 업로드한 빌드의 아이콘은 바뀌지 않습니다. 새 빌드 후 Windows에서 실제 아이콘을 확인합니다.
 - 결과: `Builds/Release/KnockBox_버전_Windows/`(실행 파일 `KnockBox.exe`)와 같은 이름의 `.zip`. 같은 버전으로 다시 만들면 그 폴더·ZIP을 지우고 새로 만듭니다.
 - 개발 빌드와 다른 점: 디버그 단축키(O/P 즉사, K/L 결과 공간 등)·자동 진행 인수·화면의 Development Build 표시가 빠지고, 게임 폴더에 온라인 입력 기록·예측 진단 CSV를 남기지 않습니다. 배포하지 않는 `*_BurstDebugInformation_DoNotShip` 폴더는 지웁니다.
 - 외부 자료 고지(`Paperlogy_OFL.txt`, `HSJiptokki_NOTICE.txt`, `Box2D_MIT.txt`)를 빌드 안 `Licenses/`에 넣습니다. 고지 원본은 [docs/licenses](../licenses/ASSET_RIGHTS.md)에 있고, 파일이 없으면 빌드가 실패합니다.

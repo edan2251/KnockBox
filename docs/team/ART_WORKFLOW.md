@@ -40,6 +40,8 @@
 
 ### 메인·로비·VS·카드·결과
 
+실행 파일용 아이콘은 `Art/UI/KnockBox_AppIcon.png`입니다(2026-11-22). 승인된 노란 캐릭터 얼굴의 1024×1024 투명 PNG를 기본·Standalone PlayerSettings에 연결했습니다. Texture Type은 Default, 알파 투명 사용, 밉맵 없음, 기본 플랫폼은 1024·무압축입니다. Windows 아이콘 크기는 Unity가 이 원본에서 만듭니다. 아이콘 변경은 다음 빌드에 반영되며 메인 로고·캐릭터 표현은 바꾸지 않습니다.
+
 - **메인·로비:** `Prefabs/Frontend/MainAndLobby.prefab`의 Text, Image, RectTransform을 편집합니다. 현재 KNOCKBOX 로고는 텍스트입니다. 별도 완성 로고 이미지가 아닙니다.
 - **VS·카드·결과:** `Prefabs/Frontend/DuelCardsResult.prefab`을 공유합니다. 캐릭터·패널도 함께 사용합니다. 배경과 명판 일부는 `FrontendGraphic` 메시로 그리며 PNG 한 장으로 되어 있지 않습니다.
 - **경기 HUD·보유 카드:** `Prefabs/Frontend/GameplayHud.prefab`, `AcquiredCards.prefab`에서 편집합니다. 플레이어와 준비 상태에 따라 색상이 실행 중 바뀔 수 있습니다.
