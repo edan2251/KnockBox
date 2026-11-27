@@ -76,7 +76,7 @@ namespace Knockbox.Tests.EditMode
         [Test] public void SavedReopenedMapAndMainTrialUseSameRopeRulesAndLineEndpoints()
         {
             var h=Add();h.Graph=false;h.Mode=RopeBreakMode.LegacyTension;h.Breakable=true;h.BreakForce=420;h.Length=5;h.LocalAnchor=new Vector2(.3f,.65f);
-            string folder="Assets/_Project/LocalOnly/Map_CP3_Validation/Run_"+Guid.NewGuid().ToString("N");MaintenanceSceneMigration.EnsureFolder(folder);
+            string folder="Assets/_Project/LocalOnly/Map_CP3_Validation/Run_"+Guid.NewGuid().ToString("N");TestAssetFolders.EnsureFolder(folder);
             string path=folder+"/Rope_Map.asset";AssetDatabase.CreateAsset(d,path);MapAuthoringOperations.Save(a);
             var expected=a.ReadOrderedRopes();uint hash=d.ToArena().ComputeGeometryChecksum();
             h.Length=9;Assert.IsTrue(MapAuthoringOperations.HasUnsavedPlacement(a));
@@ -122,7 +122,7 @@ namespace Knockbox.Tests.EditMode
         public System.Collections.IEnumerator SavedRopeMapStaysReadyAfterEditorUpdatesAndReimport()
         {
             var r=Add();r.transform.position+=Vector3.up*.25f;MapRopeTools.FitTooShort(a);
-            string folder="Assets/_Project/LocalOnly/Map_Save_Validation/Run_"+Guid.NewGuid().ToString("N");MaintenanceSceneMigration.EnsureFolder(folder);
+            string folder="Assets/_Project/LocalOnly/Map_Save_Validation/Run_"+Guid.NewGuid().ToString("N");TestAssetFolders.EnsureFolder(folder);
             string path=folder+"/Map.asset";AssetDatabase.CreateAsset(d,path);MapAuthoringOperations.Save(a);
             var expected=a.ReadOrderedRopes();uint hash=d.ToArena().ComputeGeometryChecksum();
             Assert.IsFalse(MapAuthoringOperations.HasUnsavedPlacement(a));
@@ -142,7 +142,7 @@ namespace Knockbox.Tests.EditMode
         }
         [Test] public void DirtyThemeAndExternallySavedGeometryStillRequireExplicitSaveOrReload()
         {
-            Add();string folder="Assets/_Project/LocalOnly/Map_Save_Validation/Run_"+Guid.NewGuid().ToString("N");MaintenanceSceneMigration.EnsureFolder(folder);
+            Add();string folder="Assets/_Project/LocalOnly/Map_Save_Validation/Run_"+Guid.NewGuid().ToString("N");TestAssetFolders.EnsureFolder(folder);
             AssetDatabase.CreateAsset(d,folder+"/Map.asset");MapAuthoringOperations.Save(a);
             d.Metadata().MapTheme.mode=MapThemeMode.Custom;EditorUtility.SetDirty(d);
             StringAssert.Contains("맵 설정",MapAuthoringOperations.PendingSaveReason(a));MapAuthoringOperations.Save(a);
@@ -187,7 +187,7 @@ namespace Knockbox.Tests.EditMode
             MapPhysicalBoxTools.Copy(a,new[]{h.Target},true);var copied=MapRopeTools.Handles(a)[2];
             Assert.AreNotEqual(h.Target.Id,copied.Target.Id);Assert.AreEqual(copied.Target.Id,copied.Read().boxId);
             Assert.AreEqual(h.Mode,copied.Mode);Assert.AreEqual(.7f,copied.ConnectorPosition);Assert.AreEqual(.6f,copied.ConnectorSize);Assert.AreEqual(.3f,copied.ConnectorSpeedLoss);
-            string folder="Assets/_Project/LocalOnly/Map_Connector_Validation/Run_"+Guid.NewGuid().ToString("N");MaintenanceSceneMigration.EnsureFolder(folder);
+            string folder="Assets/_Project/LocalOnly/Map_Connector_Validation/Run_"+Guid.NewGuid().ToString("N");TestAssetFolders.EnsureFolder(folder);
             string path=folder+"/Connector_Map.asset";AssetDatabase.CreateAsset(d,path);MapAuthoringOperations.Save(a);
             var expected=a.ReadOrderedRopes();uint hash=d.ToArena().ComputeGeometryChecksum();
             h.ConnectorSpeedLoss=.4f;Assert.IsTrue(MapAuthoringOperations.HasUnsavedPlacement(a));

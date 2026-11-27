@@ -50,37 +50,5 @@ namespace Knockbox.Tests.PlayMode
             TestContext.WriteLine(report);
             Assert.That(ticks, Is.InRange(598, 602), report);
         }
-
-        [UnityTest]
-        public IEnumerator ShowcaseScenarios_RunWithoutErrors()
-        {
-            var runner = CreateRunner();
-            var player = root.AddComponent<ScenarioPlayer>();
-            player.Runner = runner;
-            int played = 0;
-
-            foreach (string path in ScenarioJson.ListFiles())
-            {
-                if (!Path.GetFileName(path).StartsWith("showcase_"))
-                    continue;
-                var def = ScenarioJson.LoadFile(path);
-                player.Play(def);
-                double deadline = Time.realtimeSinceStartupAsDouble + def.Ticks / 60.0 + 5.0;
-                while (!player.Finished && Time.realtimeSinceStartupAsDouble < deadline)
-                    yield return null;
-
-                Assert.IsTrue(player.Finished, $"{def.Name}: 제한 시간 안에 끝나지 않음 (틱 {runner.World.State.Tick}/{def.Ticks})");
-                Assert.AreEqual(0, player.FailureCount, $"{def.Name}: expect 실패");
-                Assert.AreEqual(def.Ticks, runner.World.State.Tick, "StopAtTick에서 정확히 멈춰야 함");
-
-                // 플레이 모드 실행 결과가 화면 없는 실행과 같은 상태에 도달해야 한다.
-                var headless = ScenarioRun.Run(def, ScenarioConfig.Create(def), ArenaFiles.LoadByName(def.Arena));
-                Assert.AreEqual(headless.FinalChecksum, runner.World.ComputeChecksum(), $"{def.Name}: 플레이 모드와 헤드리스 결과가 다름");
-                played++;
-            }
-
-            Assert.Greater(played, 0, "showcase 시나리오가 없음");
-            LogAssert.NoUnexpectedReceived();
-        }
     }
 }

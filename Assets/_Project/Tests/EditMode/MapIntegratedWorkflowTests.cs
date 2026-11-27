@@ -98,7 +98,7 @@ namespace Knockbox.Tests.EditMode
             var right=MapRopeTools.Connect(a,handles[4],handles[5]);right.LocalAnchor=new Vector2(1.1f,.3f);MapRopeTools.FitLength(right);
             MapRopeTools.Connect(a,handles[5],handles[6]);
             Assert.IsEmpty(a.ValidatePlacement());
-            string folder="Assets/_Project/LocalOnly/Map_CP5_Validation/Run_"+Guid.NewGuid().ToString("N");MaintenanceSceneMigration.EnsureFolder(folder);
+            string folder="Assets/_Project/LocalOnly/Map_CP5_Validation/Run_"+Guid.NewGuid().ToString("N");TestAssetFolders.EnsureFolder(folder);
             string path=folder+"/Mixed_Map.asset";AssetDatabase.CreateAsset(d,path);MapAuthoringOperations.Save(a);
             uint hash=d.ToArena().ComputeGeometryChecksum();var savedBoxes=a.ReadOrderedBoxes();var savedProps=a.ReadOrderedPhysicalBoxes();var savedRopes=a.ReadOrderedRopes();
             MapAuthoringOperations.Open(a);Assert.IsFalse(MapAuthoringOperations.HasUnsavedPlacement(a));

@@ -75,7 +75,7 @@ namespace Knockbox.Tests.EditMode
         {
             Cut();var physical=MapPhysicalBoxTools.Add(authoring);physical.transform.localPosition=new Vector3(-8,-6.75f);
             var rope=MapRopeTools.AddTo(authoring,physical);rope.BreakForce=600;
-            string folder="Assets/_Project/LocalOnly/Map_CP4_Validation/Run_"+Guid.NewGuid().ToString("N");MaintenanceSceneMigration.EnsureFolder(folder);
+            string folder="Assets/_Project/LocalOnly/Map_CP4_Validation/Run_"+Guid.NewGuid().ToString("N");TestAssetFolders.EnsureFolder(folder);
             AssetDatabase.CreateAsset(definition,folder+"/Map.asset");MapAuthoringOperations.Save(authoring);
             string expected=JsonUtility.ToJson(definition);uint hash=definition.ToArena().ComputeGeometryChecksum();
             MapAuthoringOperations.Open(authoring);Assert.IsFalse(MapAuthoringOperations.HasUnsavedPlacement(authoring));

@@ -32,7 +32,7 @@ namespace Knockbox.Tests.EditMode
         public void SaveUnregisteredFixture()
         {
             string folder = "Assets/_Project/LocalOnly/Map_CP1_Validation/Run_" + Guid.NewGuid().ToString("N");
-            MaintenanceSceneMigration.EnsureFolder(folder);
+            TestAssetFolders.EnsureFolder(folder);
             savedPath = folder + "/Unregistered_Trial.asset";
             saved = Object.Instantiate(AssetDatabase.LoadAssetAtPath<MapDefinition>(MapAuthoringOperations.Folder + "/BrawlOriginal.asset"));
             saved.MakeEditableCopy(Guid.NewGuid().ToString("N"), "미등록_시험");

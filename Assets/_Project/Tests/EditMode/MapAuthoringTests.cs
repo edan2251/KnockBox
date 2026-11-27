@@ -23,7 +23,7 @@ namespace Knockbox.Tests.EditMode
         static string Scratch()
         {
             string p="Assets/_Project/LocalOnly/MaintenanceValidation/"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N");
-            MaintenanceSceneMigration.EnsureFolder(p);return p;
+            TestAssetFolders.EnsureFolder(p);return p;
         }
         static MapAuthoring IsolatedDraft(MapDefinition definition,PaletteAsset palette)
         {
@@ -185,7 +185,7 @@ namespace Knockbox.Tests.EditMode
             a=Object.FindFirstObjectByType<MapAuthoring>();Assert.IsFalse(MapAuthoringOperations.HasUnsavedPlacement(a));
             Assert.AreEqual(expected,a.definition.ToArena().ComputeChecksum());Assert.AreSame(a.definition,a.catalog.Find(mapName));
             var go=new GameObject("Definition runner probe");go.SetActive(false);var runner=go.AddComponent<MatchRunner>();
-            MaintenanceSceneMigration.Set(runner,"mapCatalog",a.catalog);runner.BrawlExperiment=true;runner.Rules=RuleSet.Brawl;runner.ArenaName=mapName;runner.StartNewMatch();
+            TestAssetFolders.Set(runner,"mapCatalog",a.catalog);runner.BrawlExperiment=true;runner.Rules=RuleSet.Brawl;runner.ArenaName=mapName;runner.StartNewMatch();
             Assert.AreEqual(expected,runner.World.Arena.ComputeChecksum());
             Object.DestroyImmediate(go);EditorSceneManager.OpenScene(MapAuthoringOperations.MainPath,OpenSceneMode.Single);
         }

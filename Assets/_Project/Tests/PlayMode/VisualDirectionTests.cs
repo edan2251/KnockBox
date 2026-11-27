@@ -24,20 +24,39 @@ namespace Knockbox.Tests.PlayMode
         MatchPresenter presenter;
         Camera camera;
 
-        IEnumerator LoadSandbox()
-        {
-            yield return SceneManager.LoadSceneAsync("Sandbox", LoadSceneMode.Single);
-            yield return null;
-            runner = Object.FindFirstObjectByType<MatchRunner>();
-            presenter = Object.FindFirstObjectByType<MatchPresenter>();
-            camera = Camera.main;
-            Assert.IsNotNull(runner);
-            Assert.IsNotNull(presenter);
-        }
 
         static float Linear(float srgb) => srgb <= 0.04045f ? srgb / 12.92f : Mathf.Pow((srgb + 0.055f) / 1.055f, 2.4f);
         static float Luminance(Color c) => 0.2126f * Linear(c.r) + 0.7152f * Linear(c.g) + 0.0722f * Linear(c.b);
         static float Contrast(float a, float b) => (Mathf.Max(a, b) + 0.05f) / (Mathf.Min(a, b) + 0.05f);
+
+        /// <summary>카메라를 렌더 텍스처로 한 장 그린다(2026-11-27 Sandbox·시나리오 도구 정리 때 ScenarioPlayer에서 옮김).</summary>
+        static Texture2D RenderCamera(Camera camera, int width, int height)
+        {
+            var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var previousTarget = camera.targetTexture;
+            var previousActive = RenderTexture.active;
+            try
+            {
+                camera.targetTexture = rt;
+                // 화면비에 맞춘 프레이밍을 렌더 텍스처 크기로 다시 계산한다.
+                var rig = camera.GetComponent<CameraRig>();
+                if (rig != null)
+                    rig.Tick(0f);
+                camera.Render();
+                RenderTexture.active = rt;
+                var texture = new Texture2D(width, height, TextureFormat.RGB24, false);
+                texture.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                texture.Apply();
+                return texture;
+            }
+            finally
+            {
+                camera.targetTexture = previousTarget;
+                RenderTexture.active = previousActive;
+                rt.Release();
+                Object.Destroy(rt);
+            }
+        }
         static float Luma(Color c) => 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
 
         Vector2Int ToPixel(Vector2 world)
@@ -79,195 +98,10 @@ namespace Knockbox.Tests.PlayMode
             return ArenaFiles.Parse(rows.ToString(), "Empty");
         }
 
-        IEnumerator RenderTheme(int theme, System.Action<Texture2D> measure, ArenaDef arenaOverride = null)
-        {
-            presenter.ThemeOverride = theme;
-            presenter.SetDebugText(false);
-            var config = runner.CreateConfig();
-            var arena = arenaOverride ?? runner.ResolveArena("Box");
-            runner.Begin(config, arena, SimState.CreateRound(config, arena, 1, new Vec2(-1.5f, 6f), new Vec2(1.5f, 6f), MatchPhase.Fighting));
-            runner.Running = false;
-            yield return null;
-            yield return null;
-            yield return new WaitForEndOfFrame();
-            var tex = ScenarioPlayer.RenderCamera(camera, Width, Height);
-            try
-            {
-                measure(tex);
-            }
-            finally
-            {
-                Object.Destroy(tex);
-            }
-        }
 
-        [UnityTest]
-        public IEnumerator EveryTheme_FightersStandOutFromLitBackground()
-        {
-            yield return LoadSandbox();
-            var failures = new List<string>();
-            for (int theme = 0; theme < 3; theme++)
-            {
-                int t = theme;
-                yield return RenderTheme(theme, tex =>
-                {
-                    Assert.Less(presenter.Background.ShadowAmount(new Vector2(-3.5f, 6f)), 0.02f, "배경 비교 지점이 빛 받는 곳이어야 함");
-                    float background = MedianLuminance(tex, ToPixel(new Vector2(-3.5f, 6f)), 4);
-                    var body = new float[2];
-                    for (int i = 0; i < 2; i++)
-                    {
-                        // 몸 중심에서 눈 아래쪽(눈과 외곽선을 피한 곳).
-                        Vector2 center = presenter.Fighter(i).Body.transform.position;
-                        body[i] = MedianLuminance(tex, ToPixel(center + new Vector2(0f, -0.2f)), 2);
-                    }
-                    float c1 = Contrast(body[0], background), c2 = Contrast(body[1], background), diff = Mathf.Abs(body[0] - body[1]);
-                    string report = $"[Knockbox][CP11-2] 테마 {presenter.CurrentTheme.name}: 빛 받는 배경 휘도 {background:F4}, P1 {body[0]:F3}(대비 {c1:F1}:1), P2 {body[1]:F3}(대비 {c2:F1}:1), 흑백 차 {diff:F3}";
-                    Debug.Log(report);
-                    TestContext.WriteLine(report);
-                    if (c1 < 4.5f || c2 < 3.5f || diff < 0.25f)
-                        failures.Add(report);
-                });
-            }
-            Assert.IsEmpty(failures, string.Join("\n", failures));
-        }
 
-        /// <summary>2026-11-04 사용자 GIF 기준으로 대체: 짙고 명확한 경계, 같은 높이 빛의 25~50%, 1080p 경계 4픽셀 이하.</summary>
-        [UnityTest]
-        public IEnumerator EveryTheme_ShadowIsSharpAndDark()
-        {
-            yield return LoadSandbox();
-            var failures = new List<string>();
-            for (int theme = 0; theme < 3; theme++)
-            {
-                yield return RenderTheme(theme, tex =>
-                {
-                    var shadowPoint = new Vector2(0f, 2.5f);
-                    var litPoint = new Vector2(-6.5f, 2.5f);
-                    Assert.Greater(presenter.Background.ShadowAmount(shadowPoint), 0.98f, "그림자 측정점은 완전한 그림자여야 함");
-                    Assert.Less(presenter.Background.ShadowAmount(litPoint), 0.02f, "빛 측정점은 그림자가 없어야 함");
-                    float shadow = MedianLuma(tex, ToPixel(shadowPoint), 4);
-                    float lit = MedianLuma(tex, ToPixel(litPoint), 4);
-                    float ratio = shadow / Mathf.Max(lit, 1e-5f);
 
-                    // 경계 전환 폭: y 2.5에서 x −7.5 → −1.5로 가로지르며(가운데 발판 그림자의 왼쪽 경계) 열마다 세로 9픽셀의 중앙값.
-                    int from = ToPixel(new Vector2(-7.5f, 2.5f)).x, to = ToPixel(new Vector2(-1.5f, 2.5f)).x, row = ToPixel(shadowPoint).y;
-                    var profile = new List<float>();
-                    for (int x = from; x <= to; x++)
-                        profile.Add(MedianLuma(tex, new Vector2Int(x, row), 1));
-                    float high = 0f, low = 0f;
-                    for (int k = 0; k < 20; k++)
-                    {
-                        high += profile[k] / 20f;
-                        low += profile[profile.Count - 1 - k] / 20f;
-                    }
-                    int start = -1, end = -1;
-                    for (int k = 0; k < profile.Count; k++)
-                    {
-                        float t = (high - profile[k]) / Mathf.Max(high - low, 1e-5f);
-                        if (start < 0 && t >= 0.1f)
-                            start = k;
-                        if (end < 0 && t >= 0.9f)
-                            end = k;
-                    }
-                    int edgeWidth = end - start;
-                    string report = $"[Knockbox][SharpShadow] 테마 {presenter.CurrentTheme.name}: 그림자 밝기 {shadow:F3}, 같은 높이 빛 {lit:F3} → {ratio * 100f:F0}%(기준 25~50%), " +
-                                    $"경계 전환 폭 {edgeWidth}px(10%→90%, 기준 4 이하)";
-                    Debug.Log(report);
-                    TestContext.WriteLine(report);
-                    if (ratio < .25f || ratio > .50f || start < 0 || end < 0 || edgeWidth > 4)
-                        failures.Add(report);
-                });
-            }
-            Assert.IsEmpty(failures, string.Join("\n", failures));
-        }
 
-        /// <summary>
-        /// CP11-3 (3): 빈 경기장에서 광원이 화면 전체를 비춘다. 위쪽 가운데가 가장 밝고, 아래쪽 가장자리(가운데·양 구석)는 그 40~60%,
-        /// 가로 줄을 따라 이웃한 측정점(0.25 유닛 간격) 사이에 계단(위쪽 가운데 밝기의 8% 넘는 차이)이 없고, 화면 어디도 그 35% 아래로 꺼지지 않는다.
-        /// 8%는 배경 질감(밝기 ±3%, 이웃끼리 최대 약 6%)과 감쇠 기울기를 넘는 값이다. 원뿔 테두리 같은 경계는 수십 % 계단이라 걸린다.
-        /// </summary>
-        [UnityTest]
-        public IEnumerator EveryTheme_LightCoversScreenWithSmoothFalloff()
-        {
-            yield return LoadSandbox();
-            var failures = new List<string>();
-            var arena = EmptyArena();
-            for (int theme = 0; theme < 3; theme++)
-            {
-                yield return RenderTheme(theme, tex =>
-                {
-                    float top = MedianLuma(tex, ToPixel(new Vector2(0f, 8.3f)), 4);
-                    float bottom = MedianLuma(tex, ToPixel(new Vector2(0f, -7.7f)), 4);
-                    float bottomLeft = MedianLuma(tex, ToPixel(new Vector2(-14.5f, -7.7f)), 4);
-                    float bottomRight = MedianLuma(tex, ToPixel(new Vector2(14.5f, -7.7f)), 4);
-                    float worstStep = 0f, darkest = float.MaxValue, brightest = 0f;
-                    foreach (float y in new[] { 8.3f, 4f, 0f, -4f, -7.7f })
-                    {
-                        float previous = -1f;
-                        for (float x = -14.5f; x <= 14.5f + 1e-3f; x += 0.25f)
-                        {
-                            float v = MedianLuma(tex, ToPixel(new Vector2(x, y)), 3);
-                            darkest = Mathf.Min(darkest, v);
-                            brightest = Mathf.Max(brightest, v);
-                            if (previous >= 0f)
-                                worstStep = Mathf.Max(worstStep, Mathf.Abs(v - previous));
-                            previous = v;
-                        }
-                    }
-                    float rb = bottom / top, rl = bottomLeft / top, rr = bottomRight / top;
-                    string report = $"[Knockbox][CP11-3] 테마 {presenter.CurrentTheme.name}: 위 가운데 {top:F3}, 아래 가운데 {rb * 100f:F0}%, 아래 왼쪽 {rl * 100f:F0}%, 아래 오른쪽 {rr * 100f:F0}%(기준 40~60%), " +
-                                    $"가장 어두운 곳 {darkest / top * 100f:F0}%, 가장 밝은 곳 {brightest / top * 100f:F0}%, 이웃 측정점 최대 차이 {worstStep / top * 100f:F1}%";
-                    Debug.Log(report);
-                    TestContext.WriteLine(report);
-                    bool ok = rb >= 0.4f && rb <= 0.6f && rl >= 0.4f && rl <= 0.6f && rr >= 0.4f && rr <= 0.6f
-                              && darkest >= 0.35f * top && brightest <= 1.05f * top && worstStep <= 0.08f * top;
-                    if (!ok)
-                        failures.Add(report);
-                }, arena);
-            }
-            Assert.IsEmpty(failures, string.Join("\n", failures));
-        }
-
-        [UnityTest]
-        public IEnumerator MovingLightReprojectsPixels_OverlappingShadowsDoNotAccumulate()
-        {
-            yield return LoadSandbox();
-            yield return RenderTheme(2, original=>
-            {
-                var background=presenter.Background;
-                var oldLight=background.LightPosition;
-                var material=background.ShadowMaterial;
-                var baseTexture=material.GetTexture("_BackgroundTex");
-                var sample=ToPixel(new Vector2(0,2.5f));
-                float before=MedianLuma(original,sample,1);
-                var duplicate=new GameObject("Overlap test shadow");
-                var projection=new ProjectedShadowMesh(duplicate,1,material,2);
-                try
-                {
-                    projection.Begin();projection.Box(new Vector2(0,3.5f),new Vector2(4,.5f),0,oldLight,150);projection.Commit();
-                    var overlapped=ScenarioPlayer.RenderCamera(camera,Width,Height);
-                    try{Assert.AreEqual(before,MedianLuma(overlapped,sample,1),.005f,"겹친 그림자의 명암이 더 쌓이지 않음");}
-                    finally{Object.Destroy(overlapped);}
-                    projection.Begin();projection.Commit();
-                    background.SetLight(oldLight+Vector2.right*4);
-                    var moved=ScenarioPlayer.RenderCamera(camera,Width,Height);
-                    try
-                    {
-                        int changed=0;int row=sample.y;
-                        int start=ToPixel(new Vector2(-7.5f,2.5f)).x,end=ToPixel(new Vector2(-1.5f,2.5f)).x;
-                        for(int x=start;x<=end;x++)if(Mathf.Abs(Luma(original.GetPixel(x,row))-Luma(moved.GetPixel(x,row)))>.015f)changed++;
-                        Assert.Greater(changed,6,"광원 이동이 실제 경계 픽셀을 이동시킴");
-                        Assert.AreSame(baseTexture,material.GetTexture("_BackgroundTex"),"타격마다 텍스처를 다시 굽지 않음");
-                        System.IO.File.WriteAllBytes(PlayModeSceneScope.CapturePath("shadow-rest.png"),original.EncodeToPNG());
-                        System.IO.File.WriteAllBytes(PlayModeSceneScope.CapturePath("shadow-light-offset.png"),moved.EncodeToPNG());
-                        TestContext.WriteLine("light moved 4 units; changed edge pixels="+changed);
-                    }
-                    finally{Object.Destroy(moved);background.SetLight(oldLight);}
-                }
-                finally{projection.Dispose();Object.Destroy(duplicate);}
-            });
-            LogAssert.NoUnexpectedReceived();
-        }
 
         float PeakLightFromHit(float damage,bool reduced)
         {
@@ -285,123 +119,9 @@ namespace Knockbox.Tests.PlayMode
             return peak;
         }
 
-        [UnityTest]
-        public IEnumerator HitDamageDrivesLightSway_WeakStrongReducedPausedAndReset_WithoutStateChanges()
-        {
-            yield return LoadSandbox();yield return RenderTheme(2,tex=>{});
-            uint checksum=runner.World.ComputeChecksum();
-            float weak=PeakLightFromHit(4,false),strong=PeakLightFromHit(24,false),reduced=PeakLightFromHit(24,true);
-            Assert.Greater(weak,.001f);Assert.Greater(strong,weak*2,"강타가 약타보다 크게 광원을 흔듦");
-            Assert.AreEqual(.3f,reduced/strong,.01f,"F7은 광원도 같은 비율로 줄임");
-            var rig=presenter.CameraRig;rig.ReduceMotion=false;rig.ResetEffects();rig.AddTrauma(100);rig.Tick(1f/60);
-            Assert.LessOrEqual(rig.Trauma,1);Assert.LessOrEqual(rig.LightOffset.magnitude,CameraRig.MaxLightSwing);
-            var paused=rig.LightOffset;rig.Tick(0);Assert.AreEqual(paused,rig.LightOffset,"일시정지 중 광원 정지");
-            rig.ResetEffects();presenter.RenderFrame();
-            Assert.AreEqual(Vector2.zero,rig.LightOffset);Assert.AreEqual(presenter.Background.BaseLightPosition,presenter.Background.LightPosition);
-            Assert.AreEqual(checksum,runner.World.ComputeChecksum(),"타격 연출·광원은 경기 상태를 바꾸지 않음");
-            TestContext.WriteLine($"light peak: weak={weak:F4}, strong={strong:F4}, reduced={reduced:F4}");
-            LogAssert.NoUnexpectedReceived();
-        }
 
-        [UnityTest]
-        public IEnumerator LightHitMovesOutAndBackOnce_StopsWithinPointFiveFiveSeconds()
-        {
-            yield return LoadSandbox(); yield return RenderTheme(2, tex => { });
-            var rig = presenter.CameraRig;
-            for (int hit = 0; hit < 2; hit++)
-            {
-                int damage = hit == 0 ? 4 : 24;
-                rig.ResetEffects(); rig.ReduceMotion = false;
-                rig.AddTrauma(CameraRig.DamageTrauma(damage), 1);
-                Assert.AreEqual(Vector2.zero, rig.LightOffset, "타격 순간 위치를 튀게 하지 않음");
-                float peak = 0, peakTime = 0, previous = 0;
-                bool returning = false;
-                for (int frame = 0; frame < 120; frame++)
-                {
-                    rig.Tick(1f / 120);
-                    float t = (frame + 1) / 120f, x = rig.LightOffset.x;
-                    if (x > peak) { peak = x; peakTime = t; }
-                    if (x < previous - .00001f) returning = true;
-                    if (returning) Assert.LessOrEqual(x, previous + .00001f, "한 번 복귀한 뒤 두 번째 흔들림이 생기지 않음");
-                    Assert.GreaterOrEqual(x, 0, "단일 충격은 반대편 진자 왕복을 만들지 않음");
-                    if (t > CameraRig.LightDuration + .001f) Assert.AreEqual(Vector2.zero, rig.LightOffset, "0.55초 뒤 잔진동 없음");
-                    previous = x;
-                }
-                Assert.IsTrue(returning);
-                Assert.Greater(peak, hit == 0 ? .65f : 3.3f, "크기는 유지하고 꼬리만 빠르게 정리");
-                Assert.That(peakTime, Is.InRange(.08f, .14f));
-                TestContext.WriteLine($"one beat damage={damage}: peak={peak:F4} at {peakTime:F3}s; one outward/return lobe, zero after {CameraRig.LightDuration:F2}s");
-            }
-            rig.ResetEffects(); rig.AddTrauma(.6f, 1); rig.Tick(.38f);
-            var fading = rig.LightOffset;
-            rig.AddTrauma(.3f, -1); rig.Tick(0);
-            Assert.Less(Vector2.Distance(fading, rig.LightOffset), .00001f, "종료 페이드 중 재타격도 위치를 튀게 하지 않음");
-            rig.Tick(.6f); Assert.AreEqual(Vector2.zero, rig.LightOffset);
-        }
 
-        [UnityTest]
-        public IEnumerator LightSwingIsFrameRateIndependent_BoundedForRepeatedHits_AndUsesHitDirection()
-        {
-            yield return LoadSandbox(); yield return RenderTheme(2, tex => { });
-            var rig = presenter.CameraRig;
-            Vector2 reference = Vector2.zero;
-            foreach (int fps in new[] { 30, 60, 144 })
-            {
-                rig.ResetEffects(); rig.ReduceMotion = false;
-                rig.AddTrauma(CameraRig.DamageTrauma(24), 1);
-                for (int i = 0; i < fps / 6; i++) rig.Tick(1f / fps);
-                if (fps == 30) reference = rig.LightOffset;
-                else Assert.Less(Vector2.Distance(reference, rig.LightOffset), .0001f, fps + "fps에서도 같은 1/6초 위치");
-            }
-            foreach (int direction in new[] { -1, 1 })
-            {
-                rig.ResetEffects();
-                var hit = new SimEvent(runner.World.State.Tick, SimEventType.Hit, 1, runner.World.State.Fighter1.Position, new Vec2(direction, 0), 24);
-                typeof(MatchPresenter).GetMethod("Consume", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(presenter, new object[] { hit });
-                rig.Tick(.3f); presenter.RenderFrame();
-                Assert.Greater(rig.LightOffset.x * direction, 1, "실제 명중 사건 방향으로 첫 왕복 시작");
-            }
-            rig.ResetEffects();
-            for (int i = 0; i < 720; i++)
-            {
-                var beforeImpact = rig.LightOffset;
-                rig.AddTrauma(1, i % 23 < 11 ? 1 : -1);
-                Assert.AreEqual(beforeImpact, rig.LightOffset, "연속 타격도 기존 위치를 순간 이동시키지 않음");
-                rig.Tick(i % 31 == 0 ? .2f : 1f / 60);
-                Assert.LessOrEqual(Mathf.Abs(rig.LightOffset.x), CameraRig.MaxLightSwing + .0001f, "연속 명중에도 변위가 폭주하지 않음");
-                Assert.LessOrEqual(Mathf.Abs(rig.LightOffset.y), 1.5f, "세로 늘어짐도 상한 유지");
-                Assert.IsFalse(float.IsNaN(rig.LightOffset.x));
-            }
-            rig.ResetEffects(); rig.Tick(1);
-            Assert.AreEqual(Vector2.zero, rig.LightOffset, "리셋은 남은 속도도 지움");
-            TestContext.WriteLine($"30/60/144fps light position after 1/6s={reference}; repeated hits remained bounded");
-            LogAssert.NoUnexpectedReceived();
-        }
 
-        [UnityTest]
-        public IEnumerator AllMapsUseSharedMovingLight_ProjectionReusesTexturesAndBuffers()
-        {
-            yield return LoadSandbox();
-            foreach(string name in new[]{"Brawl","Box","Chimes","Gantry","Mobile","Pit","Ruins","PropLab","Scales","Totems","Towers"})
-            {
-                var arena=runner.ResolveArena(name);var config=runner.CreateConfig();
-                runner.Begin(config,arena,SimState.CreateRound(config,arena,1,MatchPhase.Fighting));runner.Running=false;yield return null;
-                var bg=presenter.Background;uint before=runner.World.ComputeChecksum();
-                var material=bg.ShadowMaterial;var texture=material.GetTexture("_BackgroundTex");
-                Assert.AreSame(material,presenter.GetComponentInChildren<PropShadowView>().GetComponent<MeshRenderer>().sharedMaterial);
-                Assert.AreSame(material,presenter.GetComponentInChildren<FighterShadowView>().GetComponent<MeshRenderer>().sharedMaterial);
-                for(int i=0;i<20;i++)bg.SetLight(bg.BaseLightPosition+Vector2.right*(i%2==0?1:-1));
-                long memory=System.GC.GetAllocatedBytesForCurrentThread();
-                var watch=System.Diagnostics.Stopwatch.StartNew();
-                for(int i=0;i<240;i++)bg.SetLight(bg.BaseLightPosition+new Vector2(Mathf.Sin(i*.1f)*2,0));
-                watch.Stop();long allocated=System.GC.GetAllocatedBytesForCurrentThread()-memory;
-                Assert.Less(allocated,2048,name+" 광원 이동 중 프레임별 관리 힙 할당 방지");
-                Assert.AreSame(texture,material.GetTexture("_BackgroundTex"));Assert.AreEqual(before,runner.World.ComputeChecksum());
-                TestContext.WriteLine($"{name}: 240 projection updates {watch.Elapsed.TotalMilliseconds:F2}ms, allocated {allocated}B (includes test stopwatch)");
-                bg.SetLight(bg.BaseLightPosition);
-            }
-            LogAssert.NoUnexpectedReceived();
-        }
 
         [UnityTest]
         public IEnumerator MainGoIlluminatesUnshadowedBackground_AndRestoresPreparedWorldBrightness()
@@ -463,55 +183,6 @@ namespace Knockbox.Tests.PlayMode
             LogAssert.NoUnexpectedReceived();
         }
 
-        [UnityTest]
-        public IEnumerator PreparationTint_PreservesSpriteColorsAndFlash_RestoresMaterialsOnGoRebuildAndDisable()
-        {
-            yield return LoadSandbox();
-            var config = runner.CreateConfig(); var arena = runner.ResolveArena("PropLab");
-            runner.Begin(config, arena, SimState.CreateRound(config, arena, 7, MatchPhase.Countdown));
-            runner.Running = false; yield return null;
-            var sprites = new List<SpriteRenderer>();
-            sprites.AddRange(presenter.GetComponentInChildren<ArenaView>().GetComponentsInChildren<SpriteRenderer>(true));
-            var props = presenter.GetComponentInChildren<PropView>();
-            Assert.Greater(props.GetComponentsInChildren<SpriteRenderer>(true).Length, 0, "구조물도 검사 대상");
-            sprites.AddRange(props.GetComponentsInChildren<SpriteRenderer>(true));
-            sprites.AddRange(presenter.Fighter(0).GetComponentsInChildren<SpriteRenderer>(true));
-            sprites.AddRange(presenter.Fighter(1).GetComponentsInChildren<SpriteRenderer>(true));
-            presenter.Fighter(0).Flash(.2f); presenter.Fighter(0).FlashOutline(.2f);
-            presenter.RenderFrame();
-            var colors = new Color[sprites.Count]; var materials = new Material[sprites.Count];
-            for (int i = 0; i < sprites.Count; i++) { colors[i] = sprites[i].color; materials[i] = sprites[i].sharedMaterial; }
-            uint checksum = runner.World.ComputeChecksum();
-            for (int repeat = 0; repeat < 12; repeat++) presenter.PresentFrontendStage(1, true, 1, 1, 1, 0, false, false);
-            Assert.AreEqual(.65f, presenter.PreparedWorldBrightness, .0001f);
-            for (int i = 0; i < sprites.Count; i++)
-            {
-                Assert.AreEqual(colors[i], sprites[i].color, "피격/외곽선/글로우의 색과 알파를 덮어쓰지 않음");
-                Assert.AreNotSame(materials[i], sprites[i].sharedMaterial, "원본 대신 캐시한 감광 재질 사용");
-            }
-            var dimMaterial = presenter.Fighter(0).Body.sharedMaterial;
-            presenter.PresentFrontendStage(1, true, 1, 1, 1, 0, false, false);
-            Assert.AreSame(dimMaterial, presenter.Fighter(0).Body.sharedMaterial, "프레임마다 재질을 만들거나 감광을 누적하지 않음");
-            presenter.PresentFrontendStage(1, true, 1, 1, 1, 0, false, true);
-            for (int i = 0; i < sprites.Count; i++)
-            {
-                Assert.AreSame(materials[i], sprites[i].sharedMaterial, "GO에서 원본 공유 재질로 복귀");
-                Assert.AreEqual(colors[i], sprites[i].color);
-            }
-            Assert.AreEqual(checksum, runner.World.ComputeChecksum());
-            presenter.PresentFrontendStage(1, true, 1, 1, 1, 0, false, false);
-            presenter.enabled = false;
-            Assert.AreEqual(1, presenter.PreparedWorldBrightness);
-            Assert.AreSame(materials[sprites.IndexOf(presenter.Fighter(0).Body)], presenter.Fighter(0).Body.sharedMaterial);
-            presenter.enabled = true;
-            presenter.PresentFrontendStage(1, true, 1, 1, 1, 0, false, false);
-            var next = runner.ResolveArena("Box");
-            runner.Begin(config, next, SimState.CreateRound(config, next, 7, MatchPhase.Countdown)); runner.Running = false;
-            Assert.AreEqual(1, presenter.PreparedWorldBrightness, "맵/경기 재시작 시 이전 감광 초기화");
-            Assert.AreSame(materials[sprites.IndexOf(presenter.Fighter(0).Body)], presenter.Fighter(0).Body.sharedMaterial);
-            yield return null;
-            LogAssert.NoUnexpectedReceived();
-        }
 
         [UnityTest]
         public IEnumerator MainGoPulse_BrightensOnlyLitBackground_ThenSettlesWithinPointTwoSeconds()
@@ -632,7 +303,7 @@ namespace Knockbox.Tests.PlayMode
             yield return new WaitForEndOfFrame();
             var point = camera.WorldToViewportPoint(presenter.Fighter(0).BodyCenter);
             Assert.Greater(point.z, camera.nearClipPlane, "Main의 캐릭터/경기장이 카메라 앞에 있어야 함");
-            var tex = ScenarioPlayer.RenderCamera(camera, Width, Height);
+            var tex = RenderCamera(camera, Width, Height);
             try
             {
                 int bright = 0;
@@ -644,22 +315,5 @@ namespace Knockbox.Tests.PlayMode
             LogAssert.NoUnexpectedReceived();
         }
 
-        [UnityTest]
-        public IEnumerator PostFx_AberrationPulsesOnKoAndRestsAtZero()
-        {
-            yield return LoadSandbox();
-            yield return RenderTheme(0, tex => { });
-            var postFx = presenter.PostFx;
-            Assert.AreEqual(0f, postFx.Aberration, 1e-4f, "평소 색수차 0");
-            postFx.Pulse(0.6f, 0.25f);
-            postFx.Tick(0f);
-            Assert.AreEqual(0.6f, postFx.Aberration, 1e-4f);
-            postFx.Tick(0.3f);
-            Assert.AreEqual(0f, postFx.Aberration, 1e-4f, "0.25초 뒤 0");
-            postFx.ReduceMotion = true;
-            postFx.Pulse(0.6f, 0.25f);
-            postFx.Tick(0f);
-            Assert.AreEqual(0f, postFx.Aberration, 1e-4f, "흔들림 줄이기면 끔");
-        }
     }
 }

@@ -4,7 +4,7 @@ using UnityEngine.SceneManagement;
 
 namespace Knockbox.Tests.PlayMode
 {
-    /// <summary>UI fixtures own an empty runtime scene; a preceding Sandbox test must not leak its camera/audio.</summary>
+    /// <summary>UI fixtures own an empty runtime scene; a preceding Main test must not leak its camera/audio.</summary>
     internal static class PlayModeSceneScope
     {
         static readonly string artifactRoot=System.IO.Path.Combine("Captures","Automated-"+System.DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+System.Guid.NewGuid().ToString("N"));
@@ -34,7 +34,7 @@ namespace Knockbox.Tests.PlayMode
             SceneManager.SetActiveScene(scene);
             foreach (var old in previous)
                 if (old.IsValid() && old.isLoaded &&
-                    (old.name == "Main" || old.name == "Sandbox" || old.name.StartsWith("UI fixture ")))
+                    (old.name == "Main" || old.name.StartsWith("UI fixture ")))
                     yield return SceneManager.UnloadSceneAsync(old);
             yield return null;
         }

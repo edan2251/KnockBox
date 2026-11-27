@@ -83,7 +83,7 @@ namespace Knockbox.Tests.EditMode
         [Test] public void DefinitionSaveReopenAndMainTrialRetainGraphAndExactLineEndpoints()
         {
             var r=Layout();r[1].SourceLocalAnchor=new Vector2(.1f,-.3f);r[1].LocalAnchor=new Vector2(-.2f,.7f);MapRopeTools.FitTooShort(a);
-            string folder="Assets/_Project/LocalOnly/Map_Graph_Validation/Run_"+Guid.NewGuid().ToString("N");MaintenanceSceneMigration.EnsureFolder(folder);
+            string folder="Assets/_Project/LocalOnly/Map_Graph_Validation/Run_"+Guid.NewGuid().ToString("N");TestAssetFolders.EnsureFolder(folder);
             string path=folder+"/Graph_Map.asset";AssetDatabase.CreateAsset(d,path);MapAuthoringOperations.Save(a);
             var expected=a.ReadOrderedRopes();uint hash=d.ToArena().ComputeGeometryChecksum();
             r[1].Length+=1;Assert.IsTrue(MapAuthoringOperations.HasUnsavedPlacement(a));

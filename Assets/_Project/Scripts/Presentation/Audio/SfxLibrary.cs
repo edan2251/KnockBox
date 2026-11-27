@@ -4,7 +4,7 @@ namespace Knockbox.Presentation
 {
     /// <summary>
     /// 효과음 묶음(05-presentation.md 7절). 파일은 Tools/sfx_synth.py가 만든 WAV(Assets/_Project/Audio/Sfx).
-    /// 필드 이름이 WAV 파일 이름이다(ProjectSetup.EnsureSfxLibrary가 이름으로 연결). 05 7절 목록 15개 전부.
+    /// 필드 이름이 WAV 파일 이름이다(Knockbox/Audio/Ensure Sfx Library 메뉴가 이름으로 연결). 05 7절 목록 15개 전부.
     /// </summary>
     [CreateAssetMenu(menuName = "Knockbox/Sfx Library", fileName = "SfxLibrary")]
     public sealed class SfxLibrary : ScriptableObject

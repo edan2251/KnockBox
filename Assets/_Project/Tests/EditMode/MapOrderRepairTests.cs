@@ -84,7 +84,7 @@ namespace Knockbox.Tests.EditMode
             CollectionAssert.AreEqual(expectedTerrain,authoring.ReadOrderedBoxes());CollectionAssert.AreEqual(expectedPhysics,authoring.ReadOrderedPhysicalBoxes());
 
             string folder="Assets/_Project/LocalOnly/Map_Order_Validation/Run_"+Guid.NewGuid().ToString("N");
-            MaintenanceSceneMigration.EnsureFolder(folder);string path=folder+"/Repaired_Map.asset";
+            TestAssetFolders.EnsureFolder(folder);string path=folder+"/Repaired_Map.asset";
             AssetDatabase.CreateAsset(definition,path);MapAuthoringOperations.Save(authoring);
             uint savedHash=definition.ToArena().ComputeGeometryChecksum();
             AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceUpdate);MapAuthoringOperations.Open(authoring);
@@ -99,7 +99,7 @@ namespace Knockbox.Tests.EditMode
         public void ValidOrder_IsNoOp_AndNameOnlyRepairRetainsBothChecksumsAndExactCoordinates()
         {
             string folder="Assets/_Project/LocalOnly/Map_Order_Validation/Run_"+Guid.NewGuid().ToString("N");
-            MaintenanceSceneMigration.EnsureFolder(folder);AssetDatabase.CreateAsset(definition,folder+"/Clean_Map.asset");
+            TestAssetFolders.EnsureFolder(folder);AssetDatabase.CreateAsset(definition,folder+"/Clean_Map.asset");
             AssetDatabase.SaveAssetIfDirty(definition);
             Assert.IsFalse(MapAuthoringOperations.HasUnsavedPlacement(authoring),"Start from a saved, clean definition.");
             uint legacy=definition.ToArena().ComputeChecksum(),geometry=definition.ToArena().ComputeGeometryChecksum();

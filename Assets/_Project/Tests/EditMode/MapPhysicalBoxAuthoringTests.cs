@@ -105,7 +105,7 @@ namespace Knockbox.Tests.EditMode
             }
             a.spawn0.position=new Vector3(-1.5f,-8,0);
             var catalog=Own(ScriptableObject.CreateInstance<MapCatalog>());a.catalog=catalog;
-            string folder="Assets/_Project/LocalOnly/Map_CP2_1_Validation/Run_"+Guid.NewGuid().ToString("N");MaintenanceSceneMigration.EnsureFolder(folder);
+            string folder="Assets/_Project/LocalOnly/Map_CP2_1_Validation/Run_"+Guid.NewGuid().ToString("N");TestAssetFolders.EnsureFolder(folder);
             string path=folder+"/Mixed_Stack.asset";AssetDatabase.CreateAsset(definition,path);MapAuthoringOperations.Save(a);
             var expected=definition.ToArena();var values=a.ReadOrderedPhysicalBoxes();
             Assert.IsFalse(MapAuthoringOperations.HasUnsavedPlacement(a));
@@ -199,7 +199,7 @@ namespace Knockbox.Tests.EditMode
         {
             MapPhysicalBoxTools.Create(a,Box(0,-2.1234f,-6.5f,1.23456f,2.75f),0);
             MapPhysicalBoxTools.Create(a,Box(1,3,-7.4f),1);
-            string folder="Assets/_Project/LocalOnly/Map_CP2_Validation/Run_"+Guid.NewGuid().ToString("N");MaintenanceSceneMigration.EnsureFolder(folder);
+            string folder="Assets/_Project/LocalOnly/Map_CP2_Validation/Run_"+Guid.NewGuid().ToString("N");TestAssetFolders.EnsureFolder(folder);
             string path=folder+"/Persistence_Probe.asset";AssetDatabase.CreateAsset(definition,path);
             var catalog=Own(ScriptableObject.CreateInstance<MapCatalog>());a.catalog=catalog;
             Assert.IsTrue(MapAuthoringOperations.HasUnsavedPlacement(a));MapAuthoringOperations.Save(a);
@@ -223,7 +223,7 @@ namespace Knockbox.Tests.EditMode
             MapPhysicalBoxTools.Create(a,Box(0,-2.25f,-6.5f,1.125f,3.25f),0).PlayerPassThrough=true;
             MapAuthoringOperations.RefreshPreviewColors(a);
             MapPhysicalBoxTools.Create(a,Box(1,4,-7.4f),1);
-            string folder="Assets/_Project/LocalOnly/Map_CP2_Validation/Run_"+Guid.NewGuid().ToString("N");MaintenanceSceneMigration.EnsureFolder(folder);
+            string folder="Assets/_Project/LocalOnly/Map_CP2_Validation/Run_"+Guid.NewGuid().ToString("N");TestAssetFolders.EnsureFolder(folder);
             AssetDatabase.CreateAsset(definition,folder+"/Map.asset");MapAuthoringOperations.Save(a);
             var expected=a.ReadOrderedPhysicalBoxes();uint hash=definition.ToArena().ComputeGeometryChecksum();
             Scene previous=SceneManager.GetActiveScene();Scene savedScene=default;

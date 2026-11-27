@@ -50,7 +50,7 @@ namespace Knockbox.Game
             var meta = new ArenaMeta();
             if (root.TryGetValue("theme", out object theme) && theme != null)
             {
-                int index = ScenarioJson.ParseTheme(theme as string ?? throw new FormatException($"{sourceName}: \"theme\"은 문자열"));
+                int index = ParseTheme(theme as string ?? throw new FormatException($"{sourceName}: \"theme\"은 문자열"));
                 meta.Theme = Mathf.Max(0, index);
             }
             if (root.TryGetValue("light", out object light) && light != null)
@@ -212,6 +212,17 @@ namespace Knockbox.Game
             if (!(value is List<object> xy) || xy.Count != 2 || !(xy[0] is double x) || !(xy[1] is double y))
                 throw new FormatException($"{where}: [x, y] 두 숫자");
             return new Vec2((float)x, (float)y);
+        }
+
+        /// <summary>"A", "B", "C"(대소문자 무관) → 0, 1, 2. 비어 있으면 -1(맵이 정함). (2026-11-27 시나리오 도구 정리 때 ScenarioJson에서 옮김)</summary>
+        static int ParseTheme(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+                return -1;
+            char c = char.ToUpperInvariant(value[0]);
+            if (c < 'A' || c > 'C')
+                throw new FormatException($"알 수 없는 테마: {value}(A, B, C 중 하나)");
+            return c - 'A';
         }
     }
 }

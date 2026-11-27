@@ -21,15 +21,14 @@ namespace Knockbox.Tests.EditMode
         }
 
         [Test]
-        public void BuildScenes_AreMainThenSandbox()
+        public void BuildScenes_AreMainOnly()
         {
+            // 2026-11-27 정리: Sandbox 씬을 지웠다. 빌드 씬 목록은 Main 하나(BuildMenu도 Main만 빌드한다).
             var scenes = EditorBuildSettings.scenes;
-            Assert.That(scenes.Length, Is.GreaterThanOrEqualTo(2));
+            Assert.AreEqual(1, scenes.Length);
             Assert.AreEqual(ProjectSetup.MainScenePath, scenes[0].path);
-            Assert.AreEqual(ProjectSetup.SandboxScenePath, scenes[1].path);
-            Assert.IsTrue(scenes[0].enabled && scenes[1].enabled);
+            Assert.IsTrue(scenes[0].enabled);
             Assert.IsNotNull(AssetDatabase.LoadAssetAtPath<SceneAsset>(ProjectSetup.MainScenePath));
-            Assert.IsNotNull(AssetDatabase.LoadAssetAtPath<SceneAsset>(ProjectSetup.SandboxScenePath));
         }
 
         [Test]
