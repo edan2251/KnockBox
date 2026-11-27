@@ -29,7 +29,7 @@ Unity에서 직접 빌드하고 다른 Windows PC로 옮기는 안내입니다. 
 
 ## 빌드에 포함되는 내용
 
-현재 [빌드 메뉴](../../Assets/_Project/Editor/BuildMenu.cs)는 Windows 64비트 **개발 빌드**를 만들고 **Main 씬 하나만** 포함합니다. Main에 연결된 UI·보상 맵·모놀리스·경기 맵과 Resources 자료는 Unity의 빌드 과정에서 포함됩니다. Sandbox와 MapAuthoring을 시연 시작 씬으로 넣을 필요가 없습니다.
+현재 [빌드 메뉴](../../Assets/_Project/Editor/BuildMenu.cs)는 Windows 64비트 **개발 빌드**를 만들고 **Main 씬 하나만** 포함합니다. Main에 연결된 UI·보상 맵·모놀리스·경기 맵과 Resources 자료는 Unity의 빌드 과정에서 포함됩니다. MapAuthoring을 시연 시작 씬으로 넣을 필요가 없습니다.
 
 온라인 예측용 프리팹을 먼저 점검한 뒤 빌드합니다. 현재 파일이 정상이면 Main이나 UI를 새로 만들지 않습니다. 예측 프리팹이 없어서 새로 생성됐다면 생긴 에셋과 `.meta`를 개발자가 확인해야 합니다.
 
@@ -87,7 +87,7 @@ Unity에서 직접 빌드하고 다른 Windows PC로 옮기는 안내입니다. 
 
 ## File 메뉴의 Build Profiles
 
-이 프로젝트에서는 위의 **Knockbox 전용 메뉴를 우선** 사용합니다. 기본 Build Profiles의 저장 씬 목록에는 Main 외에 Sandbox도 있으므로 전용 메뉴와 포함 씬이 같다고 가정하지 않습니다. 플랫폼·빌드 종류를 바꾸거나 정식 배포용 프로필을 만들 때만 별도 범위로 설정하고 검수합니다.
+이 프로젝트에서는 위의 **Knockbox 전용 메뉴를 우선** 사용합니다. 기본 Build Profiles의 저장 씬 목록은 Main 하나입니다(2026-11-27 Sandbox 삭제). 그래도 전용 메뉴와 포함 씬이 같다고 가정하지 말고 빌드 전에 확인합니다. 플랫폼·빌드 종류를 바꾸거나 정식 배포용 프로필을 만들 때만 별도 범위로 설정하고 검수합니다.
 
 ## 빌드 후 변경 목록
 

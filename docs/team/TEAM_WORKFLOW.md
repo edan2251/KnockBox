@@ -12,7 +12,7 @@ Unity에서 게임 화면과 맵을 직접 편집할 때 보는 안내입니다.
 
 - **게임·UI:** `Assets/_Project/Scenes/Main.unity`
 - **맵 배치·저장·시험:** `Assets/_Project/Scenes/MapAuthoring.unity`
-- **자동 검사·문제 재현:** `Assets/_Project/Scenes/Sandbox.unity`
+- **자동 검사·문제 재현:** 별도 씬 없음. 검증·재현용 Sandbox 씬과 시나리오 도구는 2026-11-27 삭제했고, 자동 검사는 Main·MapAuthoring과 검사 코드 안의 임시 월드를 씁니다.
 
 팀이 여는 씬은 `Assets/_Project/Scenes/`에 있습니다. 초기 Unity 템플릿의 `Assets/Scenes/`는 사용자 삭제 후 기본 경로를 정리한 상태입니다. 기본 폴더와 렌더링·입력 설정의 용도는 [프로젝트 폴더 안내](PROJECT_FOLDERS.md)에 정리합니다.
 
@@ -62,7 +62,7 @@ Play 중 바꾼 값은 종료하면 사라집니다. 애니메이션 대상은 �
 
 화면을 보여주거나 숨기는 담당은 `FrontendController`입니다. 경기·로비 상태를 읽어 화면을 고릅니다. 전환 곡선과 타이밍은 `FrontendMotion`과 View의 연출 코드가 담당합니다.
 
-주요 오브젝트를 삭제하거나 참조를 끊지 마세요. `CaptureAuthoredLayout`과 `MaintenanceSceneMigration.Run`은 최초 이전 도구입니다. 일상 편집에서 다시 실행하지 않습니다.
+주요 오브젝트를 삭제하거나 참조를 끊지 마세요. 최초 이전 도구(`MaintenanceSceneMigration`)는 2026-11-27 삭제했습니다. 남은 `CaptureAuthoredLayout`은 일상 편집에서 실행하지 않습니다.
 
 `FrontendTheme`의 폰트·초상 크기는 새 테스트 화면을 만들 때의 기본값입니다. 이미 배치된 Main은 **실제 Text/RectTransform**에서 폰트와 크기를 고칩니다. 플레이어 색, 카드 호버, 준비 여부처럼 상태에 따라 달라지는 색에는 Theme/Palette와 연출 코드도 관여합니다.
 
@@ -108,7 +108,7 @@ Inspector의 원본 수치가 Brawl에서 그대로 쓰인다고 가정하지 �
 - 온라인·입력 녹화·재생 중에는 경기 설정을 고정합니다.
 - 과거 리플레이용 설정 후보와 기록 해시는 수정하지 않습니다.
 
-`Knockbox/Setup`은 과거 초기화 메뉴라 일상 편집에 필요하지 않습니다. 배치된 Main에서 `Ensure Scene Objects`를 실행하더라도 Inspector 설정을 다시 덮어쓰지 않도록 보호되어 있습니다.
+과거 초기화 메뉴(`Knockbox/Setup`)는 2026-11-27 삭제했습니다. 새 효과음 WAV를 연결할 때만 `Knockbox/Audio/Ensure Sfx Library`를 씁니다.
 
 <a id="4-맵은-brawl-사본에서-시작하세요"></a>
 
@@ -160,7 +160,7 @@ Main의 지형 자식은 이 데이터로 만든 결과물입니다. 지형은 M
 - **사각/볼록 고정 지형과 질량을 지정하는 물리 상자**를 지원합니다.
 - 마름모·사다리꼴 등 볼록 지형은 두 점 절단으로 만듭니다. 원형 지형과 별도 도형 생성 프리셋은 미구현입니다.
 - 일반 로프 연결망과 독립 파괴 연결 상자는 맵 제작 안내를 사용합니다. 줄 외의 동적 구조물·경첩 제작은 보류 상태입니다.
-- 기존 TXT/JSON 맵은 옛 맵·Sandbox·리플레이를 위해 남깁니다.
+- 기존 TXT/JSON 맵은 옛 맵·리플레이를 위해 남깁니다(옛 규칙 정리 2단계에서 다시 판단).
 - 신규 맵은 `map:<ID>`로 구분합니다.
 
 새 맵 리비전을 기록에 통째로 저장하는 기능은 없습니다. 같은 ID의 정의를 바꾼 뒤에도 옛 기록이 계속 재생된다고 보장할 수 없습니다.
@@ -185,7 +185,7 @@ Main의 지형 자식은 이 데이터로 만든 결과물입니다. 지형은 M
 - 투사체·충돌 효과·먼지·KO 조각은 정해진 최대 수의 풀에서 재사용하거나 필요할 때 만드는 일시적 표현입니다. 담당 컴포넌트는 Main에 배치되어 있고 ShapeLibrary/Palette 참조를 볼 수 있습니다. 모든 개별 조각을 프리팹으로 만든 것은 아닙니다.
 - 맵별 투영 그림자 메시와 KO 전용 충돌체는 정의에 따라 만듭니다. KO의 Unity 물리는 시각 효과 전용입니다.
 - Fusion Runner·전송과 락스텝 세션은 방 생성·참가 때 만듭니다. OnlineMatch/OnlineLobby 담당은 미리 배치되어 있습니다.
-- Sandbox와 자동 테스트는 기존 절차식 생성 경로를 유지합니다. Main에서 별도 UI 복제본을 사용하는 것은 아닙니다.
+- 자동 테스트는 기존 절차식 생성 경로를 유지합니다. Main에서 별도 UI 복제본을 사용하는 것은 아닙니다.
 
 <a id="8-저장한-변경을-검수하세요"></a>
 
@@ -226,7 +226,7 @@ MapAuthoring의 시험 사본도 저장·재열기·실행을 확인합니다. �
 
 검사가 실패하면 기대값을 새 결과로 바꾸거나 조건을 약하게 하지 않습니다. 원인을 고치고, 의도한 동작 변경이라면 사용자 승인을 받은 뒤 같은 변경에서 기대값과 기록을 함께 고칩니다.
 
-`AuthoredMainTests`·`FrontendFlowTests`의 화면 검사는 일반 에디터에서 실행합니다. 배치 모드는 UI를 숨기며 `WaitForEndOfFrame`을 지원하지 않아 해당 검사에 적합하지 않습니다. `MatchRunnerTests.TenSecondsOfRealTime_Runs600Ticks`는 주석의 실행 조건대로 Unity 창을 전면에 두고 확인합니다. 백그라운드에서 틱이 누락된 결과를 결정론 실패나 정상 환경의 통과로 바꾸어 기록하지 않습니다.
+`AuthoredMainTests`·`FrontendFlowTests`·`VisualDirectionTests`·`DummyMatchTests`의 화면 검사는 일반 에디터에서 실행합니다. 배치 모드는 UI를 숨기며 `WaitForEndOfFrame`을 지원하지 않아 해당 검사에 적합하지 않습니다. 그래픽 없이(`-nographics`) PlayMode를 돌리면 화면 밖 카메라 렌더링에서 Unity가 멈출 수 있습니다(2026-11-27 확인). 맵 제작 검사가 만드는 `LocalOnly/Map_*_Validation/Run_*`·`MaintenanceValidation/*` 임시 폴더는 2026-11-27부터 검사가 끝나면 지워집니다. `MatchRunnerTests.TenSecondsOfRealTime_Runs600Ticks`는 주석의 실행 조건대로 Unity 창을 전면에 두고 확인합니다. 백그라운드에서 틱이 누락된 결과를 결정론 실패나 정상 환경의 통과로 바꾸어 기록하지 않습니다.
 
 <a id="9-이름과-복구-자료를-보존하세요"></a>
 

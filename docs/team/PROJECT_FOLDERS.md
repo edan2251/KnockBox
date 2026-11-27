@@ -11,7 +11,7 @@
 
 쓰임새: 실제 게임과 맵 작업·검증 씬
 
-처음 볼 곳: Main: 전체 게임 흐름, MapAuthoring: 맵 편집, Sandbox: 검증·재현.
+처음 볼 곳: Main: 전체 게임 흐름, MapAuthoring: 맵 편집. (검증·재현용 Sandbox는 2026-11-27 삭제)
 
 
 [Assets/_Project/Prefabs](../../Assets/_Project/Prefabs/)
@@ -78,7 +78,7 @@
 
 초기 템플릿의 SampleScene이 들어 있던 폴더입니다. 사용자 삭제 뒤에도 ProjectSettings/ProjectSettings.asset의 templateDefaultScene이 삭제된 경로를 가리켜, 이번에 이 값을 빈 값으로 정리했습니다. 삭제된 씬을 복원할 필요는 발견하지 못했습니다.
 
-실제 게임 씬은 Assets/_Project/Scenes/Main입니다. Main·Sandbox의 빌드 경로와 GUID, MapAuthoring 씬의 존재를 파일 기준으로 확인했습니다. 게임 코드에서 삭제된 샘플을 로드하는 참조는 발견하지 못했습니다.
+실제 게임 씬은 Assets/_Project/Scenes/Main입니다. Main·Sandbox의 빌드 경로와 GUID, MapAuthoring 씬의 존재를 파일 기준으로 확인했습니다(당시 기록. Sandbox는 2026-11-27 삭제). 게임 코드에서 삭제된 샘플을 로드하는 참조는 발견하지 못했습니다.
 
 위 내용은 2026-11-07의 설정·참조 조사 기록입니다. 당시 남아 있던 Settings/Scenes의 URP2DSceneTemplate은 2026-11-13에 연결된 Lit 2D 템플릿과 함께 정리했습니다. 실제 게임 씬과 기본 렌더링 설정은 보존했습니다.
 
@@ -98,7 +98,7 @@
 
 확인된 연결: UniversalRP의 기본 렌더러
 
-판단: 보존. Main·MapAuthoring·Sandbox 카메라가 이 기본 설정을 따릅니다.
+판단: 보존. Main·MapAuthoring 카메라가 이 기본 설정을 따릅니다.
 
 
 [UniversalRenderPipelineGlobalSettings.asset](../../Assets/Settings/UniversalRenderPipelineGlobalSettings.asset)
@@ -135,6 +135,6 @@ Lit2DSceneTemplate.scenetemplate / Scenes/URP2DSceneTemplate.unity
 
 ## 정리 범위와 확인 항목
 
-먼저 [작업 규칙](../ai_docs/WORKING_RULES.md)의 보존 범위를 확인합니다. 씬의 GUID뿐 아니라 코드의 경로 문자열, Resources 로드, 자동 검사와 에디터 메뉴도 사용처입니다. 렌더링 설정·전역 입력·Sandbox·리플레이 자료를 단순히 현재 게임 화면에 보이지 않는다는 이유로 지우지 않습니다.
+먼저 [작업 규칙](../ai_docs/WORKING_RULES.md)의 보존 범위를 확인합니다. 씬의 GUID뿐 아니라 코드의 경로 문자열, Resources 로드, 자동 검사와 에디터 메뉴도 사용처입니다. 렌더링 설정·전역 입력·리플레이 자료를 단순히 현재 게임 화면에 보이지 않는다는 이유로 지우지 않습니다.
 
 Fusion의 가져온 실습 폴더 `Assets/Photon/FusionDemos/Fusion-Intro-Shared`와 Build Settings의 해당 씬 항목은 2026-11-13에 정리했습니다. SDK Hub가 참조하는 FusionDemos/FusionMenu의 `.unitypackage` 설치 원본은 SDK와 함께 버전 관리합니다. 설치 원본을 보관하는 것이 실습 씬을 다시 임포트한다는 뜻은 아닙니다. SDK 본체와 게임의 `Online/Fusion` 코드는 구분합니다. 실제 검증 범위는 [진행 현황](../ai_docs/progress/PROGRESS.md), 복원 위치는 [보관 안내](../ai_docs/HISTORY.md)에 있습니다.
