@@ -7,7 +7,8 @@ namespace Knockbox.Game.Online
     public sealed class FusionPredictionWorld : NetworkBehaviour
     {
         public const string ResourcePath = "FusionPredictionWorld";
-        [Networked] public FusionWorldSnapshot Snapshot { get; set; }
+        // 참조 속성(Fusion MakeRef): 값 속성의 setter는 스냅숏 전체를 값 인자로 받아, 상태가 10,000바이트를 넘으면 Mono에서 실행되지 않는다.
+        [Networked] public ref FusionWorldSnapshot Snapshot => ref MakeRef<FusionWorldSnapshot>();
         [Networked] public FusionPlayerInput LastP1 { get; set; }
         [Networked] public FusionPlayerInput LastP2 { get; set; }
         [Networked] public PlayerRef Player1 { get; set; }

@@ -41,8 +41,35 @@ namespace Knockbox.Game
             "F9 start/stop input recording   F10 replay last recording\n" +
             "O/P KO P1/P2 (offline test)   CTRL+P pause   CTRL+O step   F12 debug text   ~ close";
 
+        /// <summary>정사각 슬라임 조작(리워크 잡기 조작 + Combat.Grip.SlimeHandling, 2026-11-26).</summary>
+        public const string SlimeText =
+            "KNOCKBOX  -  slime controls\n" +
+            "\n" +
+            "A / D move   S + A / D slow walk   SPACE jump   W + A / D at wall climb   MOUSE aim\n" +
+            "LEFT HOLD: ready stance (arms open, catches a body tackle)   LEFT RELEASE: grab\n" +
+            "LEFT HOLD + RIGHT CLICK: grab now (releasing LEFT does not grab again)\n" +
+            "RIGHT HOLD + RELEASE: body tackle (3 stages; full hold launches stage 3)\n" +
+            "Holding: aim swings the opponent around you   new LEFT CLICK: swing and throw\n" +
+            "Near a fallen fragment: LEFT CLICK picks it up, new LEFT CLICK throws it\n" +
+            "Result: O ready / X menu (online: both ready)\n" +
+            "\n" +
+            "F3 hitbox overlay   F5 reset round   F6 P2 input   [ ] dummy behavior\n" +
+            "F7 reduce shake   F8 sync test   F9 start/stop input recording   F10 replay last recording\n" +
+            "O/P KO P1/P2 (offline test)   CTRL+P pause   CTRL+O step   F12 debug text   ~ close";
+
         TextMesh text;
         SpriteRenderer panel;
+        string defaultText;
+        bool slimeControls;
+
+        /// <summary>경기 설정이 슬라임 조작이면 그 조작 설명으로 바꾼다(매 프레임 불러도 바뀔 때만 다시 쓴다).</summary>
+        public void SetSlimeControls(bool slime)
+        {
+            if (text == null || slime == slimeControls)
+                return;
+            slimeControls = slime;
+            text.text = slime ? SlimeText : defaultText;
+        }
 
         public void Setup(PaletteAsset palette, ShapeLibrary shapes, bool brawlExperiment = false)
         {
@@ -64,7 +91,9 @@ namespace Knockbox.Game
             text.anchor = TextAnchor.MiddleCenter;
             text.alignment = TextAlignment.Left;
             text.color = PaletteAsset.ForText(palette.flash);
-            text.text = brawlExperiment ? BrawlText : Text;
+            defaultText = brawlExperiment ? BrawlText : Text;
+            slimeControls = false;
+            text.text = defaultText;
             transform.localPosition = new Vector3(0f, 0.5f, 0f);
         }
 

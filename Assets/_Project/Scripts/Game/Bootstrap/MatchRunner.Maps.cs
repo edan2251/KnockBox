@@ -47,12 +47,19 @@ namespace Knockbox.Game
         /// </summary>
         public ArenaDef[] PrepareMatchArenas(SimConfig config)
         {
-            var arenas = PrepareRotationArenas(config);
-            if (!config.Match.ResultsSpace && !config.Match.LobbySpace) return arenas;
-            var all = new System.Collections.Generic.List<ArenaDef>(arenas);
-            if (config.Match.ResultsSpace) all.Add(PrepareSpaceArena(resultsMap, Maps.MapUsage.Results, "결과 공간", config));
-            if (config.Match.LobbySpace) all.Add(PrepareSpaceArena(lobbyMap, Maps.MapUsage.Lobby, "로비", config));
-            return all.ToArray();
+            var arenas = (ArenaDef[])PrepareRotationArenas(config).Clone();
+            if (config.Match.ResultsSpace || config.Match.LobbySpace)
+            {
+                var all = new System.Collections.Generic.List<ArenaDef>(arenas);
+                if (config.Match.ResultsSpace) all.Add(PrepareSpaceArena(resultsMap, Maps.MapUsage.Results, "결과 공간", config));
+                if (config.Match.LobbySpace) all.Add(PrepareSpaceArena(lobbyMap, Maps.MapUsage.Lobby, "로비", config));
+                arenas = all.ToArray();
+            }
+            // 리워크 3단계(2026-11-26): 경기장 부분 파괴가 켜진 설정은 선수가 닿는 모든 지형(경기 맵·결과 공간·로비)을 파괴 칸으로 나눈다.
+            // 맵 제작기 시험은 저장한 지형을 그대로 확인하는 용도라 나누지 않는다.
+            if (authoringPreview == null)
+                TerrainDestruction.PrepareArenas(arenas, config);
+            return arenas;
         }
 
         /// <summary>결과 공간·로비 맵: 맞는 용도로 지정되고 물리 상자가 없는 맵 정의여야 한다(CP4).</summary>

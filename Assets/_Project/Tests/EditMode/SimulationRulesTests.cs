@@ -63,5 +63,44 @@ namespace Knockbox.Tests.EditMode
             Assert.That(SimRulesChecker.CheckSource("public static float Sqrt(float x) => MathF.Sqrt(x);", "SimMath.cs"), Is.Empty);
             Assert.That(SimRulesChecker.CheckSource("float s = MathF.Sin(x);", "SimMath.cs").Select(v => v.Rule), Has.Member("삼각함수"));
         }
+
+        /// <summary>
+        /// Mono는 10,000바이트 이상인 값 형식을 함수 인자로 값 그대로 넘기면 InvalidProgramException("Passing an argument of size")을 낸다
+        /// (2026-11-25 에디터에서 확인: 반환·ref·in 전달은 12,000바이트도 된다). 상태(SimState 등)가 커져도 막히지 않게,
+        /// 4,096바이트 이상인 값 형식은 프로젝트 코드 어디서도 값 인자로 받지 않는다(속성 setter·람다 포함).
+        /// Queue&lt;T&gt;.Enqueue 같은 외부 제네릭 메서드는 이 검사로 못 잡으므로 큰 상태를 그런 컬렉션에 직접 넣지 않는다.
+        /// </summary>
+        [Test]
+        public void LargeValueTypes_AreNeverPassedByValue()
+        {
+            const int limit = 4096;
+            var sizes = new System.Collections.Generic.Dictionary<System.Type, int>();
+            int SizeOf(System.Type t)
+            {
+                if (sizes.TryGetValue(t, out int s)) return s;
+                try { s = t.IsValueType && !t.ContainsGenericParameters && !t.IsByRef ? Unity.Collections.LowLevel.Unsafe.UnsafeUtility.SizeOf(t) : 0; }
+                catch (System.ArgumentException) { s = 0; }
+                sizes[t] = s;
+                return s;
+            }
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public
+                | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
+            var found = new System.Collections.Generic.List<string>();
+            foreach (var assembly in System.AppDomain.CurrentDomain.GetAssemblies().Where(a => a.GetName().Name.StartsWith("Knockbox")))
+            {
+                System.Type[] types;
+                try { types = assembly.GetTypes(); }
+                catch (System.Reflection.ReflectionTypeLoadException e) { types = e.Types.Where(t => t != null).ToArray(); }
+                foreach (var type in types)
+                foreach (var method in type.GetMethods(flags).Cast<System.Reflection.MethodBase>().Concat(type.GetConstructors(flags)))
+                foreach (var parameter in method.GetParameters())
+                {
+                    int size = SizeOf(parameter.ParameterType);
+                    if (size >= limit)
+                        found.Add($"{type.FullName}.{method.Name}({parameter.ParameterType.Name} {parameter.Name}) {size}바이트");
+                }
+            }
+            Assert.That(found, Is.Empty, "큰 값 형식은 in/ref로 넘긴다:\n" + string.Join("\n", found));
+        }
     }
 }

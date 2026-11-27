@@ -53,6 +53,8 @@ namespace Knockbox.Game
             var other = w.State.GetFighter(1 - fighter);
             var delta = new Vector2(other.Position.X - me.Position.X, other.Position.Y - me.Position.Y);
             var chargeButton = w.Config.Combat.Body.SeparateChargeInput ? InputButtons.Charge : InputButtons.Attack;
+            // 리워크 조작(Combat.Grip)에는 주먹이 없고 좌클릭(Grab 비트)이 잡기·던지기다. 그 밖은 좌클릭이 Attack 비트.
+            var leftButton = w.Config.Combat.Grip.Enabled ? InputButtons.Grab : InputButtons.Attack;
             byte aim = AimInput.Quantize(delta);
             float distance = delta.magnitude;
             int moveX = Mathf.Abs(delta.x) > 0.6f ? (delta.x > 0f ? 1 : -1) : 0;
@@ -77,7 +79,7 @@ namespace Knockbox.Game
                 if (--holdWait > 0)
                     return new InputFrame(0, 0, InputButtons.None, aim);
                 byte wallAim = AimInput.Quantize(new Vector2(me.Position.X >= 0f ? 1f : -1f, 0.3f));
-                return new InputFrame(0, 0, InputButtons.Attack, wallAim);
+                return new InputFrame(0, 0, leftButton, wallAim);
             }
             holdWait = 0;
 
@@ -107,15 +109,18 @@ namespace Knockbox.Game
             {
                 if (distance < PunchRange)
                 {
-                    // 탭: 한 틱 누르고 다음 틱에 뗀다.
-                    buttons |= InputButtons.Attack;
+                    // 탭: 한 틱 누르고 다음 틱에 뗀다(리워크 조작은 잡기 자세 → 한 걸음 잡기).
+                    buttons |= leftButton;
                     holdLeft = 1;
                     cooldown = rng.Range(10, 26);
                 }
                 else if (distance > LungeMin && distance < LungeMax && rng.NextFloat01() < LungeChance)
                 {
                     buttons |= chargeButton;
-                    holdLeft = w.Config.Combat.Body.TapHoldTicks + Mathf.Max(w.Config.Combat.Body.MinLungeChargeTicks, rng.Range(4, 21));
+                    // 리워크 박치기 단계: 1·2·3단 중 하나를 골라 그 창의 가운데까지 모은다.
+                    ref readonly var g = ref w.Config.Combat.Grip;
+                    holdLeft = g.Enabled ? (rng.Range(0, 3) == 0 ? (g.Stage1Ticks + g.Stage2Ticks) / 2 : rng.Range(0, 2) == 0 ? (g.Stage2Ticks + g.Stage3Ticks) / 2 : g.Stage3Ticks + 6)
+                        : w.Config.Combat.Body.TapHoldTicks + Mathf.Max(w.Config.Combat.Body.MinLungeChargeTicks, rng.Range(4, 21));
                     cooldown = rng.Range(30, 60);
                 }
             }
@@ -218,6 +223,8 @@ namespace Knockbox.Game
             byte aim = AimInput.Quantize(new Vector2(dx, dy));
             float distance = Mathf.Sqrt(dx * dx + dy * dy);
             var chargeButton = w.Config.Combat.Body.SeparateChargeInput ? InputButtons.Charge : InputButtons.Attack;
+            // 리워크 조작(Combat.Grip)에는 주먹이 없고 좌클릭(Grab 비트)이 잡기·던지기다. 그 밖은 좌클릭이 Attack 비트.
+            var leftButton = w.Config.Combat.Grip.Enabled ? InputButtons.Grab : InputButtons.Attack;
             if (hold > 0)
             {
                 hold--;
@@ -229,7 +236,7 @@ namespace Knockbox.Game
                     holdWait = 15;
                 if (--holdWait > 0)
                     return new InputFrame(0, 0, InputButtons.None, aim);
-                return new InputFrame(0, 0, InputButtons.Attack, AimInput.Quantize(new Vector2(me.Position.X >= 0f ? 1f : -1f, 0.2f)));
+                return new InputFrame(0, 0, leftButton, AimInput.Quantize(new Vector2(me.Position.X >= 0f ? 1f : -1f, 0.2f)));
             }
             holdWait = 0;
             if (cooldown > 0)
@@ -247,7 +254,7 @@ namespace Knockbox.Game
                 }
                 else
                 {
-                    buttons |= InputButtons.Attack;
+                    buttons |= leftButton;
                     hold = 1;
                     cooldown = 14;
                 }

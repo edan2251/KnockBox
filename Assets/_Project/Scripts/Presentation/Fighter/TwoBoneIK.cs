@@ -41,6 +41,7 @@ namespace Knockbox.Presentation
             bool found = false;
             for (int i = 0; i < arena.BoxCount; i++)
             {
+                if (arena.IsRemoved(i)) continue;
                 ref readonly var b = ref arena.GetBox(i);
                 if (x < b.MinX || x > b.MaxX)continue;
                 float top=b.MaxY;
@@ -62,6 +63,7 @@ namespace Knockbox.Presentation
             bool found = false;
             for (int i = 0; i < arena.BoxCount; i++)
             {
+                if (arena.IsRemoved(i)) continue;
                 ref readonly var b = ref arena.GetBox(i);
                 if (!b.IsSolidBlock || y < b.MinY || y > b.MaxY)
                     continue;

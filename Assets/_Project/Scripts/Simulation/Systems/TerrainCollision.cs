@@ -158,6 +158,7 @@ namespace Knockbox.Simulation
             float limit = 0f;
             for (int i = 0; i < arena.BoxCount; i++)
             {
+                if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
                 if (!b.BlocksAllSides || !Overlaps(position, half, b))
                     continue;
@@ -187,6 +188,7 @@ namespace Knockbox.Simulation
             float top = 0f;
             for (int i = 0; i < arena.BoxCount; i++)
             {
+                if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
                 if (!Overlaps(position, half, b))
                     continue;
@@ -211,6 +213,7 @@ namespace Knockbox.Simulation
         {
             for (int i = 0; i < arena.BoxCount; i++)
             {
+                if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
                 if (b.BlocksAllSides && Overlaps(position, half, b))
                     return true;
@@ -228,6 +231,7 @@ namespace Knockbox.Simulation
             float bottom = 0f;
             for (int i = 0; i < arena.BoxCount; i++)
             {
+                if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
                 if (!b.BlocksAllSides || !Overlaps(position, half, b))continue;
                 float surface=b.MinY;
@@ -266,6 +270,7 @@ namespace Knockbox.Simulation
             float bottom = 0f;
             for (int i = 0; i < arena.BoxCount; i++)
             {
+                if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
                 if (!b.BlocksAllSides || !Overlaps(position, half, b))
                     continue;
@@ -287,6 +292,7 @@ namespace Knockbox.Simulation
             float top = 0f;
             for (int i = 0; i < arena.BoxCount; i++)
             {
+                if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
                 if (position.X + half <= b.MinX + Epsilon || position.X - half >= b.MaxX - Epsilon)
                     continue;
@@ -313,6 +319,7 @@ namespace Knockbox.Simulation
             float top = position.Y + half;
             for (int i = 0; i < arena.BoxCount; i++)
             {
+                if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
                 if (!b.IsSolidBlock)
                     continue;
@@ -333,6 +340,7 @@ namespace Knockbox.Simulation
             bool left = false, right = false;
             for (int i = 0; i < arena.BoxCount; i++)
             {
+                if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
                 if (!b.IsSolidBlock)
                     continue;

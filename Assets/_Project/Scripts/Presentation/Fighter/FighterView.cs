@@ -17,15 +17,51 @@ namespace Knockbox.Presentation
     /// </summary>
     public sealed class FighterView : MonoBehaviour
     {
-        /// <summary>몸 그림 중심이 충돌 상자 중심보다 이만큼 위에 있다. 그 아래로 다리가 보인다.</summary>
+        /// <summary>머리 위 표시(HUD·사건 위치)의 기준점: 충돌 상자 중심보다 이만큼 위(월드). 몸 윗면은 이 점에서 예전과 같은 거리에 있다.</summary>
         public const float VisualLift = 0.2f;
-        const float BodySize = 1f;
+        // 2026-11-23 리워크 1단계 시안. Pose의 원점은 충돌 상자 바닥 가운데(지면)이며 아래 값은 그림 단위(× 몸 크기 비율)다.
+        // 몸은 예전과 같은 정사각 둥근 상자(2026-11-23 사용자 요청)를 0.9로 조금 줄여 아래로 다리 0.25가 드러나게 한다.
+        // 몸 윗면 높이(1.15)는 예전과 같아 머리 위 이름·체력·표식 자리가 그대로다(VisualLift는 HUD 기준점으로 유지).
+        const float GroundToCenter = 0.45f;
+        const float BodyWidth = 0.90f;
+        /// <summary>슬라임 몸의 눈 크기(월드, 두 선수 공통). P1의 기존 둥근 점 눈과 같다. UI 초상도 슬라임이면 이 눈을 쓴다.</summary>
+        public static readonly Vector2 SlimeEyeSize = new Vector2(0.16f, 0.16f);
+        const float BodyHeight = 0.90f;
+        const float BodyCenterY = 0.70f;
+        const float OutlinePad = 0.12f;
+        const float EyeY = BodyCenterY + 0.10f;
+        static readonly Vector2 Hip = new Vector2(0.2f, 0.31f);
+        static readonly Vector2 Shoulder = new Vector2(0.43f, 0.82f);
+        /// <summary>잡기 자세(리워크 2단계): 몸 가장자리(조준 방향)에서 손 묶음까지 더 내미는 거리(자세 → 잡기 활성), 두 손 사이 반 간격, 몸이 조준 쪽으로 기우는 각도(그림 단위·도).</summary>
+        const float GripReachReady = 0.14f;
+        const float GripReachFull = 0.32f;
+        const float GripSpread = 0.17f;
+        const float GripLean = 7f;
+        /// <summary>팔 벌리기(받아내기 자세 시안)의 어깨 기준 손 위치(그림 단위).</summary>
+        static readonly Vector2 OpenHand = new Vector2(0.50f, 0.16f);
         /// <summary>몸 그림을 숨겼는지(3D 시험 외형이 대신 그림). 잔상도 켜지 않는다.</summary>
         bool bodyHidden;
         /// <summary>그림을 돌리는 중력 각도(도). 시뮬레이션 GravityDir × 90을 부드럽게 따라간다.</summary>
         float gravityAngle;
-        const float OutlineSize = 1.12f;
         const float MaxTiltDegrees = 8f;
+        /// <summary>체중 이동: 디딘 발 쪽으로 몸이 옮겨 가는 비율과 한도, 그쪽으로 기우는 각도(도/그림 단위).</summary>
+        const float SupportFollow = 0.3f;
+        const float SupportLimit = 0.05f;
+        const float SupportLean = 9f;
+        /// <summary>관성: 가속하면 몸이 뒤에 남고 멈추면 앞으로 쏠렸다 돌아온다(그림 단위 / 가속도). 덜 감쇠된 스프링이라 한 번 흔들린다.</summary>
+        const float InertiaShift = 0.0008f;
+        const float InertiaLimit = 0.07f;
+        const float SwayStiffness = 220f;
+        const float SwayDamping = 13f;
+        /// <summary>발을 내딛는 동안 몸이 들리는 높이(그림 단위).</summary>
+        const float StepBob = 0.03f;
+        /// <summary>
+        /// 몸 찌그러짐(착지·점프·충전·피격·속도 늘어남)을 그릴 때의 비율. 2026-11-23 사용자 의견("찌그러지니까 안 예쁘다")으로
+        /// 예전 변형의 35%만 보인다. 스프링 계산은 그대로이고 그림만 줄인다. 1이면 예전과 같다.
+        /// </summary>
+        const float DeformScale = 0.35f;
+        /// <summary>팔을 들면 몸이 따라 들리는 높이. 팔은 빠른 스프링, 몸은 느린 스프링이라 팔이 먼저 가고 몸이 따라온다. 몸 모양은 늘리지 않는다.</summary>
+        const float RaiseLift = 0.04f;
         /// <summary>벽에 닿아 있을 때 몸 그림을 벽에서 떼는 거리(그림 1.12와 충돌 0.9의 차이만큼).</summary>
         const float WallClearance = 0.11f;
         // 착지 찌그러짐이 3프레임쯤에 처음 1로 돌아오고 8프레임 안팎에 거의 가라앉는 값.
@@ -88,8 +124,82 @@ namespace Knockbox.Presentation
         float trailTimer;
         float celebrateTime;
         bool shattered;
+        float sway, swayVelocity;
+        float armsOpen, armsOpenVelocity;
+        float raise, raiseVelocity, raiseTarget;
+        /// <summary>잡기 자세의 손 방향(조준을 빠르게 따라감)과 뻗은 정도(스프링). 손이 먼저, 몸통 기울기는 느리게 따라온다.</summary>
+        Vector2 gripAim = Vector2.right;
+        float gripReach, gripReachVelocity;
+        /// <summary>정사각 슬라임 몸(슬라임 조작 경기). 켜져 있으면 몸·외곽선·눈 스프라이트와 팔다리 대신 이 윤곽을 그린다.</summary>
+        SlimeBodyView slime;
+        bool slimeActive;
+        /// <summary>이번 프레임 Render가 정한 연출 오프셋(떨림·기쁨 점프)과 순간 변형(착지·피격·출발). 슬라임 윤곽에 넘긴다.</summary>
+        Vector2 slimeOffset, slimeDeform = Vector2.one;
+        /// <summary>UpdateEyes가 정한 눈 뜬 정도와 찡그림(슬라임 눈에 그대로 쓴다).</summary>
+        float slimeEyeOpen = 1f;
+        bool slimeEyeHurt;
 
         public LimbRig Rig => rig;
+        /// <summary>슬라임 몸으로 그리는 중인지.</summary>
+        public bool SlimeActive => slimeActive;
+        /// <summary>슬라임 윤곽(켜진 적이 없으면 null). 검사용.</summary>
+        public SlimeBodyView Slime => slime;
+
+        /// <summary>
+        /// 슬라임 몸으로 그릴지 정한다(MatchPresenter가 매 프레임 설정을 보고 부른다). 끄면 기존 몸·팔다리 그림으로 돌아간다.
+        /// </summary>
+        public void SetSlime(bool value)
+        {
+            if (slimeActive == value)
+                return;
+            slimeActive = value;
+            if (value)
+            {
+                // 슬라임은 두 선수 모두 P1의 둥근 점 눈(2026-11-27 사용자 결정). 몸 반폭 비율로 옮긴다.
+                slime ??= new SlimeBodyView(transform, body, outline, SlimeEyeSize / BodyWidth, 0.17f * 2f / BodyWidth);
+                slime.Reset();
+                return;
+            }
+            slime.Show(false);
+            slime.Reset();
+            body.enabled = outline.enabled = !bodyHidden;
+            foreach (var eye in eyes) eye.enabled = !bodyHidden;
+            rig.gameObject.SetActive(!shattered);
+        }
+
+        /// <summary>
+        /// 슬라임 몸 한 프레임. Render 뒤에 부른다(상대 상태·맞닿은 거리가 필요하다). 시뮬레이션 상태는 읽기만 한다.
+        /// </summary>
+        /// <param name="contactDelta">상대 그림 위치 − 내 그림 위치(붙잡기 이음면).</param>
+        /// <param name="movement">이번 틱에 시뮬레이션이 받은 이 선수의 입력(벽·바닥을 누르는 의도, 표시 전용).</param>
+        /// <param name="carry">손에 든 파편의 위치(몸 중심 기준, 없으면 0).</param>
+        public void RenderSlime(in FighterState self, in FighterState other, float dt, SimConfig config, Vector2 contactDelta, in InputFrame movement,
+            Vector2 carry = default)
+        {
+            if (!slimeActive)
+                return;
+            body.enabled = outline.enabled = false;
+            foreach (var eye in eyes) eye.enabled = false;
+            rig.gameObject.SetActive(false);
+            bool visible = !shattered && !bodyHidden;
+            slime.Show(visible);
+            if (!visible)
+                return;
+            // 몸 색은 기존 캐릭터와 같은 규칙(UpdateColors: 번쩍임·KO·평소)을 그대로 쓴다.
+            var style = new SlimeLook
+            {
+                Open = slimeEyeOpen,
+                Wide = 1f,
+                Hurt = slimeEyeHurt,
+                Gaze = LookTarget.HasValue ? LookTarget.Value - (Vector2)transform.position : Vector2.zero,
+                Lean = stageLean,
+                Carry = carry,
+            };
+            slime.Render(transform.localPosition, self, other, self.HitstopTicks > 0 ? 0f : dt, config,
+                body.color, outline.color, palette.ink, contactDelta, movement, spin, slimeDeform, slimeOffset, style);
+        }
+
+        void OnDestroy() => slime?.Dispose();
         /// <summary>그린 무기 끝(모드 B). 활성 틱에는 마지막 판정 원 중심과 같다.</summary>
         public Vector2 WeaponTip => weaponTip;
         public bool WeaponVisible => weaponVisible;
@@ -139,44 +249,46 @@ namespace Knockbox.Presentation
             {
             pose = new GameObject("Pose").transform;
             pose.SetParent(transform, false);
-            pose.localPosition = new Vector3(0f, VisualLift - BodySize * 0.5f, 0f);
 
             // 몸 둘레의 은은한 빛 번짐(08 5절 "캐릭터 몸의 밝은 부분 정도만 살짝"): 지형 뒤가 아니라 팔다리 뒤에 둔다.
             glow = ShapeLibrary.Create(pose, "Glow", shapes.SoftCircle, SortingLayers.LimbBack, -20, palette.FighterBody(fighter));
-            glow.transform.localPosition = new Vector3(0f, BodySize * 0.5f, 0f);
-            ShapeLibrary.SetSize(glow, GlowSize, GlowSize);
             outline = ShapeLibrary.CreateSliced(pose, "Outline", shapes.RoundedOutline, SortingLayers.Fighter, 0, palette.ink);
-            outline.transform.localPosition = new Vector3(0f, BodySize * 0.5f, 0f);
-            ShapeLibrary.SetSize(outline, OutlineSize, OutlineSize);
             body = ShapeLibrary.CreateSliced(pose, "Body", shapes.RoundedBody, SortingLayers.Fighter, 1, palette.FighterBody(fighter));
-            body.transform.localPosition = new Vector3(0f, BodySize * 0.5f, 0f);
-            ShapeLibrary.SetSize(body, BodySize, BodySize);
 
             // 모양으로도 구분: P1은 둥근 점, P2는 가로로 긴 캡슐.
-            eyeSize = fighter == 0 ? new Vector2(0.16f, 0.16f) : new Vector2(0.24f, 0.1f);
             for (int i = 0; i < 2; i++)
             {
                 eyes[i] = fighter == 0
                     ? ShapeLibrary.Create(pose, $"Eye{i}", shapes.Circle, SortingLayers.Fighter, 2, palette.ink)
                     : ShapeLibrary.CreateSliced(pose, $"Eye{i}", shapes.EyeCapsule, SortingLayers.Fighter, 2, palette.ink);
-                ShapeLibrary.SetSize(eyes[i], eyeSize.x, eyeSize.y);
             }
 
             }
+            // 저장된 부품(Main의 Fighter_1·2)도 같은 배치를 쓴다: Pose 원점은 지면, 몸은 그 위 BodyCenterY.
+            pose.localPosition = new Vector3(0f, -GroundToCenter, 0f);
+            glow.transform.localPosition = outline.transform.localPosition = body.transform.localPosition = new Vector3(0f, BodyCenterY, 0f);
+            ShapeLibrary.SetSize(glow, GlowSize, GlowSize);
+            ShapeLibrary.SetSize(outline, BodyWidth + OutlinePad, BodyHeight + OutlinePad);
+            ShapeLibrary.SetSize(body, BodyWidth, BodyHeight);
             eyeSize = fighter == 0 ? new Vector2(0.16f, 0.16f) : new Vector2(0.24f, 0.1f);
+            for (int i = 0; i < 2; i++)
+            {
+                eyes[i].transform.localPosition = new Vector3(i == 0 ? -0.17f : 0.17f, EyeY, 0f);
+                ShapeLibrary.SetSize(eyes[i], eyeSize.x, eyeSize.y);
+            }
             glow.sprite = Application.isPlaying ? shapes.SoftCircle : shapes.Circle;
             for (int i = 0; i < GhostCount; i++)
             {
                 // 잔상은 팔다리보다도 뒤에 그린다.
                 if(ghosts[i] == null) ghosts[i] = ShapeLibrary.CreateSliced(transform.parent, $"Ghost{fighter}_{i}", shapes.RoundedBody, SortingLayers.LimbBack, -10, palette.FighterBody(fighter));
-                ShapeLibrary.SetSize(ghosts[i], BodySize, BodySize);
+                ShapeLibrary.SetSize(ghosts[i], BodyWidth, BodyHeight);
                 ghosts[i].enabled = false;
                 ghostAge[i] = ghostLife[i] = GhostLife;
             }
 
             if(rig == null) rig = new GameObject("Limbs").AddComponent<LimbRig>();
             rig.transform.SetParent(transform, false);
-            rig.Setup(shapes, palette.ink);
+            rig.Setup(shapes, palette.ink, palette.FighterBody(fighter), palette.FighterShade(fighter));
 
             if(weaponOutline == null) weaponOutline = ShapeLibrary.CreateSliced(transform, "WeaponOutline", shapes.LimbCapsule, SortingLayers.Weapon, 0, palette.ink);
             if(weaponFill == null) weaponFill = ShapeLibrary.CreateSliced(transform, "WeaponFill", shapes.LimbCapsule, SortingLayers.Weapon, 1, palette.FighterShade(fighter));
@@ -210,6 +322,11 @@ namespace Knockbox.Presentation
             StageLean = stageLean = 0f;
             StageBreath = breathTime = 0f;
             look = Vector2.zero;
+            sway = swayVelocity = 0f;
+            armsOpen = armsOpenVelocity = 0f;
+            raise = raiseVelocity = 0f;
+            gripReach = gripReachVelocity = 0f;
+            gripAim = Vector2.right;
             SetShattered(false);
             for (int i = 0; i < GhostCount; i++)
             {
@@ -217,10 +334,15 @@ namespace Knockbox.Presentation
                 ghosts[i].enabled = false;
             }
             rig.ResetPose();
+            slime?.Reset();
+            slimeOffset = Vector2.zero;
+            slimeDeform = Vector2.one;
         }
 
         public void OnEvent(in SimEvent e)
         {
+            if (slimeActive)
+                slime.OnMovementEvent(e);
             switch (e.Type)
             {
                 case SimEventType.Land:
@@ -272,6 +394,16 @@ namespace Knockbox.Presentation
                 case SimEventType.Grab:
                     // 손이 붙는 순간 짧은 번쩍임(붙잡힌 쪽).
                     Flash(2f / 60f);
+                    break;
+                case SimEventType.BoundaryHit:
+                    // 경계(2026-11-26): 닿은 면에 납작하게 눌렸다가 튕겨 오른다. 피해가 있으면 짧게 번쩍.
+                    if (e.Strength > 0f) Flash(3f / 60f);
+                    Impulse(new Vec2(e.Direction.Y, e.Direction.X), e.Strength > 0f ? 0.32f : 0.18f);
+                    break;
+                case SimEventType.FragmentSmash:
+                    // 떨어진 조각을 부숨(2026-11-26): 피해 없이 진행 방향으로 살짝 눌리는 타격감.
+                    shake = Mathf.Max(shake, 0.035f);
+                    Impulse(e.Direction, 0.2f);
                     break;
                 case SimEventType.Spike:
                     Flash(3f / 60f);
@@ -332,8 +464,8 @@ namespace Knockbox.Presentation
             float size = config.Movement.BodySize / 0.9f;
             float up = current.GravityDir * 90f;
             gravityAngle = Mathf.LerpAngle(gravityAngle, up, frozen ? 0f : 1f - Mathf.Exp(-25f * dt));
-            var foot = Quaternion.Euler(0f, 0f, gravityAngle) * new Vector3(wallShift + jitter.x, (VisualLift - BodySize * 0.5f + jitter.y + hop) * size, 0f);
-            pose.localPosition = foot;
+            if (!frozen && dt > 0f)
+                UpdateBodyFollow(previous, current, size, dt);
             stageLean = Mathf.Lerp(stageLean, StageLean, 1f - Mathf.Exp(-8f * dt));
             float breath = 0f;
             if (StageBreath > 0f)
@@ -341,24 +473,94 @@ namespace Knockbox.Presentation
                 breathTime += dt;
                 breath = Mathf.Sin(breathTime * Mathf.PI * 2f / 2.6f) * StageBreath;
             }
-            pose.localScale = new Vector3(scale.x * size * (1f - breath * .5f), scale.y * size * (1f + breath), 1f);
-            pose.localRotation = Quaternion.Euler(0f, 0f, gravityAngle + tilt + spin + stageLean);
+            var shown = Vector2.one + (scale - Vector2.one) * DeformScale;
+            // 슬라임 몸: 떨림(충전·히트스탑)·기쁨 점프와 순간 변형을 윤곽 쪽에 그대로 넘긴다(위치·판정은 그대로).
+            slimeOffset = new Vector2(jitter.x, jitter.y + hop) * size;
+            slimeDeform = new Vector2(shown.x * (1f - breath * .5f), shown.y * (1f + breath));
+            var poseScale = new Vector3(shown.x * size * (1f - breath * .5f), shown.y * size * (1f + breath), 1f);
+            // Pose 원점은 지면(충돌 상자 바닥 가운데)이라 착지·충전 찌그러짐과 기울기가 발에서 시작한다.
+            // 체중 이동(sway)은 디딘 발 쪽·관성 쪽으로 몸을 옮기고, 내딛는 동안 몸이 살짝 들린다.
+            float lift = (rig.StepLift * StepBob + raise * RaiseLift) * size;
+            var gravity = Quaternion.Euler(0f, 0f, gravityAngle);
+            var ground = gravity * new Vector3(wallShift + jitter.x + sway * size, (-GroundToCenter + jitter.y + hop) * size + lift, 0f);
+            float baseAngle = gravityAngle + tilt + stageLean;
+            var rotation = Quaternion.Euler(0f, 0f, baseAngle + spin);
+            // 구르기(spin)는 발이 아니라 몸 중심을 축으로 돈다.
+            var pivot = new Vector3(0f, BodyCenterY * poseScale.y, 0f);
+            pose.localPosition = ground + Quaternion.Euler(0f, 0f, baseAngle) * pivot - rotation * pivot;
+            pose.localScale = poseScale;
+            pose.localRotation = rotation;
 
             UpdateColors(current, dt, config);
             UpdateEyes(current, dt);
             UpdateGhosts(current, dt, config);
 
-            Vector2 hip0 = pose.TransformPoint(new Vector3(-0.17f, 0.04f, 0f));
-            Vector2 hip1 = pose.TransformPoint(new Vector3(0.17f, 0.04f, 0f));
-            Vector2 shoulder0 = pose.TransformPoint(new Vector3(-0.46f, 0.5f, 0f));
-            Vector2 shoulder1 = pose.TransformPoint(new Vector3(0.46f, 0.5f, 0f));
-            UpdateHandPose(current, position, shoulder0, shoulder1, alpha, config);
-            rig.UpdateRig(hip0, hip1, shoulder0, shoulder1, position, current, arena, config.HalfBody, dt);
+            Vector2 hip0 = pose.TransformPoint(new Vector3(-Hip.x, Hip.y, 0f));
+            Vector2 hip1 = pose.TransformPoint(new Vector3(Hip.x, Hip.y, 0f));
+            // 잡기 자세에서 아래로 손을 내밀면 팔 뿌리를 몸 옆면을 따라 내려 발아래까지 닿게 한다(팔은 몸 뒤에 그려 보이지 않는다).
+            bool gripPose = current.Action == ActionState.GripReady || (current.Action == ActionState.Grab && config.Combat.Grip.Enabled);
+            float shoulderY = Shoulder.y - (gripPose ? 0.40f * Mathf.Max(0f, -gripAim.y) : 0f);
+            Vector2 shoulder0 = pose.TransformPoint(new Vector3(-Shoulder.x, shoulderY, 0f));
+            Vector2 shoulder1 = pose.TransformPoint(new Vector3(Shoulder.x, shoulderY, 0f));
+            UpdateHandPose(current, position, shoulder0, shoulder1, alpha, size, config);
+            rig.UpdateRig(hip0, hip1, shoulder0, shoulder1, position, current, arena, config.HalfBody, size, dt);
+            // 다음 프레임의 몸 따라오기 목표: 두 손 목표가 어깨보다 얼마나 들렸는지(서 있을 때만).
+            float handRise = ((rig.Hand(0).y + rig.Hand(1).y) - (shoulder0.y + shoulder1.y)) * 0.5f / size;
+            raiseTarget = current.Grounded ? Mathf.Clamp01((handRise + 0.30f) / 0.44f) : 0f;
             // 보 폼의 막대 무기는 폼 전투와 함께 제거했다(2026-11-11). 프리팹의 무기 그림은 숨긴 채 둔다.
             UpdateWeapon(current, false, false, default);
         }
 
         static Vector2 V(Vec2 v) => new Vector2(v.X, v.Y);
+
+        /// <summary>두 발로 서서 움직이는 중(체중 이동·관성 흔들림·팔 벌리기를 보이는 상태).</summary>
+        static bool OnFeet(in FighterState f) => f.Grounded && (f.Action == ActionState.Idle || f.Action == ActionState.Run);
+
+        /// <summary>
+        /// 몸통이 발과 팔을 따라오는 스프링들. sway: 디딘 발 쪽 + 관성(가속하면 뒤에 남고 멈추면 앞으로 쏠렸다 돌아옴).
+        /// armsOpen: 팔 벌리기(빠름, 살짝 넘침). raise: 팔이 들린 만큼 몸이 들림(느림 → 팔이 먼저, 몸이 나중, 몸 모양은 그대로).
+        /// 시뮬레이션 상태를 읽기만 하고 바꾸지 않는다.
+        /// </summary>
+        void UpdateBodyFollow(in FighterState previous, in FighterState f, float size, float dt)
+        {
+            float target = 0f;
+            bool onFeet = OnFeet(f);
+            bool grip = f.Action == ActionState.GripReady || (f.Action == ActionState.Grab && f.AttackDir.X * f.AttackDir.X + f.AttackDir.Y * f.AttackDir.Y > 0f);
+            if (onFeet || (grip && f.Grounded))
+            {
+                float accel = (f.Velocity.X - previous.Velocity.X) * 60f;
+                target = Mathf.Clamp(-accel * InertiaShift, -InertiaLimit, InertiaLimit)
+                    + Mathf.Clamp(rig.SupportShift / size * SupportFollow, -SupportLimit, SupportLimit);
+            }
+            // 잡기 자세·잡기: 손은 조준을 빠르게 따라가고(gripAim), 뻗는 정도는 살짝 넘치는 스프링. 몸은 조준 쪽 앞발에 무게를 싣는다.
+            float reachTarget = 0f;
+            if (grip)
+            {
+                var aim = new Vector2(f.AttackDir.X, f.AttackDir.Y);
+                if (aim.sqrMagnitude < 1e-6f) aim = new Vector2(f.Facing, 0f);
+                aim.Normalize();
+                gripAim = Vector2.Lerp(gripAim, aim, 1f - Mathf.Exp(-28f * dt)).normalized;
+                reachTarget = f.Action == ActionState.GripReady ? GripReachReady : GripReachFull;
+                if (f.Grounded)
+                    target += gripAim.x * 0.05f;
+            }
+            const float open = 0f;
+            int steps = Mathf.Clamp(Mathf.CeilToInt(dt / (1f / 240f)), 1, 16);
+            float h = dt / steps;
+            for (int i = 0; i < steps; i++)
+            {
+                swayVelocity += ((target - sway) * SwayStiffness - swayVelocity * SwayDamping) * h;
+                sway += swayVelocity * h;
+                armsOpenVelocity += ((open - armsOpen) * 380f - armsOpenVelocity * 22f) * h;
+                armsOpen += armsOpenVelocity * h;
+                raiseVelocity += ((raiseTarget - raise) * 90f - raiseVelocity * 12f) * h;
+                raise += raiseVelocity * h;
+                gripReachVelocity += ((reachTarget - gripReach) * 520f - gripReachVelocity * 26f) * h;
+                gripReach += gripReachVelocity * h;
+            }
+            // 팔 벌리기·잡기 자세에서는 발을 한 발씩 넓게 고쳐 디뎌 버틴다.
+            rig.StanceWiden = 1f + 0.45f * open + (grip && f.Grounded ? 0.3f : 0f);
+        }
 
         /// <summary>휴식 자세의 무기 방향(앞 위로 세워 든다. 아래로 늘어뜨리면 바닥을 뚫는다).</summary>
         static readonly Vector2 WeaponRestDirection = new Vector2(0.35f, 0.94f).normalized;
@@ -394,8 +596,14 @@ namespace Knockbox.Presentation
             sr.size = new Vector2(d.magnitude + thickness, thickness);
         }
 
-        static float ChargeProgress(in FighterState f, SimConfig config) =>
-            Mathf.Clamp01(FighterCombat.ChargeTicks(f, config) / (float)config.Combat.Charge.FullChargeTicks);
+        static float ChargeProgress(in FighterState f, SimConfig config)
+        {
+            // 리워크 박치기 단계(2026-11-24): 1단부터 3단까지 몸이 점점 낮아지고 떨린다(3단에서 가장 낮음).
+            ref readonly var g = ref config.Combat.Grip;
+            if (g.Enabled)
+                return Mathf.Clamp01((f.ActionTick - g.Stage1Ticks) / (float)Mathf.Max(1, g.Stage3Ticks - g.Stage1Ticks));
+            return Mathf.Clamp01(FighterCombat.ChargeTicks(f, config) / (float)config.Combat.Charge.FullChargeTicks);
+        }
 
         /// <summary>충전 연출을 보일지. 몸 폼은 실제 돌진 가능한 최소 충전에 닿으면 눌리고 색이 바뀐다.</summary>
         static bool Charging(in FighterState f, SimConfig config) =>
@@ -404,6 +612,9 @@ namespace Knockbox.Presentation
         /// <summary>충전 단계 1~3: 1/3 전, 최대 충전 전, 최대 충전.</summary>
         public static int ChargeStage(in FighterState f, SimConfig config)
         {
+            // 리워크 조작: 외곽선 단계가 실제 출발 단계(1·2·3단)와 같다.
+            if (config.Combat.Grip.Enabled)
+                return Mathf.Max(1, FighterCombat.LungeStage(f, config));
             float k = ChargeProgress(f, config);
             return k >= 1f ? 3 : k >= ChargeStage2 ? 2 : 1;
         }
@@ -413,6 +624,8 @@ namespace Knockbox.Presentation
         {
             body.color = color;
             glow.color = PaletteAsset.WithAlpha(color, BodyGlowAlpha);
+            // 슬라임 몸은 이번 프레임에 이미 그렸으므로(MatchPresenter → 화면 처리 순서) 몸 색만 바로 다시 칠한다.
+            if (slimeActive) slime.SetFill(color);
         }
 
         void UpdateColors(in FighterState f, float dt, SimConfig config)
@@ -449,7 +662,7 @@ namespace Knockbox.Presentation
         /// 공격: 시작 동안 앞손을 뒤로 젖히고, 활성 동안 판정 원을 향해 뻗고, 후딜 동안 제자리로 돌아온다.
         /// 가드: 두 팔을 몸 앞에 교차한다.
         /// </summary>
-        void UpdateHandPose(in FighterState f, Vector2 position, Vector2 shoulder0, Vector2 shoulder1, float alpha, SimConfig config)
+        void UpdateHandPose(in FighterState f, Vector2 position, Vector2 shoulder0, Vector2 shoulder1, float alpha, float size, SimConfig config)
         {
             int facing = f.Facing >= 0 ? 1 : -1;
             Vector2 front = facing > 0 ? shoulder1 : shoulder0;
@@ -469,6 +682,33 @@ namespace Knockbox.Presentation
                 // 충전: 팔을 뒤로 젖힌다(충전이 쌓일수록 더).
                 float charge = ChargeProgress(f, config);
                 rig.SetHands(front + new Vector2(-facing * (0.2f + 0.14f * charge), -0.1f), back + new Vector2(-facing * (0.28f + 0.1f * charge), -0.12f), LimbRig.ArmLayers.BothBack);
+                return;
+            }
+            if (f.Action == ActionState.GripReady || (f.Action == ActionState.Grab && config.Combat.Grip.Enabled))
+            {
+                // 리워크 잡기 자세·잡기: 두 손을 한 묶음으로 조준 쪽에 내민다. 머리 위·정면·발아래가 한 원 위의 연속 동작이다.
+                // 앞손은 상대 아랫모서리를 받치는 쪽, 뒷손은 옆면을 감싸는 쪽(조준에 수직으로 벌림). 헛잡기 후딜에는 거둬들인다.
+                float extend = 1f;
+                if (f.Action == ActionState.Grab)
+                {
+                    ref readonly var g = ref config.Combat.Grab;
+                    float gt = Mathf.Max(0f, f.ActionTick - 1 + alpha);
+                    if (gt >= g.StartupTicks + g.ActiveTicks)
+                        extend = 1f - Smooth((gt - g.StartupTicks - g.ActiveTicks) / g.WhiffRecoveryTicks);
+                }
+                // 손 묶음은 몸 중심에서 조준 쪽 몸 가장자리 너머에 둔다(위면 머리 위, 아래면 발아래).
+                var bodyCenter = (Vector2)pose.TransformPoint(new Vector3(0f, BodyCenterY, 0f));
+                float edge = BodyWidth * 0.5f / Mathf.Max(Mathf.Abs(gripAim.x), Mathf.Abs(gripAim.y));
+                var n = new Vector2(-gripAim.y, gripAim.x) * facing;
+                var reach = (edge + Mathf.Max(0f, gripReach)) * size * extend;
+                var hands = bodyCenter + gripAim * reach;
+                var spread = n * (GripSpread * size * Mathf.Clamp01(0.4f + gripReach / GripReachReady * 0.6f));
+                var rest0 = front + LimbRig.IdleHand(facing > 0 ? 1 : 0, rig.IdleTime) * size;
+                var rest1 = back + LimbRig.IdleHand(facing > 0 ? 0 : 1, rig.IdleTime) * size;
+                var frontHand = hands - spread + gripAim * (0.03f * size);
+                var backHand = hands + spread - gripAim * (0.04f * size);
+                // 팔은 몸 뒤에 그려 손과 몸 밖으로 나온 부분만 보인다(어깨 뿌리가 얼굴을 가로지르지 않게).
+                rig.SetHands(Vector2.Lerp(rest0, frontHand, extend), Vector2.Lerp(rest1, backHand, extend), LimbRig.ArmLayers.BothBack);
                 return;
             }
             if (f.Action == ActionState.Grab)
@@ -512,6 +752,16 @@ namespace Knockbox.Presentation
             }
             if (f.Action != ActionState.Attack || f.AttackId == FighterState.NoAttack)
             {
+                if (armsOpen > 0.01f && OnFeet(f))
+                {
+                    // 팔 벌리기(받아내기 자세 시안): 늘어뜨린 손에서 바깥 위로 벌린다. 스프링이 살짝 넘쳐 팔이 먼저 튀어 나간다.
+                    Vector2 Open(Vector2 shoulder, int side) => Vector2.LerpUnclamped(
+                        shoulder + LimbRig.IdleHand(side, rig.IdleTime) * size,
+                        shoulder + new Vector2((side == 0 ? -1f : 1f) * OpenHand.x, OpenHand.y) * size, armsOpen);
+                    int frontSide = facing > 0 ? 1 : 0;
+                    rig.SetHands(Open(frontSide == 1 ? shoulder1 : shoulder0, frontSide), Open(frontSide == 1 ? shoulder0 : shoulder1, 1 - frontSide), LimbRig.ArmLayers.BothBack);
+                    return;
+                }
                 rig.ClearHands();
                 return;
             }
@@ -614,8 +864,15 @@ namespace Knockbox.Presentation
                 case ActionState.Attack:
                     target = -f.Facing * 7f;
                     break;
+                case ActionState.GripReady:
+                    // 잡기 자세: 손이 향하는 쪽으로 몸통이 조금 따라 기운다(손보다 느린 기울기 스프링).
+                    target = -gripAim.x * GripLean;
+                    break;
                 default:
                     target = -Mathf.Clamp(f.Velocity.X / maxRunSpeed, -1f, 1f) * MaxTiltDegrees;
+                    // 체중이 실린 발 쪽으로 조금 기운다.
+                    if (OnFeet(f))
+                        target -= Mathf.Clamp(rig.SupportShift / (config.Movement.BodySize / 0.9f), -0.3f, 0.3f) * SupportLean;
                     break;
             }
             tilt = Mathf.Lerp(tilt, target, 1f - Mathf.Exp(-12f * dt));
@@ -642,6 +899,9 @@ namespace Knockbox.Presentation
             {
                 open = Mathf.Min(open, 0.45f);
             }
+            // 슬라임 몸도 같은 깜박임·실눈·찡그림을 쓴다.
+            slimeEyeOpen = open;
+            slimeEyeHurt = f.IsLaunched || f.Action == ActionState.KO || f.Action == ActionState.Stagger || f.Action == ActionState.Held;
 
             // 바라보는 쪽과 속도 쪽을 본다.
             float lookX = f.Facing * 0.08f + Mathf.Clamp(f.Velocity.X * 0.004f, -0.04f, 0.04f);
@@ -649,7 +909,7 @@ namespace Knockbox.Presentation
             if (LookTarget.HasValue)
             {
                 // 표시 전용 시선: 목표 쪽으로 눈동자를 옮기고 부드럽게 따라간다.
-                var toward = (LookTarget.Value - (Vector2)pose.TransformPoint(new Vector3(0f, 0.6f, 0f))).normalized;
+                var toward = (LookTarget.Value - (Vector2)pose.TransformPoint(new Vector3(0f, EyeY, 0f))).normalized;
                 look = Vector2.Lerp(look, new Vector2(toward.x * 0.1f, toward.y * 0.07f), 1f - Mathf.Exp(-12f * dt));
                 lookX = look.x;
                 lookY = look.y;
@@ -658,7 +918,7 @@ namespace Knockbox.Presentation
             for (int i = 0; i < 2; i++)
             {
                 float side = i == 0 ? -0.17f : 0.17f;
-                eyes[i].transform.localPosition = new Vector3(side + lookX, 0.6f + lookY, 0f);
+                eyes[i].transform.localPosition = new Vector3(side + lookX, EyeY + lookY, 0f);
                 ShapeLibrary.SetSize(eyes[i], eyeSize.x * wide, eyeSize.y * open);
             }
         }
@@ -668,7 +928,7 @@ namespace Knockbox.Presentation
             var ghost = ghosts[ghostNext];
             ghost.transform.position = body.transform.position;
             ghost.transform.rotation = pose.rotation;
-            ShapeLibrary.SetSize(ghost, BodySize * scale.x, BodySize * scale.y);
+            ShapeLibrary.SetSize(ghost, BodyWidth * pose.localScale.x, BodyHeight * pose.localScale.y);
             ghost.enabled = !bodyHidden;
             ghostAge[ghostNext] = 0f;
             ghostLife[ghostNext] = life;

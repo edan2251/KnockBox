@@ -2,10 +2,13 @@ using System;
 
 namespace Knockbox.Simulation
 {
-    /// <summary>롤백·SyncTest 도구가 다루는 최소 단위. SimWorld와 테스트용 가짜 구현이 따른다.</summary>
+    /// <summary>
+    /// 롤백·SyncTest 도구가 다루는 최소 단위. SimWorld와 테스트용 가짜 구현이 따른다.
+    /// 상태는 참조로만 주고받는다: Mono는 10,000바이트 이상인 값 형식을 함수 인자로 값 그대로 넘기지 못한다(반환·ref·in은 된다).
+    /// </summary>
     public interface ISimStepper
     {
-        SimState State { get; set; }
+        ref SimState State { get; }
         void Step(in InputFrame p1, in InputFrame p2);
         uint ComputeChecksum();
     }
@@ -114,11 +117,7 @@ namespace Knockbox.Simulation
         /// <summary>구조물 물리의 작업 공간(상태 아님).</summary>
         public PropScratch PropScratch { get; }
 
-        SimState ISimStepper.State
-        {
-            get => State;
-            set => State = value;
-        }
+        ref SimState ISimStepper.State => ref State;
 
         /// <summary>
         /// RoundTransition 훅(06-match-and-tools.md 1절): 다음 라운드의 설정을 바꾼다.
@@ -152,6 +151,8 @@ namespace Knockbox.Simulation
         {
             Events.Clear();
             ref var s = ref State;
+            // 리워크 3단계: 공유 맵 정의의 없어진 칸을 이 월드의 상태로 맞춘다(예측·확정 월드가 같은 맵을 함께 쓴다).
+            TerrainDestruction.Sync(s, Arena);
             s.Tick++;
             var phase = s.Match.Phase;
             s.Match.PhaseTick++;
@@ -232,6 +233,8 @@ namespace Knockbox.Simulation
 
             s.Fighter0.PrevButtons = p1.Buttons;
             s.Fighter1.PrevButtons = p2.Buttons;
+            // 라운드가 바뀌었을 수 있으니 지금 맵에 다시 맞춘다(연출이 이 월드를 그린다).
+            TerrainDestruction.Sync(s, Arena);
         }
 
         /// <summary>
@@ -256,6 +259,9 @@ namespace Knockbox.Simulation
             var weaponInput0 = p1;
             var weaponInput1 = p2;
             BrawlWeapons.ProcessInputs(ref s, ref weaponInput0, ref weaponInput1, Config, Arena, Events);
+            TerrainDestruction.ProcessInputs(ref s, ref weaponInput0, ref weaponInput1, Config, Arena, Events);
+            // 리워크 3단계(2026-11-25): 날아가는 몸·박치기가 이번 틱 이동으로 닿을 파괴 지형은 이동 전에 깬다(깨지면 그 틈으로 지나감).
+            TerrainDestruction.BeforeFighters(ref s, Config, Arena, Events);
             bool frozen0 = s.Fighter0.HitstopTicks > 0;
             bool frozen1 = s.Fighter1.HitstopTicks > 0;
             var prev0 = s.Fighter0;
@@ -291,6 +297,9 @@ namespace Knockbox.Simulation
             if (interact)
                 FighterCombat.ResolveInteractions(ref s.Fighter0, ref s.Fighter1, frozen0, frozen1, contact, Config, Arena, s.Tick, Events);
             BrawlWeapons.AfterCombat(ref s, Config, Arena, frozen0, frozen1, prev0, prev1, Events);
+            TerrainDestruction.AfterFighters(ref s, prev0, prev1, Config, Arena, Events);
+            FighterCombat.SettleThrowDamage(ref s.Fighter0, 0, s.Tick, Events);
+            FighterCombat.SettleThrowDamage(ref s.Fighter1, 1, s.Tick, Events);
         }
 
         void StepFighter(ref FighterState f, in InputFrame input, int index, int tick, BrawlWeaponKind heldWeapon, out MovementScratch scratch)

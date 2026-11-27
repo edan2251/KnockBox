@@ -14,8 +14,9 @@ using UnityEngine.UI;
 
 namespace Knockbox.Tests.PlayMode
 {
-    /// <summary>Self-contained persistence fixtures. Copies Main; never saves over the team's scene/assets.</summary>
-    public sealed class AuthoredMainProbeSetup : IPrebuildSetup
+    /// <summary>Self-contained persistence fixtures. Copies Main; never saves over the team's scene/assets.
+    /// 2026-11-27: 검사가 끝나면 만든 Play- 폴더를 지운다(예전에는 실행마다 Main 사본이 LocalOnly에 쌓였다).</summary>
+    public sealed class AuthoredMainProbeSetup : IPrebuildSetup, IPostBuildCleanup
     {
         public const string UIKey="Knockbox.Tests.AuthoredUIProbe", MapKey="Knockbox.Tests.AuthoredMapProbe", HashKey="Knockbox.Tests.AuthoredMapHash";
         public void Setup()
@@ -49,11 +50,23 @@ namespace Knockbox.Tests.PlayMode
             {
                 var so=new SerializedObject(Find<MatchRunner>(scene));so.FindProperty("mapCatalog").objectReferenceValue=catalog;
                 so.FindProperty("selectedMap").objectReferenceValue=map;so.ApplyModifiedPropertiesWithoutUndo();EditorSceneManager.SaveScene(scene);
-                SessionState.SetString(HashKey,map.ToArena().ComputeChecksum().ToString("X8"));
+                // 2026-11-23 리워크 3단계: Main이 경기장 부분 파괴를 켜면 저장한 맵을 같은 규칙으로 파괴 칸으로 나눈 지형으로 경기한다.
+                // 기대값은 그 지형의 해시다(파괴가 꺼진 Main이면 저장한 맵 그대로).
+                var probeRunner=Find<MatchRunner>(scene);
+                var expectedArena=Knockbox.Simulation.TerrainDestruction.PrepareArena(map.ToArena(),probeRunner.PreviewConfig(true));
+                SessionState.SetString(HashKey,expectedArena.ComputeChecksum().ToString("X8"));
             }
             finally{EditorSceneManager.CloseScene(scene,true);}
             if(active.IsValid()&&active.isLoaded)SceneManager.SetActiveScene(active);
             SessionState.SetString(UIKey,ui);SessionState.SetString(MapKey,mapScene);AssetDatabase.SaveAssets();
+#endif
+        }
+        public void Cleanup()
+        {
+#if UNITY_EDITOR
+            string ui=SessionState.GetString(UIKey,"");
+            string folder=string.IsNullOrEmpty(ui)?"":Path.GetDirectoryName(ui).Replace('\\','/');
+            if(folder.StartsWith("Assets/_Project/LocalOnly/MaintenanceValidation/Play-")&&AssetDatabase.IsValidFolder(folder))AssetDatabase.DeleteAsset(folder);
 #endif
         }
 #if UNITY_EDITOR

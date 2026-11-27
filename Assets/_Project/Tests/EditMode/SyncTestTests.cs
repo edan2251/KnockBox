@@ -31,11 +31,7 @@ namespace Knockbox.Tests.EditMode
             readonly SimWorld inner = TestWorlds.Create();
             int stepCalls;
 
-            public SimState State
-            {
-                get => inner.State;
-                set => inner.State = value;
-            }
+            public ref SimState State => ref inner.State;
 
             public void Step(in InputFrame p1, in InputFrame p2)
             {

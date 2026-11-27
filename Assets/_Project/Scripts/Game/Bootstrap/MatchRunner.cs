@@ -51,6 +51,14 @@ namespace Knockbox.Game
         [SerializeField] bool brawlExperiment;
         [Tooltip("CR-004 7절 표면 이동(보관, 기본 끔): 0 끔, 1 D(붙기만), 2 E(거미식 자유 표면 이동 + 지형 중력장). 실험 경기에서 F4로 순환")]
         [SerializeField, Range(0, 2)] int surfaceMode = 0;
+        [Tooltip("리워크 2단계 조작(2026-11-23): 좌클릭 = 잡기 자세·잡기·던지기, 우클릭 = 차징 박치기, 주먹 없음. Brawl 경기에만 적용되며 설정 체크섬이 달라 예전 기록·접속과 섞이지 않는다")]
+        [SerializeField] bool gripControls;
+        [Tooltip("정사각 슬라임 캐릭터(2026-11-26): 리워크 조작이 켜진 경기에서 몸을 슬라임으로 그리고, 잡기 자세·잡기 중에도 달리기·점프를 유지하며 붙잡은 상대를 조준 쪽으로 돌려 던진다. S + A/D는 75% 속도로 걷는다. 설정 체크섬이 달라 예전 기록·접속과 섞이지 않는다")]
+        [SerializeField] bool slimeCharacter = true;
+        [Tooltip("리워크 3단계(2026-11-23): 경기 맵의 단단한 지형이 던져진 몸·박치기에 부분적으로 깨지고, 큰 파편을 집어 던질 수 있다. Brawl 경기에만 적용되며 설정 체크섬이 달라 예전 기록·접속과 섞이지 않는다")]
+        [SerializeField] bool destructibleTerrain;
+        [Tooltip("보로노이 칸 시안(2026-11-26): 경기장 부분 파괴가 켜져 있을 때, 금 갈래 대신 안쪽 지형을 미리 나눈 칸 단위로 금·떨어짐을 정한다. 가장자리 지형은 부서지지 않는다. 설정 체크섬이 달라 두 PC가 같아야 한다")]
+        [SerializeField] bool voronoiCells;
 
         readonly FixedTickClock clock = new FixedTickClock();
         readonly InputDelayQueue delay1 = new InputDelayQueue();
@@ -68,7 +76,9 @@ namespace Knockbox.Game
         int predictionSlot;
         float predictionAlpha;
         public bool PredictionDriven { get; private set; }
-        public SimState PreviousState { get; private set; }
+        SimState previousState;
+        /// <summary>보간용 직전 상태. 참조로 준다(상태가 10,000바이트를 넘어도 Mono의 값 인자 제한에 걸리지 않게).</summary>
+        public ref readonly SimState PreviousState => ref previousState;
         public float InterpolationAlpha => clock.Alpha;
         public FixedTickClock Clock => clock;
 
@@ -255,6 +265,8 @@ namespace Knockbox.Game
             var arenas = new ArenaDef[names.Length];
             for (int i = 0; i < names.Length; i++)
                 arenas[i] = ResolveRecordedArena(names[i]);
+            // 리워크 3단계 경기장 부분 파괴 기록은 모든 맵을 기록 당시처럼 파괴 칸으로 나눈다(실제 경기와 같은 규칙).
+            TerrainDestruction.PrepareArenas(arenas, config);
             if (!recording.CanVerifyPlayerCollision(arenas))
             {
                 Debug.LogWarning("[Knockbox] 기록 재생 거절: 구 기록에는 새 기둥·로프 설정이 없습니다. 기록 당시 맵이 필요합니다.");
@@ -314,10 +326,19 @@ namespace Knockbox.Game
                                         // v8/v9 안에서도 설정 해시로 상자 반응 조정 전·후를 구분한다.
                                         for (int connectorResponse = 0; connectorResponse < 2; connectorResponse++)
                                         for (int boxResponse = 0; boxResponse < 2; boxResponse++)
+                                        // 2026-11-23부터 리워크 2단계 조작(Grip) 기록. 현재 좌클릭 통합·무기 보류·조정 후 균형 위에서만 켠다.
+                                        for (int grip = 0; grip < (controls == 0 && weapons == 1 && balance == 0 ? 2 : 1); grip++)
+                                        // 2026-11-23부터 리워크 3단계 경기장 부분 파괴 기록(리워크 조작과 함께만 켠다).
+                                        for (int destruct = 0; destruct < (grip == 1 ? 2 : 1); destruct++)
+                                        // 2026-11-26부터 보로노이 칸 시안 기록(경기장 부분 파괴와 함께만 켠다).
+                                        for (int cells = 0; cells < (destruct == 1 ? 2 : 1); cells++)
+                                        // 2026-11-26부터 정사각 슬라임 조작 기록(리워크 조작과 함께만 켠다).
+                                        for (int slime = 0; slime < (grip == 1 ? 2 : 1); slime++)
                                         {
                                             var config = CreateConfig(tuning, candidate, online == 1,
                                                 controls != 2, weapons == 0, controls == 0, weapons == 0 && throwing == 0,
-                                                controls == 0 && balance == 0, smoothBoxes: boxResponse == 0, stableConnectors: connectorResponse == 0);
+                                                controls == 0 && balance == 0, smoothBoxes: boxResponse == 0, stableConnectors: connectorResponse == 0,
+                                                grip: grip == 1, destruct: destruct == 1, cells: cells == 1, slime: slime == 1);
                                             if (config.ComputeChecksum() == recording.ConfigChecksum)
                                                 return config;
                                             if (!candidate.LegacyMatch)
@@ -411,6 +432,42 @@ namespace Knockbox.Game
             get => surfaceMode;
             set => surfaceMode = value;
         }
+
+        /// <summary>리워크 3단계 경기장 부분 파괴. 다음 StartNewMatch부터 적용된다.</summary>
+        public bool DestructibleTerrain
+        {
+            get => destructibleTerrain;
+            set => destructibleTerrain = value;
+        }
+
+        /// <summary>보로노이 칸 시안(경기장 부분 파괴가 켜졌을 때). 다음 StartNewMatch부터 적용된다.</summary>
+        public bool VoronoiCells
+        {
+            get => voronoiCells;
+            set => voronoiCells = value;
+        }
+
+        /// <summary>리워크 2단계 조작(좌클릭 잡기·던지기, 우클릭 박치기). 다음 StartNewMatch부터 적용된다.</summary>
+        public bool GripControls
+        {
+            get => gripControls;
+            set => gripControls = value;
+        }
+
+        /// <summary>정사각 슬라임 캐릭터(리워크 조작 위에서만). 다음 StartNewMatch부터 적용된다.</summary>
+        public bool SlimeCharacter
+        {
+            get => slimeCharacter;
+            set => slimeCharacter = value;
+        }
+
+        readonly InputFrame[] lastStepInput = new InputFrame[2];
+
+        /// <summary>
+        /// 마지막으로 월드에 넣은 선수의 입력(표시 전용: 슬라임이 벽·바닥을 누르는 의도). 판정·기록·체크섬에 쓰지 않는다.
+        /// 온라인 예측 경기는 마지막 예측 틱의 입력이다.
+        /// </summary>
+        public InputFrame LastStepInput(int slot) => lastStepInput[slot == 0 ? 0 : 1];
 
         /// <summary>CR-004 실험 맵(6절).</summary>
         public const string BrawlArenaName = "Brawl";
@@ -549,7 +606,7 @@ namespace Knockbox.Game
             var state = World.State;
             if (slot == 0) MakeAbsent(ref state.Fighter0); else MakeAbsent(ref state.Fighter1);
             World.State = state;
-            PreviousState = state;
+            previousState = state;
             AbsentSlot = slot;
         }
 
@@ -626,7 +683,9 @@ namespace Knockbox.Game
             // 무기/총알은 현재 경기에서 보류. 호환용 CreateConfig 기본값과 구 기록은 보존한다.
             var config = CreateConfig(combatTuning, rules, OnlineRematch, weaponsEnabled: false,
                 smoothBoxes: combatTuning == null || combatTuning.SmoothBoxRelease,
-                stableConnectors: combatTuning == null || combatTuning.StableConnectorContacts);
+                stableConnectors: combatTuning == null || combatTuning.StableConnectorContacts,
+                grip: gripControls && brawlExperiment, destruct: destructibleTerrain && brawlExperiment, cells: voronoiCells,
+                slime: slimeCharacter && gripControls && brawlExperiment);
             return includeFrontend && brawlExperiment
                 ? CardCollectionRules.Apply(config, resultsSpace: resultsMap != null, lobbySpace: lobbyMap != null, vsIntro: false, lobbyExit: true,
                     resultsCeremonyTicks: ResultsCeremonyTicksFor(resultsMap), resultsPropReleaseTick: ResultsPropReleaseTickFor(resultsMap)) : config;
@@ -656,7 +715,8 @@ namespace Knockbox.Game
 
         SimConfig CreateConfig(CombatTuning combat, in RuleSet ruleSet, bool onlineRematch = false,
             bool separateChargeInput = true, bool weaponsEnabled = true, bool combinedAttackInput = true,
-            bool throwEnabled = true, bool revisedBalance = true, bool smoothBoxes = false, bool stableConnectors = false)
+            bool throwEnabled = true, bool revisedBalance = true, bool smoothBoxes = false, bool stableConnectors = false, bool grip = false,
+            bool destruct = false, bool cells = false, bool slime = false)
         {
             var match = movementTuning != null ? movementTuning.Match : MatchParams.Default;
             var movement = movementTuning != null ? movementTuning.Movement : MovementParams.Default;
@@ -667,13 +727,22 @@ namespace Knockbox.Game
             combatParams.Props.SmoothBoxRelease = smoothBoxes && brawlExperiment && bothBody;
             combatParams.Props.StableConnectorContacts = stableConnectors && brawlExperiment && bothBody;
             combatParams.Props.ReleasedBoxFrictionScale = Mathf.Clamp(combat != null ? combat.ReleasedBoxFrictionScale : 0.15f, 0.02f, 1f);
+            var brawlCombat = BrawlParams.Combat(combatParams, surfaceMode, separateChargeInput,
+                weaponsEnabled && bothBody, combinedAttackInput && bothBody, throwEnabled && bothBody,
+                revisedBalance && bothBody, grip && bothBody, slime && grip && bothBody);
+            // 리워크 3단계 경기장 부분 파괴(꺼져 있으면 설정 체크섬에 들어가지 않는다).
+            if (destruct && bothBody)
+            {
+                brawlCombat.Destruct = DestructParams.Default;
+                brawlCombat.Destruct.Cells = cells;
+                // 2026-11-26: 지형이 부서지는 경기는 경계 구조 튕김(밖으로 나가면 위로 띄워 다시 들어옴).
+                brawlCombat.Rescue = BoundaryRescueParams.Default;
+            }
             return new SimConfig(
                 brawlExperiment ? BrawlParams.Movement(movement) : movement,
                 matchParams,
                 // 몸 폼 전투 값은 늘 적용한다(2026-11-11 폼 전투 제거 뒤 유일한 전투). 이동·경기 수치만 brawlExperiment를 따른다(Sandbox).
-                BrawlParams.Combat(combatParams, surfaceMode, separateChargeInput,
-                    weaponsEnabled && bothBody, combinedAttackInput && bothBody, throwEnabled && bothBody,
-                    revisedBalance && bothBody),
+                brawlCombat,
                 ruleSet);
         }
 
@@ -689,7 +758,7 @@ namespace Knockbox.Game
             LobbySceneContinued = keepScene; ContinuedLobbySlot = keepScene ? 0 : -1;
             ClearDisplayCorrection();
             World = new SimWorld(config, arenas, initial);
-            PreviousState = initial;
+            previousState = initial;
             configFromTuning = false;
             Playback = null;
             delay1.Reset(inputDelayTicks);
@@ -770,8 +839,9 @@ namespace Knockbox.Game
                 p2 = delay2.Push(Player2Input != null ? Player2Input.Poll(tick) : default);
             }
             Recording?.Append(p1, p2);
+            lastStepInput[0] = p1; lastStepInput[1] = p2;
 
-            PreviousState = World.State;
+            previousState = World.State;
             if (syncTest != null)
             {
                 if (!syncTest.Advance(p1, p2))
@@ -827,15 +897,16 @@ namespace Knockbox.Game
         {
             if (!PredictionDriven) throw new InvalidOperationException("Fusion 예측 경기가 시작되지 않았습니다.");
             World.State = restored;
-            PreviousState = restored;
+            previousState = restored;
             AbsentSlot = -1;
+            lastStepInput[0] = p1; lastStepInput[1] = p2;
             World.Step(p1, p2);
         }
 
         public void SetPredictionRenderState(in SimState state, float alpha)
         {
             if (!PredictionDriven) return;
-            if (World.State.Tick != state.Tick) PreviousState = World.State;
+            if (World.State.Tick != state.Tick) previousState = World.State;
             World.State = state;
             predictionAlpha = Mathf.Clamp01(alpha);
         }

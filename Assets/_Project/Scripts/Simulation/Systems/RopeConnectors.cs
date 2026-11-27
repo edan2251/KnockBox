@@ -107,6 +107,7 @@ namespace Knockbox.Simulation
             var delta = end - start;
             for (int i = 0; i < arena.BoxCount; i++)
             {
+                if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸.
                 ref readonly var box = ref arena.GetBox(i);
                 if (!box.BlocksAllSides) continue;
                 float t;

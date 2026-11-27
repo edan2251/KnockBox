@@ -74,7 +74,7 @@ namespace Knockbox.Simulation
             }
             return false;
         }
-        readonly bool hasConvexTerrain;
+        bool hasConvexTerrain;
         readonly PropDef[] props = new PropDef[0];
         /// <summary>강체로 움직이는 구조물(지금 구현된 단계 이하)의 번호와 연결. 나머지는 임시 물체 상자.</summary>
         readonly int[] dynamicProps = new int[0];
@@ -195,9 +195,12 @@ namespace Knockbox.Simulation
         public float HalfHeight => Rows * 0.5f;
         /// <summary>경계 튕김을 쓰는 맵(테두리 벽 없음).</summary>
         public bool HasBoundary { get; }
-        /// <summary>경계 사각형의 반폭·반높이: 테두리 칸의 안쪽 면. 36 × 20이면 ±17 × ±9(16:9 화면 ±17.8 × ±10 안쪽).</summary>
-        public float BoundaryHalfWidth => HalfWidth - 1f;
-        public float BoundaryHalfHeight => HalfHeight - 1f;
+        /// <summary>경계 사각형의 반폭·반높이: 테두리 칸의 안쪽 면. 36 × 20이면 ±17 × ±9(16:9 화면 ±17.8 × ±10 안쪽).
+        /// 파괴 지형 맵(2026-11-26)에서 원래 경계가 없던 맵은 테두리 벽 바깥, 경기장 끝에 경계를 둔다(BoundaryInset 0).</summary>
+        public float BoundaryHalfWidth => HalfWidth - BoundaryInset;
+        public float BoundaryHalfHeight => HalfHeight - BoundaryInset;
+        /// <summary>경계가 경기장 끝에서 안쪽으로 들어온 거리. 보통 1(테두리 칸), 파괴 지형으로 경계를 새로 붙인 맵은 0.</summary>
+        public float BoundaryInset { get; private set; } = 1f;
         public Vec2 SpawnFoot0 { get; }
         public Vec2 SpawnFoot1 { get; }
         public int BoxCount => boxes.Length;
@@ -304,6 +307,303 @@ namespace Knockbox.Simulation
         }
 
         public ref readonly ArenaBox GetBox(int index) => ref boxes[index];
+
+        // 리워크 3단계 경기장 부분 파괴(2026-11-26 모든 지형) ---------------------------------------
+
+        ArenaBox[] pieceSources = System.Array.Empty<ArenaBox>();
+        uint[] pieceKeys = System.Array.Empty<uint>();
+        int[] pieceBoxes = System.Array.Empty<int>();
+        int[] pieceSlotOfBox = System.Array.Empty<int>();
+
+        /// <summary>파괴 조각 자리 수. 파괴 지형이 없는 맵은 0.</summary>
+        public int PieceCount { get; private set; }
+        /// <summary>맵의 원래 파괴 지형 수(라운드 시작 때 자리 0..SourceCount−1을 차지).</summary>
+        public int PieceSourceCount => pieceSources.Length;
+        public ref readonly ArenaBox PieceSource(int source) => ref pieceSources[source];
+        /// <summary>조각 자리가 그려지는 상자 번호. 원래 지형 자리는 맵의 원래 상자 번호 그대로(시상대 같은 연출이 번호로 찾는다), 나뉜 조각 자리는 지형 뒤에 붙는다.</summary>
+        public int PieceBox(int slot) => pieceBoxes[slot];
+        /// <summary>상자 번호의 조각 자리. 조각이 아니면 −1.</summary>
+        public int PieceSlot(int box) => (uint)box < (uint)pieceSlotOfBox.Length ? pieceSlotOfBox[box] : -1;
+
+        /// <summary>
+        /// 지금 계산하는 상태의 없어진 조각 자리. 맵 정의가 아니라 TerrainDestruction.Sync가 매 Step 시작과 끝에(연출은 그리기 전에)
+        /// 그 상태로 다시 넣는다. 같은 맵을 여러 월드(예측·확정)가 함께 쓰므로 Step마다 자기 상태로 맞춘다.
+        /// </summary>
+        public TerrainMask Removed
+        {
+            get => removed;
+            set
+            {
+                removed = value;
+                // 지형 충돌은 상자마다 이 값을 묻는다. 보로노이 칸 맵은 상자가 많아(조각 포함 170개쯤) 비트 묶음 대신 상자별 표를 쓴다(2026-11-26).
+                if (removedBox == null || removedBox.Length != boxes.Length)
+                    removedBox = new bool[boxes.Length];
+                for (int box = 0; box < removedBox.Length; box++)
+                {
+                    int slot = PieceSlot(box);
+                    removedBox[box] = slot >= 0 && value.Get(slot);
+                }
+            }
+        }
+        TerrainMask removed;
+        bool[] removedBox;
+        /// <summary>조각 모양 전체의 해시(연출이 그림자를 다시 구울지 정한다). Sync가 갱신한다.</summary>
+        public uint PieceShapeKey { get; private set; }
+
+        public bool IsPiece(int box) => PieceSlot(box) >= 0;
+
+        /// <summary>없어진 조각 자리면 참. 지형 충돌·지면 찾기는 이 상자를 건너뛴다.</summary>
+        public bool IsRemoved(int box) => removedBox != null && (uint)box < (uint)removedBox.Length && removedBox[box];
+
+        /// <summary>조각 자리의 모양을 바꾼다(TerrainDestruction.Sync 전용). key가 같으면 다시 만들지 않는다.</summary>
+        public bool SetPieceShape(int slot, uint key, in ArenaBox box)
+        {
+            if (pieceKeys[slot] == key)
+                return false;
+            pieceKeys[slot] = key;
+            boxes[pieceBoxes[slot]] = box;
+            return true;
+        }
+
+        public uint PieceKey(int slot) => pieceKeys[slot];
+
+        public void SetPieceShapeKey(uint key) => PieceShapeKey = key;
+
+        /// <summary>
+        /// 파괴 조각 맵(리워크 3단계, 2026-11-26 모든 지형): 선수가 닿는 단단한 지형 전부(바깥 테두리·바닥·천장 포함)가 조각이 된다.
+        /// 원래 지형 자리는 맵의 원래 상자 번호를 그대로 쓰고(번호로 찾는 시상대·연출 유지), 잘려 나뉜 조각이 들어올 빈 자리는 지형 뒤·구조물 임시 상자 앞에 붙는다(처음에는 숨김).
+        /// 테두리가 부서져도 선수가 경기장 밖으로 나가지 않게, 원래 경계 튕김이 없던 맵은 경기장 끝에 경계를 둔다(밖으로 나가면 피해를 입고 튕겨 들어옴).
+        /// 원래 지형 수가 자리 수보다 많으면 이 맵 그대로(파괴 없음).
+        /// </summary>
+        public ArenaDef WithDestructiblePieces(int slots) => WithDestructiblePieces(slots, 0);
+
+        /// <summary>
+        /// 위와 같고, 떨어진 조각이 쓸 구조물 예비 몸(자유 상자)을 fragments개까지 강체 구조물 뒤에 붙인다(2026-11-25 물리 조각).
+        /// 예비 몸은 경기장 아래 멀리 잠들어 있다가, 조각이 생기면 그 모양을 감싸는 상자 크기(구조물 물리)와 다각형(캐릭터 충돌)으로 바뀐다.
+        /// 맵의 강체 구조물과 합쳐 구조물 용량을 넘지 않게 줄인다.
+        /// </summary>
+        public ArenaDef WithDestructiblePieces(int slots, int fragments)
+        {
+            if (PieceCount > 0)
+                return this;
+            int propStart = PropBoxStart;
+            var sources = new System.Collections.Generic.List<int>();
+            for (int i = 0; i < propStart; i++)
+                if (Destructible(boxes[i])) sources.Add(i);
+            if (sources.Count == 0 || sources.Count > slots)
+                return this;
+            int spare = slots - sources.Count;
+            // 빈 자리는 경기장 가운데의 아주 작은 자리표시(처음부터 없어진 자리, 그림·충돌 없음). 잘려 나뉜 조각이 들어오면 그 모양이 된다.
+            var extra = new ArenaBox[spare];
+            for (int k = 0; k < spare; k++)
+                extra[k] = new ArenaBox(TerrainKind.Solid, -0.05f, -0.05f, 0.05f, 0.05f);
+            return WithPieceBoxes(sources, extra, fragments);
+        }
+
+        /// <summary>
+        /// 보로노이 칸 맵(2026-11-26): sources(맵의 단단한 상자 전부, 번호·순서 그대로)를 맞닿은 묶음(영역)마다 한 번에 보로노이로 나눈 칸으로 덮는다.
+        /// 칸 하나는 여러 상자에 걸칠 수 있어 상자마다 조각(part, 볼록 다각형)으로 나뉜다. parts는 칸 순서로, 칸은 영역 순서로 이어져 있어야 한다.
+        /// 조각 자리 0..원래 지형 수−1은 원래 상자, 그 뒤는 조각이다. 원래 상자는 그 안의 칸이 떨어지기 전까지 충돌·그림을 맡는다.
+        /// 맵 상자 번호·ID·데이터는 바꾸지 않는다(조각은 지형 뒤·구조물 앞에 붙는 추가 상자).
+        /// </summary>
+        public ArenaDef WithDestructibleCells(System.Collections.Generic.List<int> sources, ConvexPolygon[] parts, int[] partCell, int[] partSource,
+            int[] cellRegion, int[] sourceRegion, int fragments)
+        {
+            if (PieceCount > 0 || sources == null || sources.Count == 0 || parts == null || parts.Length == 0)
+                return this;
+            var extra = new ArenaBox[parts.Length];
+            for (int k = 0; k < parts.Length; k++) extra[k] = new ArenaBox(TerrainKind.Solid, parts[k]);
+            var arena = WithPieceBoxes(sources, extra, fragments);
+            int cells = cellRegion.Length;
+            arena.partCell = partCell;
+            arena.partSource = partSource;
+            arena.cellRegion = cellRegion;
+            arena.sourceRegion = sourceRegion;
+            arena.cellPartFirst = new int[cells];
+            arena.cellPartCount = new int[cells];
+            for (int k = 0; k < partCell.Length; k++)
+            {
+                int c = partCell[k];
+                if (arena.cellPartCount[c] == 0) arena.cellPartFirst[c] = k;
+                arena.cellPartCount[c]++;
+            }
+            int regions = 0;
+            foreach (int r in cellRegion) regions = SimMath.Max(regions, r + 1);
+            arena.regionCellFirst = new int[regions];
+            arena.regionCellCount = new int[regions];
+            for (int c = 0; c < cells; c++)
+            {
+                int r = cellRegion[c];
+                if (arena.regionCellCount[r] == 0) arena.regionCellFirst[r] = c;
+                arena.regionCellCount[r]++;
+            }
+            // 상자마다 그 안의 조각 목록.
+            arena.sourcePartFirst = new int[sources.Count];
+            arena.sourcePartCount = new int[sources.Count];
+            foreach (int src in partSource) arena.sourcePartCount[src]++;
+            int at = 0;
+            for (int src = 0; src < sources.Count; src++) { arena.sourcePartFirst[src] = at; at += arena.sourcePartCount[src]; }
+            arena.sourcePartIndex = new int[partSource.Length];
+            var fill = new int[sources.Count];
+            for (int k = 0; k < partSource.Length; k++)
+            {
+                int src = partSource[k];
+                arena.sourcePartIndex[arena.sourcePartFirst[src] + fill[src]++] = k;
+            }
+            return arena;
+        }
+
+        // 보로노이 칸(2026-11-26) ---------------------------------------------------------------
+        /// <summary>마지막으로 맞춘 칸 손상(같으면 TerrainDestruction.Sync가 다시 계산하지 않는다). 상태가 아니라 계산 생략용 기록이다.</summary>
+        internal readonly uint[] AppliedCellWords = new uint[TerrainState.CellCapacity / 16];
+        internal bool AppliedCellsValid, AppliedCellsEnabled;
+        int[] partCell = System.Array.Empty<int>();
+        int[] partSource = System.Array.Empty<int>();
+        int[] cellRegion = System.Array.Empty<int>();
+        int[] sourceRegion = System.Array.Empty<int>();
+        int[] cellPartFirst = System.Array.Empty<int>();
+        int[] cellPartCount = System.Array.Empty<int>();
+        int[] regionCellFirst = System.Array.Empty<int>();
+        int[] regionCellCount = System.Array.Empty<int>();
+        int[] sourcePartFirst = System.Array.Empty<int>();
+        int[] sourcePartCount = System.Array.Empty<int>();
+        int[] sourcePartIndex = System.Array.Empty<int>();
+
+        /// <summary>보로노이 칸 맵인가(칸 조각이 있다).</summary>
+        public bool HasCells => partCell.Length > 0;
+        /// <summary>칸 수(상태의 칸 손상 하나씩).</summary>
+        public int CellCount => cellPartFirst.Length;
+        /// <summary>칸 조각 수(상자 하나 안의 볼록 다각형 하나씩).</summary>
+        public int PartCount => partCell.Length;
+        public int PartSlot(int part) => pieceSources.Length + part;
+        public int PartBox(int part) => pieceBoxes[pieceSources.Length + part];
+        public int PartCell(int part) => partCell[part];
+        /// <summary>조각이 들어 있는 원래 상자의 조각 자리(= 원래 지형 번호).</summary>
+        public int PartSource(int part) => partSource[part];
+        public int CellPartFirst(int cell) => cellPartFirst[cell];
+        public int CellPartCount(int cell) => cellPartCount[cell];
+        public int CellRegion(int cell) => cellRegion[cell];
+        public int RegionCount => regionCellFirst.Length;
+        public int RegionCellFirst(int region) => regionCellFirst[region];
+        public int RegionCellCount(int region) => regionCellCount[region];
+        public int SourceRegion(int source) => sourceRegion[source];
+        public int SourcePartCount(int source) => sourcePartCount[source];
+        public int SourcePart(int source, int k) => sourcePartIndex[sourcePartFirst[source] + k];
+
+        /// <summary>그림이 따라 움직일 원래 상자 번호. 칸 조각이면 그 조각이 들어 있는 원래 상자, 아니면 자기 자신.</summary>
+        public int VisualOwnerBox(int box)
+        {
+            int slot = PieceSlot(box);
+            int sources = pieceSources.Length;
+            return HasCells && slot >= sources ? pieceBoxes[partSource[slot - sources]] : box;
+        }
+
+        /// <summary>원래 지형 상자 뒤에 extra 상자들을 조각 자리로 붙인다(빈 조각 자리 또는 보로노이 칸). extra 자리는 처음에 없어진 자리다.</summary>
+        ArenaDef WithPieceBoxes(System.Collections.Generic.List<int> sources, ArenaBox[] extra, int fragments)
+        {
+            int propStart = PropBoxStart;
+            int spare = extra.Length;
+            int slots = sources.Count + spare;
+            var all = new ArenaBox[boxes.Length + spare];
+            System.Array.Copy(boxes, all, propStart);
+            System.Array.Copy(extra, 0, all, propStart, spare);
+            System.Array.Copy(boxes, propStart, all, propStart + spare, boxes.Length - propStart);
+            int bodies = SimMath.Max(0, SimMath.Min(fragments, PropState.Capacity - dynamicProps.Length));
+            var newProps = props;
+            var newDynamic = dynamicProps;
+            var newJoints = joints;
+            if (bodies > 0)
+            {
+                newProps = new PropDef[props.Length + bodies];
+                System.Array.Copy(props, newProps, props.Length);
+                newDynamic = new int[dynamicProps.Length + bodies];
+                System.Array.Copy(dynamicProps, newDynamic, dynamicProps.Length);
+                newJoints = new PropJoint[joints.Length + bodies];
+                System.Array.Copy(joints, newJoints, joints.Length);
+                for (int k = 0; k < bodies; k++)
+                {
+                    newProps[props.Length + k] = FragmentDefault(k);
+                    newDynamic[dynamicProps.Length + k] = props.Length + k;
+                    newJoints[joints.Length + k] = new PropJoint { Kind = PropJointKind.None, OtherBody = -1 };
+                }
+            }
+            var arena = new ArenaDef(Name, Columns, Rows, true, all, SpawnFoot0, SpawnFoot1, newProps, staticProps, newDynamic, newJoints, graphRopes);
+            // 원래 경계가 있던 맵은 그 경계(테두리 칸 안쪽 면) 그대로, 없던 맵은 경기장 끝.
+            arena.BoundaryInset = HasBoundary ? BoundaryInset : 0f;
+            arena.FragmentBodyStart = dynamicProps.Length;
+            arena.FragmentBodyCount = bodies;
+            arena.fragmentKeys = new uint[bodies];
+            arena.PieceCount = slots;
+            arena.pieceBoxes = new int[slots];
+            arena.pieceSlotOfBox = new int[all.Length];
+            for (int i = 0; i < all.Length; i++) arena.pieceSlotOfBox[i] = -1;
+            var sourceBoxes = new ArenaBox[sources.Count];
+            for (int slot = 0; slot < slots; slot++)
+            {
+                int box = slot < sources.Count ? sources[slot] : propStart + (slot - sources.Count);
+                arena.pieceBoxes[slot] = box;
+                arena.pieceSlotOfBox[box] = slot;
+                if (slot < sources.Count) sourceBoxes[slot] = boxes[box];
+            }
+            arena.pieceSources = sourceBoxes;
+            arena.pieceKeys = new uint[slots];
+            var hidden = default(TerrainMask);
+            for (int slot = sources.Count; slot < slots; slot++)
+                hidden.Set(slot);
+            arena.Removed = hidden;
+            // 잘린 조각은 볼록 다각형이 되므로 처음부터 볼록 지형 맵으로 다룬다(경사 따라 걷기 등).
+            arena.hasConvexTerrain = true;
+            return arena;
+        }
+
+        // 떨어진 조각의 구조물 예비 몸 ---------------------------------------------------------
+
+        uint[] fragmentKeys = System.Array.Empty<uint>();
+        /// <summary>조각 예비 몸의 첫 몸 번호(SimState.Props 순서)와 수. 파괴 조각이 없는 맵은 0.</summary>
+        public int FragmentBodyStart { get; private set; }
+        public int FragmentBodyCount { get; private set; }
+        public bool IsFragmentBody(int body) => FragmentBodyCount > 0 && (uint)(body - FragmentBodyStart) < (uint)FragmentBodyCount;
+        public int FragmentBody(int slot) => FragmentBodyStart + slot;
+
+        /// <summary>쓰지 않는 예비 몸이 잠들어 있는 자리(경기장 아래 멀리, 서로 닿지 않게 띄운다).</summary>
+        public Vec2 FragmentPark(int slot) => new Vec2(-HalfWidth + 1f + slot * 2f, -HalfHeight - 60f);
+
+        PropDef FragmentDefault(int slot) => new PropDef
+        {
+            Kind = PropKind.LooseBox,
+            Group = -1 - slot,
+            AnchorProp = -1,
+            Center = FragmentPark(slot),
+            HalfSize = new Vec2(0.2f, 0.2f),
+            Mass = 0.2f,
+            // 처음부터 모양을 두어 HasShape(맵 해시·캐릭터 충돌 경로)가 경기 중에 바뀌지 않게 한다.
+            Shape = new[] { new ConvexPolygon(new[] { new Vec2(-0.2f, -0.2f), new Vec2(0.2f, -0.2f), new Vec2(0.2f, 0.2f), new Vec2(-0.2f, 0.2f) }) },
+        };
+
+        /// <summary>
+        /// 조각 예비 몸의 모양을 바꾼다(TerrainDestruction.Sync 전용). half는 구조물 물리의 상자 반 크기, shape는 몸 기준 볼록 다각형(캐릭터 충돌·그림).
+        /// key가 같으면 다시 만들지 않는다. 처음 모양으로 되돌릴 때는 shape를 null로 준다.
+        /// </summary>
+        public void SetFragmentShape(int slot, uint key, Vec2 half, float mass, ConvexPolygon shape)
+        {
+            if (fragmentKeys[slot] == key)
+                return;
+            fragmentKeys[slot] = key;
+            int index = dynamicProps[FragmentBodyStart + slot];
+            var p = FragmentDefault(slot);
+            if (shape != null)
+            {
+                p.HalfSize = half;
+                p.Mass = mass;
+                p.Shape = new[] { shape };
+            }
+            props[index] = p;
+        }
+
+        public uint FragmentKey(int slot) => fragmentKeys[slot];
+
+        /// <summary>선수가 닿는 단단한 지형은 모두 부서진다(2026-11-26: 바깥 테두리·바닥·천장 포함).</summary>
+        static bool Destructible(in ArenaBox b) => b.Kind == TerrainKind.Solid;
 
         public Vec2 SpawnFoot(int fighter) => fighter == 0 ? SpawnFoot0 : SpawnFoot1;
 
@@ -462,6 +762,8 @@ namespace Knockbox.Simulation
             h.AddFloat(SpawnFoot0.Y);
             h.AddFloat(SpawnFoot1.X);
             h.AddFloat(SpawnFoot1.Y);
+            if (BoundaryInset != 1f)
+                h.AddFloat(BoundaryInset);
             return h.Hash;
         }
     }

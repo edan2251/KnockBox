@@ -21,6 +21,8 @@ namespace Knockbox.Simulation
         public ProjectileState Projectiles;
         /// <summary>현재 라운드의 무기. 소유·낙하·탄약을 포함한 값 타입 상태.</summary>
         public BrawlWeaponState Weapon;
+        /// <summary>리워크 3단계 경기장 부분 파괴(없어진 칸·파편). 파괴 칸 맵의 라운드에서만 켜진다.</summary>
+        public TerrainState Terrain;
 
         public readonly uint ComputeChecksum()
         {
@@ -53,6 +55,13 @@ namespace Knockbox.Simulation
             {
                 v.Begin(nameof(Weapon));
                 Weapon.Visit(ref v);
+                v.End();
+            }
+            // 파괴 칸이 없는 경기(예전 기록 전부)는 지형 상태를 해시하지 않는다.
+            if (Terrain.Enabled)
+            {
+                v.Begin(nameof(Terrain));
+                Terrain.Visit(ref v);
                 v.End();
             }
         }
@@ -99,6 +108,7 @@ namespace Knockbox.Simulation
             if (count > 1)
                 state.Match.Rotation = rotation;
             PropPhysics.Init(ref state.Props, lobby, config);
+            state.Terrain = TerrainDestruction.Init(lobby);
             PlaceForDrop(config, lobby, ref state.Fighter0, 0, 1, 0);
             PlaceForDrop(config, lobby, ref state.Fighter1, 1, 0, 1);
             return state;
@@ -137,6 +147,8 @@ namespace Knockbox.Simulation
         /// <summary>시작 위치(파이터 중심)를 직접 정한다.</summary>
         public static SimState CreateRound(SimConfig config, ArenaDef arena, uint seed, Vec2 center0, Vec2 center1, MatchPhase startPhase)
         {
+            // 리워크 3단계: 새 라운드는 모든 파괴 지형이 원래 모양인 상태에서 시작한다(시작 위치의 땅 찾기 전에 되돌림).
+            TerrainDestruction.ResetArena(arena);
             var state = new SimState
             {
                 Tick = 0,
@@ -152,6 +164,7 @@ namespace Knockbox.Simulation
             state.Match.SetPhase(startPhase);
             PropPhysics.Init(ref state.Props, arena, config);
             state.Weapon = BrawlWeapons.Init(config);
+            state.Terrain = TerrainDestruction.Init(arena);
             return state;
         }
 
@@ -161,6 +174,7 @@ namespace Knockbox.Simulation
         /// </summary>
         public static void StartNextRound(ref SimState state, SimConfig config, ArenaDef arena)
         {
+            TerrainDestruction.ResetArena(arena);
             var center0 = SpawnCenter(config, arena, 0);
             var center1 = SpawnCenter(config, arena, 1);
             // 증강(카드)은 라운드·세트를 넘어 유지한다(4.7 개정). 전투 상태는 새로 만든다.
@@ -176,6 +190,7 @@ namespace Knockbox.Simulation
             state.Projectiles = default;
             PropPhysics.Init(ref state.Props, arena, config);
             state.Weapon = BrawlWeapons.Init(config);
+            state.Terrain = TerrainDestruction.Init(arena);
         }
 
         /// <summary>파이터 상태 중 경기 끝까지 유지하는 부분(증강·카드). 라운드 시작 초기화에서 되살린다.</summary>

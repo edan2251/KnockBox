@@ -79,6 +79,30 @@ namespace Knockbox.Simulation
         ConnectorContact,
         /// <summary>독립 연결 상자 파괴. PropIndex는 몸체, Direction은 공격 방향, Strength는 충격 속도/펀치 위력.</summary>
         ConnectorBreak,
+        /// <summary>리워크 3단계: 지형 칸이 깨짐. Fighter는 부딪힌 선수, Position은 충돌점, Direction은 진행 방향, Strength는 깨진 칸 수.</summary>
+        TerrainBreak,
+        /// <summary>큰 파편이 떨어져 나옴. Position은 파편 중심, Strength는 파편 자리 번호.</summary>
+        FragmentSpawn,
+        /// <summary>선수가 파편을 집음. Fighter는 집은 선수, Strength는 파편 자리 번호.</summary>
+        FragmentPickup,
+        /// <summary>파편 던지기. Direction은 처음 속도, Strength는 파편 자리 번호.</summary>
+        FragmentThrow,
+        /// <summary>던진 파편이 선수를 맞히고 가루가 됨(맞을 수 있으면 Hit 사건도 함께 나온다). Fighter는 맞은 선수, Direction은 날던 방향, Strength는 넓이.</summary>
+        FragmentHit,
+        /// <summary>날아가던 파편이 지형에 부딪혀 멈춤. Strength는 부딪힌 속력.</summary>
+        FragmentLand,
+        /// <summary>리워크 3단계(2026-11-24): 지형에 금이 가거나 늘어남. Position은 금 시작점, Direction은 금 방향, Strength는 금 길이.</summary>
+        TerrainCrack,
+        /// <summary>작아서 집을 수 없는 부스러기가 떨어짐(연출만). Position은 중심, Direction은 튕긴 속도, Strength는 넓이.</summary>
+        FragmentDebris,
+        /// <summary>리워크(2026-11-26): 던져진 몸의 비행이 끝나 던지기 피해가 들어감. Strength = 피해.</summary>
+        ThrowLanded,
+        /// <summary>리워크(2026-11-26): 지형에 부딪혔지만 지형은 그대로(1단 박치기·느린 넉백). 짧은 소리·가벼운 먼지만. Strength = 부딪힌 속도.</summary>
+        TerrainBump,
+        /// <summary>2026-11-26: 던진 파편이 지형·경계·구조물에 닿아 가루가 됨. Fighter는 던진 선수, Direction은 날던 방향, Strength는 넓이.</summary>
+        FragmentShatter,
+        /// <summary>2026-11-26: 박치기·날아가는 몸이 떨어진 파편을 부숨(피해 없음, 부순 몸이 짧게 멈춤). Fighter는 부순 선수, Direction은 진행 방향, Strength는 넓이.</summary>
+        FragmentSmash,
     }
 
     /// <summary>

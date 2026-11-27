@@ -130,6 +130,368 @@ namespace Knockbox.Simulation
         }
     }
 
+    /// <summary>
+    /// 리워크 2단계 조작(2026-11-23): 좌클릭 = 잡기 자세·잡기·던지기, 우클릭 = 차징 박치기, 주먹 없음.
+    /// 좌클릭을 누르면 잡기 자세(GripReady), 떼면 조준 쪽으로 한 걸음 들어가 잡는다. 자세 중 박치기로 들어온 상대는 받아내 붙잡는다.
+    /// 붙잡은 뒤에는 새로 누른 좌클릭으로 조준 쪽에 던진다. 꺼져 있으면(기본) 설정 체크섬에 들어가지 않아 예전 기록·설정이 그대로다.
+    /// 수치는 플레이로 정할 임시값이다.
+    /// </summary>
+    [Serializable]
+    public struct GripParams
+    {
+        public bool Enabled;
+        /// <summary>잡기 자세에서 걷는 최대 속도.</summary>
+        public float ReadyMoveSpeed;
+        /// <summary>자세에 들어간 뒤 받아내기가 켜지기까지의 틱(누르자마자 받는 것을 막는 짧은 준비).</summary>
+        public int ReadyStartupTicks;
+        /// <summary>자세를 유지할 수 있는 최대 틱. 넘으면 그대로 잡기를 시도한다. 0이면 제한 없음.</summary>
+        public int ReadyMaxTicks;
+        /// <summary>좌클릭을 떼며 들어가는 한 걸음의 시작 속도(땅에서만, 조준의 좌우 쪽).</summary>
+        public float StepSpeed;
+        /// <summary>
+        /// 우클릭 박치기 단계(2026-11-24): 누른 뒤 Stage1Ticks 전에 떼면 취소, 그 뒤 Stage2·Stage3Ticks를 넘긴 단계의 속도로 출발한다.
+        /// 단계가 연속 속도가 아니라 끊긴 값이라 손으로 고를 수 있고, AutoReleaseTicks까지 누르고 있으면 3단으로 나간다.
+        /// </summary>
+        public int Stage1Ticks;
+        public int Stage2Ticks;
+        public int Stage3Ticks;
+        public int AutoReleaseTicks;
+        public float Stage1Speed;
+        public float Stage2Speed;
+        public float Stage3Speed;
+        /// <summary>
+        /// 정사각 슬라임 조작(2026-11-26, 연습 빌드 참고본을 경기 구조에 맞춰 옮김). 켜면 잡기 자세·잡기 중에도 달리기·점프 그대로 움직이고,
+        /// 잡기 후딜·박치기 중에 누른 좌클릭을 잠깐 기억했다가 이어 주며, 붙잡은 상대는 조준을 따라 몸 둘레를 돌고 그 자리에서 던진다.
+        /// 땅에서 S + A/D는 최고 속도의 75%로 걷는다. 꺼져 있으면(기본) 설정 체크섬에 들어가지 않아 지금까지의 Grip 설정·기록이 그대로다.
+        /// </summary>
+        public bool SlimeHandling;
+
+        public static GripParams Default => new GripParams
+        {
+            Enabled = true,
+            ReadyMoveSpeed = 4.5f,
+            ReadyStartupTicks = 3,
+            ReadyMaxTicks = 0,
+            StepSpeed = 9f,
+            Stage1Ticks = 14,
+            Stage2Ticks = 26,
+            Stage3Ticks = 46,
+            AutoReleaseTicks = 90,
+            Stage1Speed = 30f,
+            Stage2Speed = 35f,
+            Stage3Speed = 41f,
+        };
+
+        public readonly void Visit<T>(ref T v) where T : struct, IStateVisitor
+        {
+            // Hasher는 이름을 해시하지 않는다. 다른 조건부 묶음과 겹치지 않는 표지값.
+            v.Value(nameof(Enabled), 0x6721);
+            v.Value(nameof(ReadyMoveSpeed), ReadyMoveSpeed);
+            v.Value(nameof(ReadyStartupTicks), ReadyStartupTicks);
+            v.Value(nameof(ReadyMaxTicks), ReadyMaxTicks);
+            v.Value(nameof(StepSpeed), StepSpeed);
+            v.Value(nameof(Stage1Ticks), Stage1Ticks);
+            v.Value(nameof(Stage2Ticks), Stage2Ticks);
+            v.Value(nameof(Stage3Ticks), Stage3Ticks);
+            v.Value(nameof(AutoReleaseTicks), AutoReleaseTicks);
+            v.Value(nameof(Stage1Speed), Stage1Speed);
+            v.Value(nameof(Stage2Speed), Stage2Speed);
+            v.Value(nameof(Stage3Speed), Stage3Speed);
+            // 켜졌을 때만 해시한다(꺼진 슬라임 조작은 지금까지의 Grip 설정 체크섬 그대로). 다른 조건부 값과 겹치지 않는 표지값.
+            if (SlimeHandling)
+                v.Value(nameof(SlimeHandling), 0x5113);
+        }
+    }
+
+    /// <summary>
+    /// 경계 구조 튕김(2026-11-26 Rescue Pop): 경기장 밖으로 나가면 속도와 상관없는 고정 피해 Damage, 짧은 히트스탑 Hitstop만(경직 없음),
+    /// 좌우·아래 경계는 일정한 속도 PopSpeed로 위로 띄우고(좌우는 안쪽으로 InwardSpeed) 곧바로 공중 조작(공중 점프·대시 회복), 피해 면역 ImmunityTicks,
+    /// 면역 중 다시 닿으면 피해 없이 다시 띄움. 위 경계는 피해 없이 TopPushSpeed로 부드럽게 밀어 내린다. 켜지면(파괴 지형 경기) 기존 경계 튕김 대신 쓴다.
+    /// 꺼져 있으면(기본) 설정 체크섬에 들어가지 않는다.
+    /// </summary>
+    [Serializable]
+    public struct BoundaryRescueParams
+    {
+        public bool Enabled;
+        public int Damage;
+        public float PopSpeed;
+        public float InwardSpeed;
+        public float TopPushSpeed;
+        public int Hitstop;
+        public int ImmunityTicks;
+
+        public static BoundaryRescueParams Default => new BoundaryRescueParams
+        {
+            Enabled = true,
+            Damage = 5,
+            PopSpeed = 28f,
+            InwardSpeed = 6f,
+            TopPushSpeed = 6f,
+            Hitstop = 4,
+            ImmunityTicks = 60,
+        };
+
+        public readonly void Visit<T>(ref T v) where T : struct, IStateVisitor
+        {
+            v.Value(nameof(Enabled), Enabled);
+            v.Value(nameof(Damage), Damage);
+            v.Value(nameof(PopSpeed), PopSpeed);
+            v.Value(nameof(InwardSpeed), InwardSpeed);
+            v.Value(nameof(TopPushSpeed), TopPushSpeed);
+            v.Value(nameof(Hitstop), Hitstop);
+            v.Value(nameof(ImmunityTicks), ImmunityTicks);
+        }
+    }
+
+    /// <summary>
+    /// 리워크 3단계 경기장 부분 파괴(2026-11-25 방사형 금·물리 조각으로 개편). 켜진 설정이면 경기 맵의 단단한 지형(바깥 테두리 제외)이
+    /// 던져진 몸·박치기의 충격(벽을 미는 속도 성분의 제곱)만큼 맞은 점에서 금 여러 갈래가 부채꼴로 퍼진다. 같은 자리를 다시 맞으면 금이 길어지고,
+    /// 이웃한 두 갈래 사이 쐐기 전체가 금 안에 들어오면 그 쐐기가 떨어져 구조물 물리로 구르는 조각이 된다(이미 보이던 금으로만 갈라짐).
+    /// 꺼져 있으면(기본) 설정 체크섬에 들어가지 않는다. 수치는 플레이로 정할 임시값이다.
+    /// </summary>
+    [Serializable]
+    public struct DestructParams
+    {
+        public bool Enabled;
+        /// <summary>
+        /// 충격의 금 길이(맞은 면부터, 2026-11-26 행동별): 던져진 몸은 ThrowReach × (속도 ÷ 던지기 속도), 맞아 날아가는 몸은 KnockReach × (속도 ÷ 던지기 속도),
+        /// 박치기는 단계 속도에서 LungeReach1·2·3(사이는 직선). 물리 속도의 제곱 대신 행동별 값이라 손맛을 수치로 맞춘다.
+        /// 여기에 각도 배율 AngleFloor + (1 − AngleFloor) × cos(진행 방향과 벽 안쪽 사이)를 곱한다(정면 1, 45° 0.85, 비껴 스침 0.5).
+        /// 같은 자리를 다시 맞으면 그만큼 더한다. MinReach 미만이면 금이 없다.
+        /// </summary>
+        public float ThrowReach;
+        public float KnockReach;
+        /// <summary>
+        /// 행동 역할(2026-11-26): 1단 박치기·느린 넉백은 충격 연출만(지형·금·내구도 그대로), 2단 박치기·빠른 넉백(KnockCrackSpeed 이상)은 금만,
+        /// 3단 박치기는 길 열기(얇은 벽·금 간 자리를 뚫고 잔해는 부스러기, 두꺼운 새 벽은 깊은 금과 얕은 패임 OpenDentRatio),
+        /// 던져진 몸은 가장 확실한 파괴(큰 조각, 패임 CraterDepthRatio). 지형 분리와 집을 수 있는 조각은 3단·던지기만 만든다.
+        /// </summary>
+        public float KnockCrackSpeed;
+        public float OpenDentRatio;
+        /// <summary>
+        /// 뚫기(2026-11-26): 3단 박치기·던져진 몸이 거의 정면(벽 법선과 진행 방향 cos ≥ PierceCos)으로 얇은 지형(몸이 지나는 띠 안 두께 ThinPierce 이하)이나
+        /// 이미 금 간 자리(그 자리 금 길이 PierceCrackReach 이상)를 맞으면, 진행 방향으로 반폭 PierceHalfWidth(몸 반 크기보다 조금 넓게)인 띠를
+        /// 맞은 면에서 PierceDepth까지 떼어 내 몸이 실제로 지나갈 길을 연다. 던지기 잔해는 넓이 PierceChunkArea쯤씩 집을 수 있는 조각.
+        /// </summary>
+        public float PierceCos;
+        public float PierceCrackReach;
+        public float ThinPierce;
+        public float PierceHalfWidth;
+        public float PierceDepth;
+        public float PierceChunkArea;
+        /// <summary>
+        /// 보로노이 칸(2026-11-26): 켜면 금 갈래·쐐기 대신, 맵 준비 때 단단한 지형 전부를 맞닿은 묶음마다 넓이 CellArea쯤의 보로노이 칸으로
+        /// 미리 나눠 두고 칸 단위로 떨어짐을 정한다. 3단 박치기·던지기만 지형을 바꾼다(1·2단·넉백은 연출만).
+        /// 금(숨은 상태)은 없다(2026-11-26 개편): 센 충격은 매번 눈에 보이게 칸을 떼어 낸다. 얇거나, 맞은 점 CellWeakRadius 안에
+        /// 이미 떨어진 칸이 있으면(패인 자리) 정면 충격이 뚫고, 아니면 CellDentDepth 깊이까지 패인다.
+        /// </summary>
+        public bool Cells;
+        public float CellArea;
+        public float CellWeakRadius;
+        public float CellDentDepth;
+        public float LungeReach1, LungeReach2, LungeReach3;
+        public float AngleFloor;
+        public float MinReach;
+        /// <summary>금 길이 상한(한 자리).</summary>
+        public float MaxReach;
+        /// <summary>먼저 생긴 금의 맞은 점에서 이 거리 안에 맞으면 새 금 대신 그 금이 길어진다.</summary>
+        public float JoinRadius;
+        /// <summary>갈래 수 = RaysMin + 2 × ⌊금 길이 ÷ RayReachStep⌋ (양쪽 고르게 한 쌍씩, 최대 RaysMax·7). 같은 자리를 다시 맞으면 쌓인 길이로 다시 센다.</summary>
+        public int RaysMin;
+        public int RaysMax;
+        public float RayReachStep;
+        /// <summary>부채꼴 반 폭(7.5° 단위) = SpreadMin + 금 길이 ÷ SpreadReachStep (최대 SpreadMax). 세게 맞을수록 넓다.</summary>
+        public int SpreadMin;
+        public int SpreadMax;
+        public float SpreadReachStep;
+        /// <summary>부채꼴 방향 = 벽 안쪽 + 진행 방향의 벽면 성분 × TravelBias(위에서 맞으면 아래로, 아래에서 맞으면 위로 기운다).</summary>
+        public float TravelBias;
+        /// <summary>금 갈래가 나오는 점을 맞은 점에서 벽 바깥으로 이만큼 물린다. 금이 맞은 점 둘레의 면에서 퍼져 시작하고, 떨어진 쐐기 입구가 몸이 지날 만큼 넓다.</summary>
+        public float ApexBack;
+        /// <summary>떨어지는 한 번의 덩어리 넓이 상한(넘으면 가운데 쪽 쐐기만).</summary>
+        public float MaxChunkArea;
+        /// <summary>이보다 작은 덩어리는 부스러기 연출만, 이 이상이면 물리 조각.</summary>
+        public float FragmentMinArea;
+        /// <summary>
+        /// 큼직한 조각(2026-11-26): 맞은 점 가까운 뾰족한 끝(금이 나오는 점에서 ApexBack + TipDepth 안)은 으스러져 부스러기가 되고,
+        /// 나머지는 이어진 쐐기를 넓이 ChunkTargetArea쯤씩 묶어 최대 MaxChunks개 조각으로 떨어진다(경계는 모두 보이던 금 갈래).
+        /// </summary>
+        public float TipDepth;
+        public float ChunkTargetArea;
+        public int MaxChunks;
+        /// <summary>결과 화면 점수 숫자·콜론이 이 금 길이(행동별, 각도 전) 이상의 몸에 닿으면 산산조각 난다.</summary>
+        public float ScoreBreakReach;
+        /// <summary>
+        /// 패임(2026-11-26): 쐐기가 통째로 떨어지지 못하는 두꺼운·긴 지형도, 금 길이 CraterMinReach 이상이면 가로 금(맞은 점에서 부채꼴 방향으로
+        /// ApexBack + 금 길이 × CraterDepthRatio)까지 가운데 쐐기들이 떨어져 나간다. 그래서 센 충격·쌓인 금은 어떤 지형이든 파고 들어간다.
+        /// </summary>
+        public float CraterMinReach;
+        public float CraterDepthRatio;
+        /// <summary>
+        /// 피로(2026-11-26): 충격마다 조각에 금 길이 × FatigueGain만큼 쌓이고, 그 조각의 새 금은 쌓인 값 × FatigueCarry만큼 길게 시작한다.
+        /// 같은 자리가 아니어도 한 지형을 여러 번 치면 결국 깨진다.
+        /// </summary>
+        public float FatigueGain;
+        public float FatigueCarry;
+        /// <summary>남는 지형이 이보다 작으면 함께 부스러진다(큰 부분은 절대 지우지 않는다).</summary>
+        public float MinKeepArea;
+        /// <summary>뚫린 뒤 던져진 몸이 지니는 속도 비율(구멍으로 빠져나감).</summary>
+        public float PassThroughKeep;
+        /// <summary>지형을 떼어 냈지만 뚫지 못하고 튕긴 몸의 반동 비율(부수는 데 힘을 씀, 2026-11-26).</summary>
+        public float DentBounceKeep;
+        /// <summary>조각 처음 속도 = 친 몸 속도 × Inherit + 맞은 점에서 바깥으로 Pop + 위로 Lift. 회전 = 맞은 점 기준 돌림 × Spin.</summary>
+        public float Inherit;
+        public float Pop;
+        public float Lift;
+        public float Spin;
+        /// <summary>몸 중심에서 이 거리 안의 쉬는 조각을 잡기 버튼으로 집는다.</summary>
+        public float PickupRadius;
+        /// <summary>떨어져 날아가던 조각이 이 속력 아래로 느려지면 다시 쉬는 조각(Loose)이 된다.</summary>
+        public float SettleSpeed;
+        /// <summary>
+        /// 조각 던지기(2026-11-26 개편): 잡기를 누르면 ShotWindupTicks 동안 손에서 당겼다가(그동안 맞으면 떨어뜨림) 조준 방향으로
+        /// ShotSpeed의 거의 일직선(중력 ShotGravity)으로 날아간다. 구조물 물리로 굴러다니지 않는 한 번 쓰는 투사체다:
+        /// 지형·구조물·다른 조각·경계·상대 중 어디에든 처음 닿으면 가루가 되어 사라진다. 상대에게는 넓이에 따른 피해
+        /// (넓이 × ShotDamagePerArea, ShotDamageMin~Max)와 ShotKnockback 넉백. ShotMaxTicks가 지나도 사라진다.
+        /// </summary>
+        public int ShotWindupTicks;
+        public float ShotSpeed;
+        public float ShotGravity;
+        public float ShotDamagePerArea;
+        public int ShotDamageMin;
+        public int ShotDamageMax;
+        public float ShotKnockback;
+        public int ShotMaxTicks;
+        /// <summary>박치기·날아가는 몸이 떨어진 조각을 부술 때(피해 없음) 그 몸이 받는 짧은 히트스탑(타격감).</summary>
+        public int SmashHitstop;
+
+        public static DestructParams Default => new DestructParams
+        {
+            Enabled = true,
+            ThrowReach = 2.4f,
+            KnockReach = 1.1f,
+            KnockCrackSpeed = 32f,
+            OpenDentRatio = 0.25f,
+            PierceCos = 0.7f,
+            PierceCrackReach = 1.0f,
+            ThinPierce = 1.3f,
+            PierceHalfWidth = 0.65f,
+            PierceDepth = 2.6f,
+            PierceChunkArea = 0.6f,
+            Cells = false,
+            CellArea = 0.8f,
+            CellWeakRadius = 0.9f,
+            CellDentDepth = 1.0f,
+            LungeReach1 = 0.9f,
+            LungeReach2 = 1.6f,
+            LungeReach3 = 2.2f,
+            AngleFloor = 0.5f,
+            MinReach = 0.25f,
+            MaxReach = 4f,
+            JoinRadius = 1.1f,
+            RaysMin = 3,
+            RaysMax = 7,
+            RayReachStep = 0.6f,
+            SpreadMin = 7,
+            SpreadMax = 10,
+            SpreadReachStep = 0.8f,
+            TravelBias = 0.6f,
+            ApexBack = 0.7f,
+            MaxChunkArea = 2.6f,
+            FragmentMinArea = 0.12f,
+            TipDepth = 0.35f,
+            ChunkTargetArea = 0.45f,
+            MaxChunks = 3,
+            ScoreBreakReach = 1.2f,
+            CraterMinReach = 1.0f,
+            CraterDepthRatio = 0.55f,
+            FatigueGain = 0.5f,
+            FatigueCarry = 0.6f,
+            MinKeepArea = 0.06f,
+            PassThroughKeep = 0.5f,
+            DentBounceKeep = 0.4f,
+            Inherit = 0.25f,
+            Pop = 3f,
+            Lift = 3.5f,
+            Spin = 2.2f,
+            PickupRadius = 1.1f,
+            SettleSpeed = 6f,
+            ShotWindupTicks = 6,
+            ShotSpeed = 30f,
+            ShotGravity = 8f,
+            ShotDamagePerArea = 9f,
+            ShotDamageMin = 4,
+            ShotDamageMax = 10,
+            ShotKnockback = 14f,
+            ShotMaxTicks = 90,
+            SmashHitstop = 3,
+        };
+
+        public readonly void Visit<T>(ref T v) where T : struct, IStateVisitor
+        {
+            // 2026-11-26 행동별 금 길이: 칸 방식(0x6E72)·두 점 절단(0x6E73)·에너지 방식(0x6E74)과 다른 표지값.
+            v.Value(nameof(Enabled), 0x6E76);
+            v.Value(nameof(ThrowReach), ThrowReach);
+            v.Value(nameof(KnockReach), KnockReach);
+            v.Value(nameof(KnockCrackSpeed), KnockCrackSpeed);
+            v.Value(nameof(OpenDentRatio), OpenDentRatio);
+            v.Value(nameof(PierceCos), PierceCos);
+            v.Value(nameof(PierceCrackReach), PierceCrackReach);
+            v.Value(nameof(ThinPierce), ThinPierce);
+            v.Value(nameof(PierceHalfWidth), PierceHalfWidth);
+            v.Value(nameof(PierceDepth), PierceDepth);
+            v.Value(nameof(PierceChunkArea), PierceChunkArea);
+            // 보로노이 칸 시안(2026-11-26). 파괴 설정이 켜진 경기만 해시하므로 파괴 없는 기록은 그대로다.
+            v.Value(nameof(Cells), Cells);
+            v.Value(nameof(CellArea), CellArea);
+            v.Value(nameof(CellWeakRadius), CellWeakRadius);
+            v.Value(nameof(CellDentDepth), CellDentDepth);
+            v.Value(nameof(LungeReach1), LungeReach1);
+            v.Value(nameof(LungeReach2), LungeReach2);
+            v.Value(nameof(LungeReach3), LungeReach3);
+            v.Value(nameof(AngleFloor), AngleFloor);
+            v.Value(nameof(MinReach), MinReach);
+            v.Value(nameof(MaxReach), MaxReach);
+            v.Value(nameof(JoinRadius), JoinRadius);
+            v.Value(nameof(RaysMin), RaysMin);
+            v.Value(nameof(RaysMax), RaysMax);
+            v.Value(nameof(RayReachStep), RayReachStep);
+            v.Value(nameof(SpreadMin), SpreadMin);
+            v.Value(nameof(SpreadMax), SpreadMax);
+            v.Value(nameof(SpreadReachStep), SpreadReachStep);
+            v.Value(nameof(TravelBias), TravelBias);
+            v.Value(nameof(ApexBack), ApexBack);
+            v.Value(nameof(MaxChunkArea), MaxChunkArea);
+            v.Value(nameof(FragmentMinArea), FragmentMinArea);
+            v.Value(nameof(TipDepth), TipDepth);
+            v.Value(nameof(ChunkTargetArea), ChunkTargetArea);
+            v.Value(nameof(MaxChunks), MaxChunks);
+            v.Value(nameof(ScoreBreakReach), ScoreBreakReach);
+            v.Value(nameof(CraterMinReach), CraterMinReach);
+            v.Value(nameof(CraterDepthRatio), CraterDepthRatio);
+            v.Value(nameof(FatigueGain), FatigueGain);
+            v.Value(nameof(FatigueCarry), FatigueCarry);
+            v.Value(nameof(MinKeepArea), MinKeepArea);
+            v.Value(nameof(PassThroughKeep), PassThroughKeep);
+            v.Value(nameof(DentBounceKeep), DentBounceKeep);
+            v.Value(nameof(Inherit), Inherit);
+            v.Value(nameof(Pop), Pop);
+            v.Value(nameof(Lift), Lift);
+            v.Value(nameof(Spin), Spin);
+            v.Value(nameof(PickupRadius), PickupRadius);
+            v.Value(nameof(SettleSpeed), SettleSpeed);
+            v.Value(nameof(ShotWindupTicks), ShotWindupTicks);
+            v.Value(nameof(ShotSpeed), ShotSpeed);
+            v.Value(nameof(ShotGravity), ShotGravity);
+            v.Value(nameof(ShotDamagePerArea), ShotDamagePerArea);
+            v.Value(nameof(ShotDamageMin), ShotDamageMin);
+            v.Value(nameof(ShotDamageMax), ShotDamageMax);
+            v.Value(nameof(ShotKnockback), ShotKnockback);
+            v.Value(nameof(ShotMaxTicks), ShotMaxTicks);
+            v.Value(nameof(SmashHitstop), SmashHitstop);
+        }
+    }
+
     /// <summary>보조 스킬: 잡기와 던지기(03-combat.md 6절). 두 모드 공통.</summary>
     [Serializable]
     public struct GrabParams
@@ -641,6 +1003,12 @@ namespace Knockbox.Simulation
         public BodyParams Body;
         /// <summary>라운드당 하나의 프라이팬/권총 프로토타입. 구 기록에서는 기본값(꺼짐).</summary>
         public BrawlWeaponParams Weapons;
+        /// <summary>리워크 2단계 조작(잡기 자세·좌클릭 잡기/던지기·우클릭 박치기). 구 기록·기본 설정에서는 꺼짐.</summary>
+        public GripParams Grip;
+        /// <summary>리워크 3단계 경기장 부분 파괴와 파편. 구 기록·기본 설정에서는 꺼짐.</summary>
+        public DestructParams Destruct;
+        /// <summary>경계 구조 튕김(2026-11-26). 구 기록·기본 설정에서는 꺼짐(기존 경계 튕김).</summary>
+        public BoundaryRescueParams Rescue;
 
         public static CombatParams Default => new CombatParams
         {
@@ -787,6 +1155,24 @@ namespace Knockbox.Simulation
             {
                 v.Begin(nameof(Weapons));
                 Weapons.Visit(ref v);
+                v.End();
+            }
+            if (Grip.Enabled)
+            {
+                v.Begin(nameof(Grip));
+                Grip.Visit(ref v);
+                v.End();
+            }
+            if (Destruct.Enabled)
+            {
+                v.Begin(nameof(Destruct));
+                Destruct.Visit(ref v);
+                v.End();
+            }
+            if (Rescue.Enabled)
+            {
+                v.Begin(nameof(Rescue));
+                Rescue.Visit(ref v);
                 v.End();
             }
         }

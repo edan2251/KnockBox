@@ -82,6 +82,13 @@ namespace Knockbox.Simulation
                 }
             }
 
+            // 슬라임 조작: 잡기 자세·잡기는 손을 뻗을 뿐 달리기·점프를 바꾸지 않는다(움직이다 잡아도 갑자기 서거나 점프가 잘리지 않음).
+            if (SlimeLocomotes(f, config) && f.Surface == FighterState.SurfaceNone)
+            {
+                IntegrateSlimeLocomotion(ref f, m, config, arena, moveX, moveY, jumpHeld, index, tick, events, ref scratch);
+                return;
+            }
+
             if (!f.InMovementState)
             {
                 IntegrateCombatState(ref f, config, moveX, moveY, jumpHeld, (pressed & InputButtons.Jump) != 0);
@@ -135,7 +142,7 @@ namespace Knockbox.Simulation
                 // 벽 기어오르기(CR-004): 벽에 닿은 채 벽 쪽 + W, 이번 틱에 점프하지 않으면 위로 일정 속도. 바닥에서 시작해도 된다.
                 bool climb = body.ClimbSpeed > 0f && f.WallSide != 0 && moveX == f.WallSide && moveY > 0 && f.JumpBuffer <= 0;
                 bool apex = !f.Grounded && SimMath.Abs(f.Velocity.Y) < m.ApexSpeedThreshold && jumpHeld;
-                ApplyHorizontal(ref f, m, moveX, m.MaxRunSpeed, apex ? m.ApexAirAccelMultiplier : 1f, 1f);
+                ApplyHorizontal(ref f, m, moveX, RunSpeed(f, m, config, moveY), apex ? m.ApexAirAccelMultiplier : 1f, 1f);
                 ResolveJumpRequest(ref f, m, arena, moveY, index, tick, events);
                 ApplyGravity(ref f, m, jumpHeld, moveX, moveY);
                 if (climb)
@@ -158,6 +165,55 @@ namespace Knockbox.Simulation
                 f.DashTicksLeft = 0;
                 f.Velocity *= m.DashEndSpeedRetention;
             }
+        }
+
+        /// <summary>슬라임 조작에서 땅의 S + A/D 걷기 속도 비율(최고 속도의 75%).</summary>
+        const float SlimeCrouchSpeedScale = .75f;
+
+        /// <summary>
+        /// 슬라임 조작의 잡기 자세 최고 속도 비율(2026-11-26 QA): 받아내기가 켜진 자세를 쓰는 작은 대가. 달리다 눌러도 감속률로만 천천히 줄어 급정거가 아니다.
+        /// </summary>
+        const float SlimeReadySpeedScale = .88f;
+
+        /// <summary>
+        /// 슬라임 조작에서 잡기 자세와 잡기(시작·판정 구간)가 보통 이동 규칙으로 움직이는지.
+        /// 헛잡기 후딜은 예전 잡기 규칙(땅에서 미끄러지며 멈춤, 점프 없음)을 써서 헛잡기의 빈틈을 남긴다(2026-11-26 QA).
+        /// </summary>
+        static bool SlimeLocomotes(in FighterState f, SimConfig config) =>
+            config.Combat.Grip.SlimeHandling
+            && (f.Action == ActionState.GripReady || (f.Action == ActionState.Grab && FighterCombat.IsGrabbing(f, config)));
+
+        /// <summary>
+        /// 땅에서 이동하는 최고 속도. 슬라임 조작은 S를 누른 채 걸으면 75%로 줄인다. 이번 틱 점프 요청(점프·발판 내려가기)이 있으면 줄이지 않는다.
+        /// </summary>
+        static float RunSpeed(in FighterState f, in MovementParams m, SimConfig config, int moveY) =>
+            config.Combat.Grip.SlimeHandling && f.Grounded && moveY < 0 && f.JumpBuffer <= 0
+                ? m.MaxRunSpeed * SlimeCrouchSpeedScale : m.MaxRunSpeed;
+
+        /// <summary>
+        /// 슬라임 조작의 잡기 자세·잡기 이동: 보통 이동과 같은 가속·점프·중력(점프 키를 놓기 전까지 높이 유지). 잡기 자세는 벽 기어오르기도 그대로다.
+        /// 행동 상태(자세·잡기)는 바꾸지 않는다. 바라보는 쪽은 조준이 정한다(FighterCombat).
+        /// </summary>
+        static void IntegrateSlimeLocomotion(ref FighterState f, in MovementParams m, SimConfig config, ArenaDef arena, int moveX, int moveY, bool jumpHeld,
+            int index, int tick, SimEventBuffer events, ref MovementScratch scratch)
+        {
+            ref readonly var body = ref config.Combat.Body;
+            bool climb = f.Action == ActionState.GripReady && body.ClimbSpeed > 0f && f.WallSide != 0 && moveX == f.WallSide && moveY > 0 && f.JumpBuffer <= 0;
+            bool apex = !f.Grounded && SimMath.Abs(f.Velocity.Y) < m.ApexSpeedThreshold && jumpHeld;
+            float speed = f.Action == ActionState.GripReady
+                ? SimMath.Min(RunSpeed(f, m, config, moveY), m.MaxRunSpeed * SlimeReadySpeedScale) : m.MaxRunSpeed;
+            ApplyHorizontal(ref f, m, moveX, speed, apex ? m.ApexAirAccelMultiplier : 1f, 1f);
+            ResolveJumpRequest(ref f, m, arena, moveY, index, tick, events);
+            ApplyGravity(ref f, m, jumpHeld, moveX, moveY);
+            if (climb)
+            {
+                f.Velocity = new Vec2(f.WallSide * 1f, body.ClimbSpeed);
+                f.Grounded = false;
+                f.GroundBox = FighterState.NoBox;
+                f.JumpCutEligible = false;
+                scratch.Climbing = true;
+            }
+            TerrainCollision.Move(ref f.Position, ref f.Velocity, config.HalfBody, arena, m.SubstepMaxDistance, f.DropThroughBox, ref scratch.Contacts);
         }
 
         /// <summary>좌우 입력으로 maxSpeed까지 가속하거나 감속한다. 배율은 정점(1.2)과 공격 중 공중 조작(0.5)에 쓴다.</summary>
@@ -229,7 +285,8 @@ namespace Knockbox.Simulation
                     break;
                 case ActionState.Holding:
                     // 몸 폼(5.2): 잡은 쪽은 느리게 걷고, 땅에서 점프할 수 있고(단계 C 피드백), 중력을 받는다. 잡힌 쪽은 상호작용 판정에서 따라온다.
-                    ApplyHorizontal(ref f, m, moveX, c.Body.HoldMoveSpeed, 1f, 1f);
+                    // 슬라임 조작은 달리다 잡은 속도를 천천히 줄인다(잡는 순간 급정거하지 않게).
+                    ApplyHorizontal(ref f, m, moveX, c.Body.HoldMoveSpeed, 1f, c.Grip.SlimeHandling ? .34f : 1f);
                     if (jumpPressed && f.Grounded && c.Body.HoldJumpSpeed > 0f)
                     {
                         f.Velocity.Y = c.Body.HoldJumpSpeed;
@@ -241,6 +298,11 @@ namespace Knockbox.Simulation
                 case ActionState.Held:
                     // 붙잡힌 쪽은 스스로 움직이지 않는다(잡은 쪽을 따라가는 위치는 상호작용 판정이 정한다).
                     f.Velocity = Vec2.Zero;
+                    break;
+                case ActionState.GripReady:
+                    // 리워크 잡기 자세: 이동키로 직접 발을 옮긴다(느리게, 점프 없음). 바라보는 쪽은 조준이 정한다.
+                    ApplyHorizontal(ref f, m, moveX, c.Grip.ReadyMoveSpeed, 1f, 1f);
+                    ApplyGravity(ref f, m, false, 0, 0);
                     break;
                 case ActionState.Charge:
                     ApplyHorizontal(ref f, m, moveX, c.Charge.ChargeMoveMaxSpeed, 1f, 1f);
@@ -540,6 +602,7 @@ namespace Knockbox.Simulation
             var p = f.Position;
             for (int i = 0; i < arena.BoxCount; i++)
             {
+                if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸.
                 ref readonly var b = ref arena.GetBox(i);
                 if (!b.IsSolidBlock)
                     continue;
@@ -796,7 +859,7 @@ namespace Knockbox.Simulation
                 f.JumpCutEligible = false;
 
                 // 착지 직전에 누른 점프(버퍼)는 착지한 틱에 실행한다.
-                if (!scratch.WasGrounded && f.JumpBuffer > 0 && !dashing && f.InMovementState && !TryDropThrough(ref f, m, arena, scratch.MoveY))
+                if (!scratch.WasGrounded && f.JumpBuffer > 0 && !dashing && (f.InMovementState || SlimeLocomotes(f, config)) && !TryDropThrough(ref f, m, arena, scratch.MoveY))
                     GroundJump(ref f, m, index, tick, events);
             }
             else
@@ -1067,6 +1130,11 @@ namespace Knockbox.Simulation
                     f.Velocity.Y = 0f;
                 return;
             }
+            if (c.Rescue.Enabled)
+            {
+                RescuePop(ref f, contacts, point, normal, config, index, tick, events);
+                return;
+            }
             bool immune = f.BoundaryImmunityTicks > 0;
             if (contacts.BoundaryX != 0)
                 f.Velocity.X = -contacts.BoundaryX * BoundaryReboundSpeed(contacts.BoundarySpeedX, immune, c);
@@ -1084,6 +1152,46 @@ namespace Knockbox.Simulation
                 f.HitstopTicks = SimMath.Max(f.HitstopTicks, c.BoundaryHitstop);
                 f.BoundaryImmunityTicks = c.BoundaryImmunityTicks;
             }
+            f.DashTicksLeft = 0;
+            f.AirJumpsLeft = m.AirJumps;
+            f.DashCharges = m.DashCharges;
+            f.Grounded = false;
+            f.GroundBox = FighterState.NoBox;
+            events.Add(new SimEvent(tick, SimEventType.BoundaryHit, index, point, normal, damage));
+        }
+
+        /// <summary>
+        /// 경계 구조 튕김(2026-11-26, CombatParams.Rescue). 위 경계: 피해 없이 아래로 부드럽게. 좌우·아래: 고정 피해(면역 중 0), 짧은 히트스탑,
+        /// 일정한 속도로 위로(좌우는 안쪽으로 조금) 띄우고 곧바로 공중 조작(경직 없음, 공중 점프·대시 회복, 점프 끊기 중력 없음).
+        /// </summary>
+        static void RescuePop(ref FighterState f, in MoveContacts contacts, Vec2 point, Vec2 normal, SimConfig config, int index, int tick, SimEventBuffer events)
+        {
+            ref readonly var r = ref config.Combat.Rescue;
+            ref readonly var m = ref config.Movement;
+            if (contacts.BoundaryY > 0 && contacts.BoundaryX == 0)
+            {
+                if (f.Velocity.Y > -r.TopPushSpeed)
+                    f.Velocity.Y = -r.TopPushSpeed;
+                events.Add(new SimEvent(tick, SimEventType.BoundaryHit, index, point, normal, 0f));
+                return;
+            }
+            bool immune = f.BoundaryImmunityTicks > 0;
+            float vx = contacts.BoundaryX != 0 ? -contacts.BoundaryX * r.InwardSpeed : f.Velocity.X * 0.3f;
+            f.Velocity = new Vec2(vx, r.PopSpeed);
+            int damage = 0;
+            if (!immune)
+            {
+                damage = r.Damage;
+                f.Health = SimMath.Max(0, f.Health - damage);
+                f.HitstopTicks = SimMath.Max(f.HitstopTicks, r.Hitstop);
+                f.BoundaryImmunityTicks = r.ImmunityTicks;
+            }
+            // 경직 없이 곧바로 공중 조작.
+            f.StunTicks = 0;
+            f.ComboHits = 0;
+            if (f.Action != ActionState.Airborne && f.Action != ActionState.KO)
+                f.RestartAction(ActionState.Airborne);
+            f.JumpCutEligible = false;
             f.DashTicksLeft = 0;
             f.AirJumpsLeft = m.AirJumps;
             f.DashCharges = m.DashCharges;

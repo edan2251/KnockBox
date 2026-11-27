@@ -25,18 +25,18 @@ namespace Knockbox.Tests.EditMode
         static InputFrame In(InputButtons buttons, int aimIndex) => new InputFrame(0, 0, buttons, AimDirections.Encode(aimIndex));
 
         /// <summary>buttons를 누른 채 조건이 될 때까지(최대 limit틱) 진행한다.</summary>
-        static void StepUntil(SimWorld w, InputFrame p1, System.Func<SimState, bool> done, int limit = 60)
+        static void StepUntil(SimWorld w, InputFrame p1, System.Func<SimWorld, bool> done, int limit = 60)
         {
-            for (int i = 0; i < limit && !done(w.State); i++)
+            for (int i = 0; i < limit && !done(w); i++)
                 w.Step(p1, default);
-            Assert.IsTrue(done(w.State), "조건에 닿지 못함");
+            Assert.IsTrue(done(w), "조건에 닿지 못함");
         }
 
         static void GrabAndHold(SimWorld w, InputButtons extra = InputButtons.None)
         {
             w.Step(In(InputButtons.Grab | extra, 0), default);
             Assert.AreEqual(ActionState.Grab, w.State.Fighter0.Action);
-            StepUntil(w, In(InputButtons.Grab | extra, 0), s => s.Fighter0.Action == ActionState.Holding);
+            StepUntil(w, In(InputButtons.Grab | extra, 0), s => s.State.Fighter0.Action == ActionState.Holding);
             Assert.AreEqual(ActionState.Held, w.State.Fighter1.Action);
         }
 
@@ -176,7 +176,7 @@ namespace Knockbox.Tests.EditMode
             w.Step(In(InputButtons.None, 0), default);
             Assert.AreEqual(ActionState.Attack, w.State.Fighter0.Action);
             w.Step(In(InputButtons.Grab, 0), default);
-            StepUntil(w, In(InputButtons.None, 0), s => s.Fighter0.Action != ActionState.Attack);
+            StepUntil(w, In(InputButtons.None, 0), s => s.State.Fighter0.Action != ActionState.Attack);
             Assert.AreNotEqual(ActionState.Grab, w.State.Fighter0.Action, "주먹 중 우클릭은 저장하지 않음");
 
             // 박치기 진행 중.
@@ -186,7 +186,7 @@ namespace Knockbox.Tests.EditMode
             w.Step(In(InputButtons.None, 0), default);
             Assert.AreEqual(ActionState.Lunge, w.State.Fighter0.Action);
             w.Step(In(InputButtons.Grab, 0), default);
-            StepUntil(w, In(InputButtons.None, 0), s => s.Fighter0.Action != ActionState.Lunge);
+            StepUntil(w, In(InputButtons.None, 0), s => s.State.Fighter0.Action != ActionState.Lunge);
             w.Step(In(InputButtons.None, 0), default);
             Assert.AreNotEqual(ActionState.Grab, w.State.Fighter0.Action, "박치기 중 우클릭은 저장하지 않음");
 
@@ -279,12 +279,12 @@ namespace Knockbox.Tests.EditMode
             s0.Fighter0.Facing = -1;
             w.State = s0;
             w.Step(In(InputButtons.Grab, 32), default);
-            StepUntil(w, In(InputButtons.Grab, 32), s => s.Fighter0.Action == ActionState.Holding);
+            StepUntil(w, In(InputButtons.Grab, 32), s => s.State.Fighter0.Action == ActionState.Holding);
             w.Step(In(InputButtons.None, 32), default);
             w.Step(In(InputButtons.Attack, 32), default);
             Assert.AreEqual(ActionState.Thrown, w.State.Fighter1.Action);
 
-            StepUntil(w, In(InputButtons.None, 32), s => s.Fighter1.InMovementState, 240);
+            StepUntil(w, In(InputButtons.None, 32), s => s.State.Fighter1.InMovementState, 240);
             int damage = config.Combat.MaxHealth - w.State.Fighter1.Health;
             int max = config.Combat.Grab.ThrowDamage + config.Combat.Body.SplatDamageMax;
             TestContext.WriteLine($"[CR-004 C] 연속 잡기 한 번의 피해 {damage} (상한 {max})");

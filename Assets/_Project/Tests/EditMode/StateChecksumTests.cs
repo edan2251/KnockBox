@@ -61,6 +61,8 @@ namespace Knockbox.Tests.EditMode
                 case uint u: return u + 1u;
                 case sbyte s: return (sbyte)(s == sbyte.MaxValue ? 0 : s + 1);
                 case byte b: return (byte)(b + 1);
+                case short s16: return (short)(s16 == short.MaxValue ? 0 : s16 + 1);
+                case ushort u16: return (ushort)(u16 + 1);
                 case bool flag: return !flag;
                 case Enum e:
                     var underlying = Convert.ToInt64(e);
@@ -74,6 +76,11 @@ namespace Knockbox.Tests.EditMode
             if(path.StartsWith("Props.Graph.",StringComparison.Ordinal))return graphEnabled;
             // 결과 공간의 착지 전 표시(2026-11-16)는 참일 때만 해시한다. 기준 상태는 거짓이며 참으로 바꾸면 해시가 바뀌는지는 위 검사가 본다.
             if (path == "Fighter0.Arriving" || path == "Fighter1.Arriving") return false;
+            // 미룬 던지기 피해(2026-11-26)도 0이 아닐 때만 해시한다.
+            if (path == "Fighter0.PendingThrowDamage" || path == "Fighter1.PendingThrowDamage") return false;
+            if (path == "Fighter0.LungeStage" || path == "Fighter1.LungeStage") return false;
+            // 리워크 3단계 지형 상태는 파괴 칸 맵에서만 해시한다. 켜진 경우는 TerrainState_EveryLeafIsHashedWhenEnabled가 본다.
+            if (path.StartsWith("Terrain.", StringComparison.Ordinal)) return false;
             if (!path.StartsWith("Weapon.", StringComparison.Ordinal)) return true;
             if (!weaponsEnabled) return false;
             // v7에는 투척 확장이 없었다. v8 사례는 어떤 말단 필드도 제외하지 않는다.
@@ -108,7 +115,9 @@ namespace Knockbox.Tests.EditMode
             {
                 // 구기록에는 무기 블록 자체가 없다. 활성 사례에서는 새 필드를 하나도 제외하지 않는다.
                 // 참일 때만 해시하는 결과 공간 표시도 거짓→참 변경은 해시를 바꿔야 한다.
-                bool arriving = path == "Fighter0.Arriving" || path == "Fighter1.Arriving";
+                bool arriving = path == "Fighter0.Arriving" || path == "Fighter1.Arriving"
+                    || path == "Fighter0.PendingThrowDamage" || path == "Fighter1.PendingThrowDamage"
+                    || path == "Fighter0.LungeStage" || path == "Fighter1.LungeStage";
                 if (!arriving && !StateLeafIsActive(path, weaponsEnabled, throwEnabled, graphEnabled))
                     continue;
                 count++;
@@ -139,6 +148,35 @@ namespace Knockbox.Tests.EditMode
                 CollectionAssert.Contains(recorded.Names, slot, "기록 호환용 고정값 자리가 해시에서 빠짐");
             Assert.AreEqual(leafCount + LegacyHashSlots.Length, recorded.Names.Count, string.Join(", ", recorded.Names));
             Assert.AreEqual(recorded.Names.Count, new HashSet<string>(recorded.Names).Count, "이름이 겹치는 필드가 있음");
+        }
+
+        [Test]
+        public void TerrainState_EveryLeafIsHashedWhenEnabled()
+        {
+            var off = StateForChecksum(false);
+            uint offChecksum = off.ComputeChecksum();
+            var on = off;
+            on.Terrain.Enabled = true;
+            uint onChecksum = on.ComputeChecksum();
+            Assert.AreNotEqual(offChecksum, onChecksum, "켜진 지형 상태는 해시에 들어간다");
+            var missing = new StringBuilder();
+            var leaked = new StringBuilder();
+            int count = 0;
+            foreach (var (path, mutate) in Leaves(typeof(SimState), ""))
+            {
+                if (!path.StartsWith("Terrain.", StringComparison.Ordinal) || path == "Terrain.Enabled")
+                    continue;
+                count++;
+                if (((SimState)mutate(on)).ComputeChecksum() == onChecksum)
+                    missing.AppendLine(path);
+                if (((SimState)mutate(off)).ComputeChecksum() != offChecksum)
+                    leaked.AppendLine(path);
+            }
+            Assert.Greater(count, 40);
+            Assert.AreEqual(string.Empty, missing.ToString(), "켜진 지형 상태에서 체크섬에 빠진 필드");
+            Assert.AreEqual(string.Empty, leaked.ToString(), "꺼진 지형 상태가 예전 체크섬을 바꿈");
+            var on2 = StateDiff.Record(on);
+            Assert.AreEqual(on2.Names.Count, new HashSet<string>(on2.Names).Count, "이름이 겹치는 필드가 있음");
         }
 
         /// <summary>2026-11-11 폼 전투 제거로 필드는 지웠지만 기존 기록의 체크섬을 지키려고 고정값을 해시에 남긴 자리(2단계에서 제거).</summary>
@@ -203,6 +241,17 @@ namespace Knockbox.Tests.EditMode
                 if (!throwEnabled && path.StartsWith("Combat.Weapons.Throw", StringComparison.Ordinal) && path != "Combat.Weapons.ThrowEnabled")
                     continue;
                 var c = (CombatParams)mutate(combat);
+                if ((path.StartsWith("Combat.Grip.", StringComparison.Ordinal) && path != "Combat.Grip.Enabled")
+                    || (path.StartsWith("Combat.Destruct.", StringComparison.Ordinal) && path != "Combat.Destruct.Enabled")
+                    || (path.StartsWith("Combat.Rescue.", StringComparison.Ordinal) && path != "Combat.Rescue.Enabled"))
+                {
+                    // 리워크 조작·경기장 파괴(2026-11-23)가 꺼진 설정은 그 수치가 해시에 들어가지 않아 예전 설정 체크섬이 그대로다.
+                    // 켜진 경우의 모든 수치는 GripParams_/DestructParams_/RescueParams_EveryLeafIsHashedWhenEnabled가 확인한다.
+                    // 경계 구조 튕김(2026-11-26)도 꺼져 있으면 예전 설정 체크섬 그대로다.
+                    Assert.AreEqual(combatBase, new SimConfig(MovementParams.Default, MatchParams.Default, c, rules).ComputeChecksum(),
+                        "Inactive grip values must preserve the legacy config hash: " + path);
+                    continue;
+                }
                 if(!smoothBoxes && path=="Combat.Props.ReleasedBoxFrictionScale")
                 {
                     // The old replay path has no release ratio. Assert that contract;
@@ -215,6 +264,66 @@ namespace Knockbox.Tests.EditMode
                     missing.AppendLine(path);
             }
             Assert.AreEqual(string.Empty, missing.ToString(), "설정 체크섬에 빠진 필드");
+        }
+
+        [Test]
+        public void GripParams_EveryLeafIsHashedWhenEnabled()
+        {
+            var combat = CombatParams.Default;
+            combat.Grip = GripParams.Default;
+            var rules = RuleSet.Brawl;
+            uint baseChecksum = new SimConfig(MovementParams.Default, MatchParams.Default, combat, rules).ComputeChecksum();
+            var missing = new System.Text.StringBuilder();
+            foreach (var (path, mutate) in Leaves(typeof(CombatParams), "Combat."))
+            {
+                if (!path.StartsWith("Combat.Grip.", StringComparison.Ordinal) || path == "Combat.Grip.Enabled")
+                    continue;
+                var c = (CombatParams)mutate(combat);
+                if (new SimConfig(MovementParams.Default, MatchParams.Default, c, rules).ComputeChecksum() == baseChecksum)
+                    missing.AppendLine(path);
+            }
+            Assert.AreEqual(string.Empty, missing.ToString(), "켜진 Grip 수치가 설정 체크섬에 빠짐");
+            var off = combat;
+            off.Grip.Enabled = false;
+            Assert.AreNotEqual(baseChecksum, new SimConfig(MovementParams.Default, MatchParams.Default, off, rules).ComputeChecksum());
+        }
+
+        [Test]
+        public void DestructParams_EveryLeafIsHashedWhenEnabled()
+        {
+            var combat = CombatParams.Default;
+            combat.Destruct = DestructParams.Default;
+            var rules = RuleSet.Brawl;
+            uint baseChecksum = new SimConfig(MovementParams.Default, MatchParams.Default, combat, rules).ComputeChecksum();
+            var missing = new System.Text.StringBuilder();
+            foreach (var (path, mutate) in Leaves(typeof(CombatParams), "Combat."))
+            {
+                if (!path.StartsWith("Combat.Destruct.", StringComparison.Ordinal) || path == "Combat.Destruct.Enabled")
+                    continue;
+                var c = (CombatParams)mutate(combat);
+                if (new SimConfig(MovementParams.Default, MatchParams.Default, c, rules).ComputeChecksum() == baseChecksum)
+                    missing.AppendLine(path);
+            }
+            Assert.AreEqual(string.Empty, missing.ToString(), "켜진 Destruct 수치가 설정 체크섬에 빠짐");
+        }
+
+        [Test]
+        public void RescueParams_EveryLeafIsHashedWhenEnabled()
+        {
+            var combat = CombatParams.Default;
+            combat.Rescue = BoundaryRescueParams.Default;
+            var rules = RuleSet.Brawl;
+            uint baseChecksum = new SimConfig(MovementParams.Default, MatchParams.Default, combat, rules).ComputeChecksum();
+            var missing = new System.Text.StringBuilder();
+            foreach (var (path, mutate) in Leaves(typeof(CombatParams), "Combat."))
+            {
+                if (!path.StartsWith("Combat.Rescue.", StringComparison.Ordinal) || path == "Combat.Rescue.Enabled")
+                    continue;
+                var c = (CombatParams)mutate(combat);
+                if (new SimConfig(MovementParams.Default, MatchParams.Default, c, rules).ComputeChecksum() == baseChecksum)
+                    missing.AppendLine(path);
+            }
+            Assert.AreEqual(string.Empty, missing.ToString(), "켜진 Rescue 수치가 설정 체크섬에 빠짐");
         }
 
         [Test]

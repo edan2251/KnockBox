@@ -31,14 +31,14 @@ namespace Knockbox.Game
         [SerializeField] BrawlWeaponView brawlWeaponView;
         [SerializeField] PropShadowView propShadows;
         [SerializeField] FighterShadowView fighterShadows;
-        /// <summary>3D 시험 외형(CR-004, 에디터 전용 로컬 설정이 있을 때만).</summary>
-        FighterModelRig modelRig;
-        int modelFighter = -1;
         [SerializeField] BoundaryView boundaryView;
         [SerializeField] FighterView fighter0;
         [SerializeField] FighterView fighter1;
         [SerializeField] DustPool dust;
         [SerializeField] ImpactFx fx;
+        /// <summary>리워크 3단계: 없어진 파괴 칸 숨김과 큰 파편 그림(비어 있으면 실행 중에 만든다).</summary>
+        [SerializeField] TerrainBreakView terrainBreakView;
+        uint shadowKey;
         [SerializeField] HudView hud;
         [SerializeField] SfxPlayer sfxPlayer;
         [SerializeField] CameraRig cameraRig;
@@ -140,7 +140,6 @@ namespace Knockbox.Game
             fighterShadows.Setup(palette, ShapeLibrary.ActiveMaterial);
             fighter0 = CreateFighter(0);
             fighter1 = CreateFighter(1);
-            CreateTestModel();
             dust = Reuse(dust, "Dust");
             dust.Setup(palette, shapes);
             brawlWeaponView = Reuse(brawlWeaponView, "Brawl_Weapon");
@@ -148,6 +147,8 @@ namespace Knockbox.Game
             boundaryView = Reuse(boundaryView, "Boundary");
             boundaryView.Setup(palette, shapes);
             fx = Reuse(fx, "Impact_Fx");
+            terrainBreakView = Reuse(terrainBreakView, "Terrain_Breaks");
+            terrainBreakView.Setup(palette, shapes);
             fx.Setup(palette, shapes);
             koShatter = Reuse(koShatter, "KO_Shatter");
             koShatter.Setup(palette, shapes);
@@ -215,33 +216,6 @@ namespace Knockbox.Game
             return go.AddComponent<T>();
         }
 
-        /// <summary>
-        /// 3D 시험 외형(CR-004): 로컬 전용 설정(FighterModelSettings.LocalPath)이 있으면 외형 프리팹을 만들어 그 파이터의 2D 몸 그림을 숨긴다.
-        /// 권리 미확인 모델이 빌드·저장소에 들어가지 않도록 에디터에서만 읽는다. 외형은 시뮬레이션 상태를 보여 주기만 한다.
-        /// </summary>
-        void CreateTestModel()
-        {
-#if UNITY_EDITOR
-            // 실험 경기(Main)에서만. 측정용 장면(Sandbox 등)은 2D 외형 그대로.
-            if (!runner.BrawlExperiment)
-                return;
-            var settings = UnityEditor.AssetDatabase.LoadAssetAtPath<FighterModelSettings>(FighterModelSettings.LocalPath);
-            if (settings == null || !settings.use || settings.prefab == null)
-                return;
-            var instance = Instantiate(settings.prefab, transform);
-            modelRig = instance.GetComponent<FighterModelRig>();
-            if (modelRig == null)
-            {
-                Destroy(instance);
-                Debug.LogWarning("[Knockbox] 3D 외형 프리팹에 FighterModelRig가 없음");
-                return;
-            }
-            modelFighter = Mathf.Clamp(settings.fighter, 0, 1);
-            Fighter(modelFighter).SetBodyVisible(false);
-            Debug.Log($"[Knockbox] 3D 시험 외형: {settings.prefab.name} → P{modelFighter + 1}");
-#endif
-        }
-
         FighterView CreateFighter(int index)
         {
             var view = Reuse(index == 0 ? fighter0 : fighter1, $"Fighter_{index + 1}");
@@ -273,16 +247,85 @@ namespace Knockbox.Game
         void BuildArena(ArenaDef arena)
         {
             var meta = runner.GetMeta(arena.Name);
+            // 리워크 3단계: 새 맵·라운드는 모든 칸이 있는 모양으로 그린다(그림자 포함).
+            TerrainDestruction.ResetArena(arena);
+            shadowKey = arena.PieceShapeKey;
+            terrainBreakView.ResetCells();
             BuildScenery(arena, meta);
             propView.Build(arena, CurrentTheme, shapes);
+            // 리워크 3단계(2026-11-25): 떨어진 조각의 구조물 예비 몸은 상자 대신 잘린 모양으로 그린다(TerrainBreakView). 그림자는 모양 그대로 진다.
+            for (int k = 0; k < arena.FragmentBodyCount; k++)
+                propView.HideBody(arena.FragmentBody(k), true);
             propShadows.SetArena(arena, LightPosition(arena));
             boundaryView.SetArena(arena);
             koShatter.BuildArena(arena);
             if (cameraRig != null)
                 cameraRig.FitArena(arena);
             hud.SetArena(arena);
-            worldBrightness.Rebuild(arenaView.transform, propView.transform, fighter0.transform, fighter1.transform,
-                modelRig != null ? modelRig.transform : null);
+            worldBrightness.Rebuild(arenaView.transform, propView.transform, terrainBreakView.transform, fighter0.transform, fighter1.transform);
+        }
+
+        /// <summary>
+        /// 리워크 3단계: 공유 맵의 칸 상태를 그리는 상태로 맞추고(발 디딤 찾기도 같은 상태를 본다), 없어진 칸을 숨기고 파편을 그린다.
+        /// 칸이 새로 깨지면 그 칸의 그림자를 빼고 배경 그림자를 다시 굽는다.
+        /// </summary>
+        void RenderTerrainBreaks(SimWorld world, in SimState previous, in SimState current, float alpha, float dt)
+        {
+            var arena = world.Arena;
+            TerrainDestruction.Sync(current, arena);
+            if (arena.PieceCount > 0 && arena == builtArena && arena.PieceShapeKey != shadowKey)
+            {
+                shadowKey = arena.PieceShapeKey;
+                var meta = runner.GetMeta(arena.Name);
+                background.Build(arena, CurrentTheme, palette, shapes, meta.HasLight ? meta.Light : BackgroundView.DefaultLight(arena), meta.Shadow);
+            }
+            terrainBreakView.Render(arenaView, arena, previous, current, alpha, CurrentTheme.terrain, world.Config, dt);
+        }
+
+        /// <summary>벽꽝 지점 바로 안쪽이 부서지는 지형 조각인지(그 경우 금은 TerrainBreakView가 그린다).</summary>
+        bool OnBreakableTerrain(Vector2 point, Vector2 normal)
+        {
+            var arena = runner != null && runner.World != null ? runner.World.Arena : null;
+            if (arena == null || arena.PieceCount == 0)
+                return false;
+            var inside = point - normal * 0.08f;
+            for (int slot = 0; slot < arena.PieceCount; slot++)
+            {
+                int box = arena.PieceBox(slot);
+                if (arena.IsRemoved(box)) continue;
+                ref readonly var b = ref arena.GetBox(box);
+                bool hit = b.IsPolygon ? b.Polygon.Contains(new Vec2(inside.x, inside.y), 0.02f)
+                    : inside.x >= b.MinX - 0.02f && inside.x <= b.MaxX + 0.02f && inside.y >= b.MinY - 0.02f && inside.y <= b.MaxY + 0.02f;
+                if (hit) return true;
+            }
+            return false;
+        }
+
+        // 같은 틱 같은 선수가 부서지는 지형에 금을 냈으면 그 벽꽝은 부서지는 지형 연출로 그린다(깨진 가장자리에 부딪힌 경우).
+        int terrainImpactTick = -1, terrainImpactFighter = -2;
+        readonly float[] lastBumpAt = { -1f, -1f };
+
+        readonly int[] chargeStageHeard = new int[2];
+
+        /// <summary>
+        /// 리워크 박치기 단계(2026-11-24): 충전이 1·2·3단에 들어서는 순간 딸깍 소리(단계마다 높아짐). 3단은 낮은 울림을 더해 상대도 알아챈다.
+        /// 상태를 읽기만 한다(같은 틱을 여러 프레임 그려도 한 번).
+        /// </summary>
+        void PlayChargeStages(in SimState s, SimConfig config)
+        {
+            if (!config.Combat.Grip.Enabled)
+                return;
+            for (int k = 0; k < 2; k++)
+            {
+                int stage = FighterCombat.LungeStage(s.GetFighter(k), config);
+                if (stage > chargeStageHeard[k])
+                {
+                    sfxPlayer.Play(Sfx.Snap, 0.35f + stage * 0.15f, 0.9f + stage * 0.22f);
+                    if (stage == 3)
+                        sfxPlayer.Play(Sfx.Grab, 0.45f, 0.6f);
+                }
+                chargeStageHeard[k] = stage;
+            }
         }
 
         /// <summary>테마, 배경(빛과 그림자), 지형 그림. 경기 맵과 표시 전용 무대 맵이 함께 쓴다.</summary>
@@ -314,8 +357,7 @@ namespace Knockbox.Game
             koShatter.Clear();
             if (cameraRig != null)
                 cameraRig.FitArena(arena);
-            worldBrightness.Rebuild(arenaView.transform, propView.transform, fighter0.transform, fighter1.transform,
-                modelRig != null ? modelRig.transform : null);
+            worldBrightness.Rebuild(arenaView.transform, propView.transform, terrainBreakView.transform, fighter0.transform, fighter1.transform);
         }
 
         /// <summary>무대가 같은 라운드 안에서 끝났을 때 시뮬레이션의 현재 맵으로 되돌린다.</summary>
@@ -346,10 +388,11 @@ namespace Knockbox.Game
             worldBrightness.SetBrightness(Mathf.Lerp(PreparationBrightness, 1, light));
             propView.gameObject.SetActive(false);
             propShadows.gameObject.SetActive(false);
+            // 리워크 3단계(2026-11-26): 전투 맵의 금·떨어진 조각도 선택 무대에서는 숨긴다.
+            terrainBreakView.gameObject.SetActive(false);
             koShatter.gameObject.SetActive(false);
             fighter0.transform.localScale = Vector3.one * (picker == 0 && pickerVisible ? 1 : .0001f);
             fighter1.transform.localScale = Vector3.one * (picker == 1 && pickerVisible ? 1 : .0001f);
-            if (modelRig != null) modelRig.gameObject.SetActive(modelFighter == picker && pickerVisible);
             hud.gameObject.SetActive(false);
             // 캐릭터 그림자는 숨긴 승자 자리에도 그려지므로 선택 장면에서는 끈다(비석 그림자는 무대가 그린다).
             fighterShadows.gameObject.SetActive(false);
@@ -414,6 +457,20 @@ namespace Knockbox.Game
         }
 
         void LateUpdate() => RenderFrame();
+
+        /// <summary>슬라임 몸: 이 선수가 손에 든 파편의 위치(몸 중심 기준, 없으면 0). 몸을 그쪽으로 늘여 감싼다.</summary>
+        static Vector2 SlimeCarry(in SimState s, int fighter, SimConfig config)
+        {
+            for (int i = 0; i < TerrainState.FragmentCapacity; i++)
+            {
+                var frag = s.Terrain.GetFragment(i);
+                if (!FragmentMode.InHand(frag.Mode) || frag.Holder != fighter)
+                    continue;
+                var holder = s.GetFighter(fighter);
+                return V(TerrainDestruction.HandPosition(holder, frag, config) - holder.Position);
+            }
+            return Vector2.zero;
+        }
 
         /// <summary>한 프레임 연출. LateUpdate가 부르며, 측정 테스트가 직접 부를 수도 있다.</summary>
         public void RenderFrame()
@@ -486,6 +543,7 @@ namespace Knockbox.Game
             if (!stage && stagePresented)
             {
                 propView.gameObject.SetActive(true);
+                terrainBreakView.gameObject.SetActive(true);
                 stagePresented = false;
             }
             var draw0Previous = previous.Fighter0; var draw0 = current.Fighter0;
@@ -494,17 +552,26 @@ namespace Knockbox.Game
             if (stage && cardPickStage.TryGetFighter(1, out var stand1)) draw1Previous = draw1 = stand1;
             propView.TickFeedback(dt);
             propView.Render(previous.Props, current.Props, alpha);
+            RenderTerrainBreaks(world, previous, current, alpha, dt);
+            PlayChargeStages(current, world.Config);
+            // 정사각 슬라임 캐릭터(2026-11-26): 슬라임 조작 경기(로비·결과·카드 무대 포함)는 같은 FighterView가 슬라임 윤곽으로 그린다.
+            bool slime = world.Config.Combat.Grip.SlimeHandling;
+            help?.SetSlimeControls(world.Config.Combat.Grip.SlimeHandling);
+            fighter0.SetSlime(slime);
+            fighter1.SetSlime(slime);
             fighter0.Render(draw0Previous, draw0, alpha, dt, world.Arena, world.Config);
             fighter1.Render(draw1Previous, draw1, alpha, dt, world.Arena, world.Config);
+            if (slime)
+            {
+                Vector2 delta = fighter1.transform.localPosition - fighter0.transform.localPosition;
+                fighter0.RenderSlime(draw0, draw1, dt, world.Config, delta, stage ? default : runner.LastStepInput(0),
+                    stage ? default : SlimeCarry(current, 0, world.Config));
+                fighter1.RenderSlime(draw1, draw0, dt, world.Config, -delta, stage ? default : runner.LastStepInput(1),
+                    stage ? default : SlimeCarry(current, 1, world.Config));
+            }
             ApplyPredictionCorrection(stage, current);
             brawlWeaponView.Render(previous, current, alpha, dt, world.Config);
             aimLine.Render(runner, alpha);
-            if (modelRig != null)
-            {
-                var prevModel = modelFighter == 0 ? draw0Previous : draw1Previous;
-                var curModel = modelFighter == 0 ? draw0 : draw1;
-                modelRig.Render(prevModel, curModel, alpha, dt, world.Config);
-            }
             if (world.InFreeSpace) UpdateResultsKnockout(current, world.Config);
             else UpdateKnockout(current, world.Config);
             UpdateCountdownSound(current, world.Config);
@@ -718,6 +785,8 @@ namespace Knockbox.Game
             arenaView.PresentTransition(progress, entering);
             float away = entering ? 1 - UI.FrontendMotion.Out(progress) : progress * progress;
             propView.transform.localPosition = propShadows.transform.localPosition = Vector3.up * (entering ? 1 : -1) * away * (runner.World.Arena.Rows + 3);
+            // 리워크 3단계(2026-11-26): 금은 그 금이 있는 지형 조각과, 떨어진 조각은 구조물과 함께 빠지고 들어온다.
+            terrainBreakView.FollowTransition(arenaView, propView.transform.localPosition);
             background.SetTransitionOpacity(keepBackdrop ? 1 : opacity);
             background.SetRoundLightLevel(roundLight);
             var frontend = GetComponent<UI.FrontendController>();
@@ -741,7 +810,6 @@ namespace Knockbox.Game
             }
             fighter0.transform.localPosition += Vector3.up * rise;
             fighter1.transform.localPosition += Vector3.up * rise;
-            if (modelRig != null) modelRig.gameObject.SetActive(combat || (modelFighter == 0 ? scale0 : scale1) > .01f);
             hud.FrontendFlow = runner.World.Config.Match.IntroCountdownTicks > 0;
             hud.gameObject.SetActive(healthBars ?? combat);
             fighterShadows.gameObject.SetActive(combat || (entering && shadowsReady));
@@ -1080,6 +1148,93 @@ namespace Knockbox.Game
                         sfxPlayer.Play(strength>.5f?Sfx.HitStrong:Sfx.HitWeak,.45f+strength*.2f);
                     }
                     break;
+                case SimEventType.TerrainBump:
+                {
+                    // 2026-11-26: 1단 박치기·느린 넉백은 지형을 바꾸지 않는다. 부딪힌 감각만 짧은 둔탁음과 아주 가벼운 먼지로(같은 선수는 0.15초에 한 번).
+                    int k = Mathf.Clamp(e.Fighter, 0, 1);
+                    if (Time.unscaledTime - lastBumpAt[k] < 0.15f) break;
+                    lastBumpAt[k] = Time.unscaledTime;
+                    float hard = Mathf.InverseLerp(10f, 35f, e.Strength);
+                    dust.Burst(V(e.Position), 1 + (int)(hard * 1.5f), 0.7f + hard * 0.4f, 0f);
+                    sfxPlayer.Play(Sfx.Land, 0.25f + hard * 0.25f);
+                    AddTrauma(0.03f + hard * 0.04f, -e.Direction.X);
+                    break;
+                }
+                case SimEventType.TerrainCrack:
+                {
+                    terrainImpactTick = e.Tick;
+                    terrainImpactFighter = e.Fighter;
+                    // 리워크 3단계(2026-11-25): 금이 퍼짐. 돌가루와 금 길이에 비례한 둔탁한 소리. 흰 섬광은 쓰지 않는다(퍼지는 금이 가려지지 않게).
+                    // 먼지는 벽 안쪽으로 조금 물려 작게(2026-11-26: 날아간 몸·착지를 가리지 않게).
+                    float reach = Mathf.InverseLerp(0.2f, 3f, e.Strength);
+                    dust.Burst(V(e.Position) + V(e.Direction) * 0.3f, 1 + (int)(reach * 2), 0.9f + reach * 0.6f, 0f);
+                    fx.Shards(V(e.Position), -V(e.Direction), 70f, 3 + (int)(reach * 4), CurrentTheme.terrain, 6f + reach * 4f, 0.1f + reach * 0.05f, 0.45f);
+                    AddTrauma(0.08f + reach * 0.16f, -e.Direction.X);
+                    sfxPlayer.Play(Sfx.Snap, 0.35f + reach * 0.35f);
+                    break;
+                }
+                case SimEventType.TerrainBreak:
+                {
+                    // 쐐기가 떨어짐: 떨어진 넓이에 비례한 먼지·돌가루와 흔들림, 둔탁한 소리.
+                    float amount = Mathf.InverseLerp(0.1f, 2.5f, e.Strength);
+                    // 먼지는 줄이고 벽 안쪽으로 물린다(던지기가 가장 멋진 순간에 상대의 착지를 가리지 않게). 파괴감은 돌가루·흔들림·소리가 맡는다.
+                    dust.Burst(V(e.Position) + V(e.Direction) * 0.4f, 2 + (int)(amount * 3), 1.2f + amount * 1.2f, 0f);
+                    fx.Shards(V(e.Position), V(e.Direction), 90f, 7 + (int)(amount * 10), CurrentTheme.terrain, 9f + amount * 6f, 0.14f + amount * 0.1f, 0.5f);
+                    AddTrauma(0.22f + amount * 0.4f, e.Direction.X);
+                    sfxPlayer.Play(Sfx.WallSplat, 0.7f + amount * 0.3f);
+                    break;
+                }
+                case SimEventType.FragmentDebris:
+                {
+                    // 작은 쐐기·밀려난 조각은 돌가루로 부서진다.
+                    float amount = Mathf.InverseLerp(0.02f, 0.6f, e.Strength);
+                    dust.Burst(V(e.Position), 1 + (int)(amount * 2), 0.9f + amount * 0.6f, 0f);
+                    fx.Shards(V(e.Position), V(e.Direction).sqrMagnitude > 1e-4f ? V(e.Direction).normalized : Vector2.up, 160f, 3 + (int)(amount * 6), CurrentTheme.terrain, 6f + amount * 4f, 0.08f + amount * 0.08f, 0.6f);
+                    break;
+                }
+                case SimEventType.FragmentShatter:
+                case SimEventType.FragmentHit:
+                {
+                    // 던진 조각이 처음 닿은 곳에서 가루가 됨(2026-11-26): 나는 방향 반대로 돌가루가 퍼지고 둔탁한 소리.
+                    // 선수에게 맞은 경우 명중 연출은 함께 나오는 Hit 사건이 맡는다.
+                    float amount = Mathf.InverseLerp(0.1f, 1f, e.Strength);
+                    var back = V(e.Direction).sqrMagnitude > 1e-4f ? -V(e.Direction).normalized : Vector2.up;
+                    dust.Burst(V(e.Position), 2 + (int)(amount * 2), 1f + amount * 0.6f, 0f);
+                    fx.Shards(V(e.Position), back, 120f, 6 + (int)(amount * 6), CurrentTheme.terrain, 7f + amount * 4f, 0.08f + amount * 0.08f, 0.5f);
+                    if (e.Type == SimEventType.FragmentShatter)
+                    {
+                        AddTrauma(0.1f + amount * 0.08f, e.Direction.X);
+                        sfxPlayer.Play(Sfx.WallSplat, 0.4f + amount * 0.2f);
+                    }
+                    break;
+                }
+                case SimEventType.FragmentSmash:
+                {
+                    // 몸이 떨어진 조각을 부숨(피해 없음): 짧은 흔들림·작은 고리·단단한 소리(시뮬레이션은 SmashHitstop만큼 멈춤).
+                    float amount = Mathf.InverseLerp(0.1f, 1f, e.Strength);
+                    fx.RingBurst(V(e.Position), CurrentTheme.terrain, 0.25f, 0.9f + amount * 0.4f, 0.16f);
+                    AddTrauma(0.08f + amount * 0.06f, e.Direction.X);
+                    sfxPlayer.Play(Sfx.Snap, 0.55f + amount * 0.2f);
+                    break;
+                }
+                case SimEventType.FragmentLand:
+                    dust.Burst(V(e.Position), 2, 1.1f, 0f);
+                    sfxPlayer.Play(Sfx.Land, 0.3f);
+                    break;
+                case SimEventType.FragmentPickup:
+                case SimEventType.FragmentThrow:
+                    sfxPlayer.Play(Sfx.Land, 0.25f);
+                    break;
+                case SimEventType.ThrowLanded:
+                {
+                    // 리워크(2026-11-26): 던지기 피해가 비행 끝에 들어감. 맞은 자리에 짧은 명중 연출(피해 숫자·체력바는 상태를 따른다).
+                    var at = V(e.Position);
+                    // 착지한 상대가 보여야 하므로 먼지 없이 짧은 빛만.
+                    fx.Glow(at, palette.hit, 1.6f + e.Strength * 0.05f, 0.35f, 0.14f);
+                    AddTrauma(0.12f + e.Strength * 0.01f);
+                    sfxPlayer.Play(e.Strength >= 15f ? Sfx.HitStrong : Sfx.HitWeak, 0.8f);
+                    break;
+                }
                 case SimEventType.JointBreak:
                     // 줄·경첩이 끊어짐(CP15): 연결점에서 작은 섬광과 먼지, 짧은 끊어지는 소리.
                     fx.Glow(V(e.Position), palette.flash, 1.6f, 0.4f, 0.15f);
@@ -1127,11 +1282,17 @@ namespace Knockbox.Game
                     // 금 간 자국, 먼지 폭발, 강한 흔들림, 확대, 묵직한 충돌음, 작은 지형 파편.
                     var point = V(e.Position);
                     var normal = V(e.Direction);
-                    fx.Crack(point, normal);
-                    dust.Burst(point, 4, 2.6f, Mathf.Abs(normal.x) > 0.5f ? normal.x : 0f);
+                    // 리워크 3단계(2026-11-25): 부서지는 지형에 부딪히면 진짜 금이 그려지므로 그림 금·흰 섬광을 빼고(금이 가려지지 않게) 흙먼지만 키운다.
+                    bool breakable = OnBreakableTerrain(point, normal) || (e.Tick == terrainImpactTick && e.Fighter == terrainImpactFighter);
+                    if (!breakable)
+                        fx.Crack(point, normal);
+                    dust.Burst(point, breakable ? 6 : 4, 2.6f, Mathf.Abs(normal.x) > 0.5f ? normal.x : 0f);
                     fx.Shards(point, normal, 110f, 6, CurrentTheme.terrain, 7f, 0.15f, 0.55f);
-                    fx.RingBurst(point, palette.flash, 0.3f, 1.8f, 0.2f);
-                    fx.Glow(point, palette.flash, 2.8f, 0.35f, 0.22f);
+                    if (!breakable)
+                    {
+                        fx.RingBurst(point, palette.flash, 0.3f, 1.8f, 0.2f);
+                        fx.Glow(point, palette.flash, 2.8f, 0.35f, 0.22f);
+                    }
                     AddTrauma(0.5f, e.Direction.X);
                     Punch(0.02f, 8f * Frame);
                     postFx.Pulse(0.25f, 0.15f);
@@ -1140,13 +1301,16 @@ namespace Knockbox.Game
                 }
                 case SimEventType.BoundaryHit:
                 {
-                    // 경계 튕김(CR-002): 가장자리를 따라 퍼지는 빨강 물결, 흰 섬광, 흔들림, 짧은 전기 소리. 면역 중(피해 0)은 작게.
+                    // 경계(2026-11-26 개편): 닿은 점에만 그 선수 색의 짧은 막대·작은 고리, 몸은 FighterView가 찌그러뜨린다. 긴 빨간 물결 없음.
+                    // 면역 중·위 경계(피해 0)는 작게.
                     var point = V(e.Position);
                     bool hurt = e.Strength > 0f;
-                    boundaryView.Hit(point, V(e.Direction));
-                    fx.Glow(point, palette.flash, hurt ? 3f : 1.6f, hurt ? 0.45f : 0.2f, 0.2f);
-                    AddTrauma(hurt ? 0.25f + e.Strength * 0.015f : 0.06f);
-                    sfxPlayer.Play(Sfx.Boundary, hurt ? 1f : 0.5f);
+                    var who = palette.FighterBody(Mathf.Clamp(e.Fighter, 0, 1));
+                    boundaryView.Hit(point, V(e.Direction), who);
+                    fx.RingBurst(point, who, 0.2f, hurt ? 1.5f : 0.8f, hurt ? 0.24f : 0.16f);
+                    fx.Glow(point, palette.flash, hurt ? 1.8f : 1f, hurt ? 0.32f : 0.14f, 0.16f);
+                    AddTrauma(hurt ? 0.18f : 0.04f);
+                    sfxPlayer.Play(Sfx.Boundary, hurt ? 0.85f : 0.4f);
                     break;
                 }
                 case SimEventType.BounceRebound:

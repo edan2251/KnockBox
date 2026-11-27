@@ -18,6 +18,7 @@ using UnityEditor.SceneManagement;
 namespace Knockbox.Tests.PlayMode
 {
     [PrebuildSetup(typeof(AuthoredMainProbeSetup))]
+    [PostBuildCleanup(typeof(AuthoredMainProbeSetup))]
     public class AuthoredMainTests
     {
         Scene loaded;
@@ -681,6 +682,8 @@ namespace Knockbox.Tests.PlayMode
             var expectedTheme=runner.GetMeta(definition.Name).ResolveTheme(runner.GetComponent<MatchPresenter>().Palette);
             for(int i=0;i<definition.BoxCount;i++)
             {
+                // 2026-11-24 리워크 3단계: 아직 쓰지 않은(없어진) 파괴 조각 자리는 지형이 아니며 숨겨 둔다. 실제 지형인 상자는 모두 같은 자리에 그려져야 한다.
+                if(definition.IsRemoved(i)){Assert.IsFalse(arena.GetComponentsInChildren<Transform>().Any(t=>t.name=="Terrain_box_"+i+"_"+definition.GetBox(i).Kind),"없어진 조각 자리는 보이지 않는다");continue;}
                 var box=definition.GetBox(i);var parent=arena.GetComponentsInChildren<Transform>().First(t=>t.name=="Terrain_box_"+i+"_"+box.Kind);
                 var bounds=parent.GetComponentInChildren<SpriteRenderer>().bounds;
                 Assert.AreEqual(expectedTheme.terrain,parent.GetComponentInChildren<SpriteRenderer>().color,"저장한 테마가 실제 경기 지형에 적용");

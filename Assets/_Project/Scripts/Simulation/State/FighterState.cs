@@ -37,6 +37,11 @@ namespace Knockbox.Simulation
         Held = 19,
         /// <summary>던져진 상태. 피격 경직과 같은 규칙이고 벽꽝 기준이 낮다.</summary>
         Thrown = 20,
+        /// <summary>
+        /// 잡기 자세(리워크 2단계, Combat.Grip): 좌클릭을 누르고 있는 동안. 손·상체는 커서(AttackDir)를 향하고 이동키로 천천히 걷는다.
+        /// 박치기로 들어온 상대를 받아내 붙잡고, 좌클릭을 떼면 한 걸음 들어가 잡는다. 지운 옛 번호와 겹치지 않게 22를 쓴다.
+        /// </summary>
+        GripReady = 22,
     }
 
     /// <summary>
@@ -164,6 +169,16 @@ namespace Knockbox.Simulation
         /// 결과 공간 밖에서는 늘 거짓이며, 참일 때만 체크섬에 넣는다(기존 기록·기대 체크섬 유지, 2026-11-16).
         /// </summary>
         public bool Arriving;
+        /// <summary>
+        /// 리워크(2026-11-26, 잡기 조작): 던지기 피해는 던지는 순간이 아니라 던져진 비행이 끝날 때(벽꽝·착지·던져짐 끝) 들어간다.
+        /// 그래서 치명적인 던지기도 날아가 벽을 깨고 부딪힌 뒤 KO된다. 0이 아닐 때만 체크섬에 넣는다(기존 기록·기대 체크섬 유지).
+        /// </summary>
+        public byte PendingThrowDamage;
+        /// <summary>
+        /// 리워크(2026-11-26, 잡기 조작): 지금 박치기가 출발한 단계(1·2·3). 출발 뒤 감속해도 벽 파괴 역할(충격 연출·약점·길 열기)이 단계를 따르게 한다.
+        /// 잡기 조작에서만 쓰고, 0이 아닐 때만 체크섬에 넣는다(기존 기록 유지).
+        /// </summary>
+        public byte LungeStage;
 
         public const int NoAttack = -1;
         public const sbyte SurfaceNone = 0;
@@ -278,6 +293,10 @@ namespace Knockbox.Simulation
             v.Value("MantleTo.Y", MantleTo.Y);
             if (Arriving)
                 v.Value(nameof(Arriving), true);
+            if (PendingThrowDamage != 0)
+                v.Value(nameof(PendingThrowDamage), (int)PendingThrowDamage);
+            if (LungeStage != 0)
+                v.Value(nameof(LungeStage), (int)LungeStage);
         }
     }
 }

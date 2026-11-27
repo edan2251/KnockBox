@@ -667,6 +667,7 @@ namespace Knockbox.Simulation
                 float speculative = scratch.Speed[i] * SimConfig.Dt + c.SpeculativeDistance;
                 for (int k = 0; k < arena.BoxCount; k++)
                 {
+                    if (arena.IsRemoved(k)) continue; // 리워크 3단계: 없어진 파괴 칸.
                     ref readonly var box = ref arena.GetBox(k);
                     if (box.Kind == TerrainKind.Spike)
                         continue;

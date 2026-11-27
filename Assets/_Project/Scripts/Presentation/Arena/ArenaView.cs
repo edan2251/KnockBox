@@ -66,21 +66,49 @@ namespace Knockbox.Presentation
             }
 
             boxGroups.Clear();
+            boxParents.Clear();
             borderRoot = new GameObject("Connected_arena_boundary").transform;
             borderRoot.SetParent(transform, false);
             var groups = new System.Collections.Generic.List<Transform>();
             for (int i = 0; i < arena.BoxCount; i++)
             {
                 var b = arena.GetBox(i);
+                // 보로노이 칸 조각(2026-11-26)은 들어 있는 원래 상자를 기준으로 그린다(천장 여부·테두리 여부·전환 연출 묶음).
+                int owner = arena.VisualOwnerBox(i);
+                var ob = owner == i ? b : arena.GetBox(owner);
                 // 경기장 맨 위 테두리 줄은 그리지 않는다: 화면 위에 띠나 액자가 없어야 하고(08 4·7절), 광원이 그 바깥에 있다.
                 // 천장은 시뮬레이션에 그대로 있다(화면 위 끝에 부딪힌다). 짝 파일의 "ceiling": true면 그린다(CR-004).
-                if (!drawCeiling && b.MinY >= arena.HalfHeight - 1f - 1e-3f)
+                if (!drawCeiling && ob.MinY >= arena.HalfHeight - 1f - 1e-3f)
                     continue;
-                bool boundary = b.Kind == TerrainKind.Solid && (b.MinX <= -arena.HalfWidth + .001f
-                    || b.MaxX >= arena.HalfWidth - .001f || b.MinY <= -arena.HalfHeight + .001f || b.MaxY >= arena.HalfHeight - .001f);
-                buildParent = new GameObject("Terrain_box_" + i + "_" + b.Kind).transform;
-                buildParent.SetParent(boundary ? borderRoot : transform, false);
-                if (!boundary) { boxGroups[i] = groups.Count; groups.Add(buildParent); }
+                bool boundary = ob.Kind == TerrainKind.Solid && (ob.MinX <= -arena.HalfWidth + .001f
+                    || ob.MaxX >= arena.HalfWidth - .001f || ob.MinY <= -arena.HalfHeight + .001f || ob.MaxY >= arena.HalfHeight - .001f);
+                if (owner != i)
+                {
+                    // 칸 조각: 원래 상자와 같은 묶음 아래에서 따로 보이고 숨는다(원래 상자를 숨겨도 조각은 보임).
+                    if (!boxParents.TryGetValue(owner, out var ownerNode) || ownerNode == null)
+                        continue;
+                    buildParent = new GameObject("Terrain_part_" + i).transform;
+                    buildParent.SetParent(ownerNode.parent, false);
+                    boxParents[i] = buildParent;
+                    if (boxGroups.TryGetValue(owner, out int ownerGroup)) boxGroups[i] = ownerGroup;
+                }
+                else if (arena.HasCells)
+                {
+                    // 칸 맵: 묶음(전환 연출로 움직임) 아래에 원래 상자 그림(보이고 숨음)과 그 안의 조각 그림을 둔다.
+                    var group = new GameObject("Terrain_group_" + i).transform;
+                    group.SetParent(boundary ? borderRoot : transform, false);
+                    buildParent = new GameObject("Terrain_box_" + i + "_" + b.Kind).transform;
+                    buildParent.SetParent(group, false);
+                    boxParents[i] = buildParent;
+                    if (!boundary) { boxGroups[i] = groups.Count; groups.Add(group); }
+                }
+                else
+                {
+                    buildParent = new GameObject("Terrain_box_" + i + "_" + b.Kind).transform;
+                    buildParent.SetParent(boundary ? borderRoot : transform, false);
+                    boxParents[i] = buildParent;
+                    if (!boundary) { boxGroups[i] = groups.Count; groups.Add(buildParent); }
+                }
                 if(b.IsPolygon)
                 {
                     var sr=ShapeLibrary.Create(buildParent,"Convex_Terrain",shapes.Square,SortingLayers.Terrain,0,theme.terrain);
@@ -122,6 +150,66 @@ namespace Knockbox.Presentation
                 motionPositions[i] = motionParts[i].localPosition;
             TransitionSettled = true;
             CaptureDefinitionVisuals();
+        }
+
+        /// <summary>리워크 3단계: 없어진 파괴 칸(지형 상자 하나)을 숨기거나 다시 보인다. 테두리 상자는 대상이 아니다.</summary>
+        public void SetBoxVisible(int box, bool visible)
+        {
+            // 2026-11-26: 테두리 상자도 부서지므로 연출 묶음이 아닌 상자 그림까지 찾는다.
+            if (!boxParents.TryGetValue(box, out var parent) || parent == null)
+                return;
+            if (parent.gameObject.activeSelf != visible)
+                parent.gameObject.SetActive(visible);
+        }
+
+        /// <summary>이 상자를 그린 그림이 있는지(맨 위 천장 줄처럼 그리지 않는 상자는 없다). 그림 없는 상자에는 금도 그리지 않는다.</summary>
+        public bool HasBoxVisual(int box) => boxParents.TryGetValue(box, out var parent) && parent != null;
+
+        // 상자 번호 → 그 상자의 그림 묶음(테두리 상자 포함). 지형을 새로 그릴 때 채운다.
+        readonly System.Collections.Generic.Dictionary<int, Transform> boxParents = new System.Collections.Generic.Dictionary<int, Transform>();
+
+        /// <summary>
+        /// 리워크 3단계: 잘린 지형 조각(상자 하나)의 그림 모양을 바꾼다. 볼록 다각형이면 다각형 스프라이트로, 사각이면 원래 사각 그림으로 되돌린다.
+        /// 상자의 정의 지형 그림 하나(첫 SpriteRenderer)만 바꾼다. 테두리 상자는 대상이 아니다.
+        /// </summary>
+        /// <summary>
+        /// 전환 연출(PresentTransition·OffsetBox)이 이 상자에 준 화면 이동을 한 점에 적용한다. 상자에 붙어 그려지는 금 같은 표시가 함께 움직이게 한다.
+        /// 안쪽 지형은 묶음 이동, 테두리 지형은 테두리 확대를 따른다.
+        /// </summary>
+        public Vector3 MoveWithBox(int box, Vector3 point)
+        {
+            if (motionParts != null && boxGroups.TryGetValue(box, out int group) && group < motionParts.Length && motionParts[group] != null)
+                return point + (motionParts[group].localPosition - motionPositions[group]);
+            if (borderRoot != null && boxParents.TryGetValue(box, out var parent) && parent != null && parent != borderRoot && parent.IsChildOf(borderRoot))
+                return borderRoot.TransformPoint(transform.InverseTransformPoint(point));
+            return point;
+        }
+
+        public void SetBoxShape(int box, in ArenaBox b)
+        {
+            if (!boxParents.TryGetValue(box, out var parent) || parent == null)
+                return;
+            var sr = parent.GetComponentInChildren<SpriteRenderer>(true);
+            if (sr == null)
+                return;
+            var t = sr.transform;
+            float w = b.MaxX - b.MinX, h = b.MaxY - b.MinY;
+            t.localPosition = new Vector3((b.MinX + b.MaxX) * 0.5f, (b.MinY + b.MaxY) * 0.5f, 0f);
+            t.localRotation = Quaternion.identity;
+            var convex = sr.GetComponent<ConvexTerrainSprite>();
+            if (b.IsPolygon)
+            {
+                if (convex == null)
+                    convex = sr.gameObject.AddComponent<ConvexTerrainSprite>();
+                t.localScale = new Vector3(w, h, 1f);
+                convex.SetPolygon(b.Polygon);
+            }
+            else
+            {
+                if (convex != null)
+                    convex.Clear();
+                ShapeLibrary.SetSize(sr, w, h);
+            }
         }
 
         // Main terrain is generated from MapDefinition. Accidental edits of its render-only

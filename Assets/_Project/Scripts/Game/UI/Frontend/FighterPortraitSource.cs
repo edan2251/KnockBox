@@ -41,16 +41,24 @@ namespace Knockbox.Game.UI
                 view.Setup(player, presenter.Palette, presenter.Shapes);
                 var fighter = sample.State.GetFighter(player);
                 view.Render(fighter, fighter, 1f, 0f, arena, config);
+                // 정사각 슬라임 캐릭터(2026-11-26): 팔다리 없이 몸·외곽선·눈만 옮겨 경기 속 슬라임과 같은 실루엣으로 둔다.
+                bool slime = config.Combat.Grip.SlimeHandling;
                 foreach (var sr in actor.GetComponentsInChildren<SpriteRenderer>())
                 {
                     if (!sr.enabled || sr.sprite == null || sr.name == "Glow" || sr.color.a <= 0) continue;
+                    if (slime && sr.name != "Body" && sr.name != "Outline" && !sr.name.StartsWith("Eye")) continue;
                     Vector2 size = sr.drawMode == SpriteDrawMode.Sliced ? sr.size : sr.sprite.rect.size / sr.sprite.pixelsPerUnit;
                     var scale = sr.transform.lossyScale;
-                    parts[player].Add(new Part { Name = sr.name, Sprite = sr.sprite,
+                    size = new Vector2(size.x * Mathf.Abs(scale.x), size.y * Mathf.Abs(scale.y));
+                    var sprite = sr.sprite;
+                    bool sliced = sr.drawMode == SpriteDrawMode.Sliced;
+                    // 슬라임은 두 선수 모두 둥근 점 눈(경기 속 슬라임과 같게).
+                    if (slime && sr.name.StartsWith("Eye")) { sprite = presenter.Shapes.Circle; size = FighterView.SlimeEyeSize; sliced = false; }
+                    parts[player].Add(new Part { Name = sr.name, Sprite = sprite,
                         Position = (Vector2)sr.transform.position - new Vector2(fighter.Position.X,fighter.Position.Y),
-                        Size = new Vector2(size.x * Mathf.Abs(scale.x),size.y * Mathf.Abs(scale.y)),
+                        Size = size,
                         Angle = sr.transform.eulerAngles.z, Color = sr.color,
-                        Sliced = sr.drawMode == SpriteDrawMode.Sliced, BorderScale = Mathf.Abs(scale.x),
+                        Sliced = sliced, BorderScale = Mathf.Abs(scale.x),
                         Order = SortingLayer.GetLayerValueFromID(sr.sortingLayerID) * 100 + sr.sortingOrder });
                 }
                 parts[player].Sort((a,b) => a.Order.CompareTo(b.Order));
@@ -67,7 +75,8 @@ namespace Knockbox.Game.UI
             {
                 float lowest = 0;
                 foreach (var p in parts[player])
-                    if (p.Name == "Leg0End" || p.Name == "Leg1End") lowest = Mathf.Min(lowest, p.Position.y - p.Size.y * .5f);
+                    // 슬라임(다리 없음)은 외곽선 아래가 바닥이다. 다리가 있으면 다리가 늘 더 낮아 예전과 같다.
+                    if (p.Name == "Leg0End" || p.Name == "Leg1End" || p.Name == "Outline") lowest = Mathf.Min(lowest, p.Position.y - p.Size.y * .5f);
                 oy = bounds.height * .92f + lowest * ppu;
             }
             foreach (var p in parts[player])

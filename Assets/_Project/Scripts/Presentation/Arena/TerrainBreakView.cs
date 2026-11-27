@@ -1,0 +1,548 @@
+using Knockbox.Simulation;
+using UnityEngine;
+
+namespace Knockbox.Presentation
+{
+    /// <summary>
+    /// 리워크 3단계 경기장 부분 파괴 표시(2026-11-25 방사형 금·물리 조각). 상태(SimState.Terrain·Props)를 읽기만 한다.
+    /// - 잘린 지형 조각은 지금 모양(볼록 다각형)으로 다시 그리고, 없어진 조각 자리는 숨긴다(ArenaView).
+    /// - 금: 맞은 자리마다 판정과 같은 갈래(TerrainDestruction.Rays)를 지형 안쪽에만 그린다. 지형 색을 어둡게 한 색으로,
+    ///   맞은 쪽은 굵고 끝은 가늘게, 곧은 선 둘레를 조금만 들쭉날쭉하게(갈라질 선과 어긋나지 않게) 긋고, 새 금·길어진 금은 빠르게 뻗어 나간다.
+    ///   금이 넉넉히 길면 맞은 점 둘레에 짧은 고리 금이 생긴다. 이미 갈라져 지형 가장자리가 된 갈래는 그리지 않는다.
+    /// - 떨어진 조각: 구조물 물리 몸의 위치·회전에 잘려 나온 모양 그대로 지형 색 덩어리(외곽선 없음)로 그린다. 든 조각은 손 앞에 그린다.
+    /// 지형 그림·구조물 그림은 라운드 동안 바뀌지 않는 정의를 그리므로, 바뀌는 모양·금·조각은 이 표시가 맡는다.
+    /// </summary>
+    public sealed class TerrainBreakView : MonoBehaviour
+    {
+        // 조각 자리: 금 갈래 방식은 40, 보로노이 칸 시안은 원래 지형 + 칸(최대 TerrainMask 용량).
+        const int Pieces = TerrainMask.Capacity;
+        const int Impacts = TerrainState.ImpactCapacity;
+        const int Fragments = TerrainState.FragmentCapacity;
+        const int MaxRays = TerrainDestruction.MaxRays;
+        const int Jag = 4;
+        const int SegmentPool = 900;
+        const float GrowSpeed = 16f;
+        // 대전 배율(화면 높이 20칸)에서도 "어디를 다시 노릴지" 보이게 맞은 쪽은 굵게(2026-11-26).
+        const float WidthNear = 0.11f;
+        const float WidthFar = 0.035f;
+
+        readonly SpriteRenderer[] fragmentFill = new SpriteRenderer[Fragments];
+        readonly ConvexTerrainSprite[] fillShape = new ConvexTerrainSprite[Fragments];
+        readonly uint[] fragmentKey = new uint[Fragments];
+        readonly SpriteRenderer[] segments = new SpriteRenderer[SegmentPool];
+        // 전환 연출을 따라가기 위한 이번 프레임의 기준 위치(금 마디가 붙은 지형 상자, 조각).
+        readonly int[] segmentBox = new int[SegmentPool];
+        readonly Vector3[] segmentBase = new Vector3[SegmentPool];
+        readonly Vector3[] fragmentBase = new Vector3[Fragments];
+        int drawingBox;
+        readonly float[] shownReach = new float[Impacts];
+        readonly int[] impactKey = new int[Impacts];
+        readonly uint[] appliedKeys = new uint[Pieces];
+        readonly Vector2[] rayDir = new Vector2[MaxRays];
+        readonly Vec2[] simDir = new Vec2[MaxRays];
+        readonly float[] rayLength = new float[MaxRays];
+        readonly Vector2[] polygon = new Vector2[ConvexPolygon.MaxVertices + 4];
+        readonly Vector2[] jag = new Vector2[Jag + 1];
+        ArenaDef appliedArena;
+        ArenaView appliedView;
+        TerrainMask appliedMask;
+        int used;
+
+        PaletteAsset palette;
+
+        public void Setup(PaletteAsset palette, ShapeLibrary shapes)
+        {
+            this.palette = palette;
+            for (int i = 0; i < Fragments; i++)
+            {
+                if (fragmentFill[i] == null)
+                {
+                    fragmentFill[i] = ShapeLibrary.Create(transform, $"Fragment{i}_Fill", shapes.Square, SortingLayers.Terrain, 6, palette.ink);
+                    fillShape[i] = fragmentFill[i].gameObject.AddComponent<ConvexTerrainSprite>();
+                }
+                fragmentFill[i].enabled = false;
+            }
+            for (int k = 0; k < SegmentPool; k++)
+            {
+                if (segments[k] == null)
+                    segments[k] = ShapeLibrary.Create(transform, $"Crack_{k}", shapes.Square, SortingLayers.Terrain, 4, palette.ink);
+                segments[k].enabled = false;
+            }
+        }
+
+        /// <summary>지형 그림을 새로 만든 뒤(새 라운드·맵) 적용 기록을 지운다.</summary>
+        public void ResetCells()
+        {
+            appliedArena = null;
+            appliedView = null;
+            appliedMask = default;
+            for (int p = 0; p < Pieces; p++) appliedKeys[p] = 0;
+            seamArena = null;
+            for (int i = 0; i < Impacts; i++) { shownReach[i] = 0f; impactKey[i] = 0; }
+            for (int i = 0; i < Fragments; i++) fragmentKey[i] = 0;
+        }
+
+        public void Render(ArenaView view, ArenaDef arena, in SimState previous, in SimState current, float alpha, Color terrain, SimConfig config, float dt)
+        {
+            bool pieces = arena != null && arena.PieceCount > 0;
+            if (pieces)
+            {
+                bool fresh = arena != appliedArena || view != appliedView;
+                for (int slot = 0; slot < arena.PieceCount && slot < Pieces; slot++)
+                {
+                    int box = arena.PieceBox(slot);
+                    uint key = arena.PieceKey(slot);
+                    if (fresh || key != appliedKeys[slot])
+                    {
+                        view.SetBoxShape(box, arena.GetBox(box));
+                        appliedKeys[slot] = key;
+                    }
+                    bool removed = arena.Removed.Get(slot);
+                    if (fresh || removed != appliedMask.Get(slot))
+                        view.SetBoxVisible(box, !removed);
+                }
+                if (arena.HasCells && fresh)
+                    OverlapParts(view, arena);
+                appliedMask = arena.Removed;
+                appliedArena = arena;
+                appliedView = view;
+            }
+            used = 0;
+            var crack = PaletteAsset.Scaled(terrain, 0.3f);
+            bool active = pieces && current.Terrain.Enabled;
+            for (int i = 0; i < Impacts; i++)
+                RenderImpact(i, active ? current.Terrain.GetImpact(i) : TerrainImpact.Empty, view, arena, crack, config, dt);
+            if (active && arena.HasCells)
+                RenderCellCracks(arena, current, terrain);
+            for (int k = used; k < SegmentPool; k++)
+                if (segments[k].enabled) segments[k].enabled = false;
+            for (int i = 0; i < Fragments; i++)
+                RenderFragment(i, arena, previous, current, alpha, terrain, config, active);
+        }
+
+        // 금 --------------------------------------------------------------------------------------
+
+        void RenderImpact(int index, in TerrainImpact impact, ArenaView view, ArenaDef arena, Color color, SimConfig config, float dt)
+        {
+            if (!impact.Alive)
+            {
+                shownReach[index] = 0f;
+                impactKey[index] = 0;
+                return;
+            }
+            int key = impact.X * 73856093 ^ impact.Y * 19349663 ^ impact.Seed * 83492791 ^ (impact.Source + 1);
+            if (key != impactKey[index])
+            {
+                impactKey[index] = key;
+                shownReach[index] = 0f;
+            }
+            float target = impact.ReachLength;
+            shownReach[index] = Mathf.MoveTowards(shownReach[index], target, GrowSpeed * dt * (0.35f + target));
+            float grow = target > 1e-4f ? shownReach[index] / target : 0f;
+            float back = config.Combat.Destruct.ApexBack;
+            int rays = TerrainDestruction.Rays(impact, back, simDir, rayLength);
+            var apex = new Vector2(impact.Apex.X, impact.Apex.Y);
+            for (int r = 0; r < rays; r++)
+            {
+                rayDir[r] = new Vector2(simDir[r].X, simDir[r].Y);
+                rayLength[r] = back + (rayLength[r] - back) * grow;
+            }
+            for (int slot = 0; slot < arena.PieceCount && slot < Pieces; slot++)
+            {
+                int box = arena.PieceBox(slot);
+                if (arena.Removed.Get(slot) || !SameSource(arena, slot, impact.Source) || !view.HasBoxVisual(box))
+                    continue;
+                int n = Polygon(arena.GetBox(box));
+                drawingBox = box;
+                for (int r = 0; r < rays; r++)
+                    DrawRay(apex, rayDir[r], rayLength[r], n, impact.Seed * 31 + r * 7, color);
+                // 가로 금(2026-11-26): 금이 넉넉히 길면 부채꼴을 가로지르는 금이 생긴다. 판정의 패임(TerrainDestruction.Crater)이
+                // 이 선까지 떼어 내므로 같은 자리에 그린다(가운데 갈래부터 가로 금에 닿는 갈래 사이만).
+                ref readonly var dp = ref config.Combat.Destruct;
+                float reachNow = shownReach[index];
+                if (reachNow >= dp.CraterMinReach * 0.8f && rays >= 3)
+                {
+                    var fan = new Vector2(TerrainDestruction.Direction(impact.Dir).X, TerrainDestruction.Direction(impact.Dir).Y);
+                    float depth = back + reachNow * dp.CraterDepthRatio;
+                    for (int r = 0; r + 1 < rays; r++)
+                    {
+                        float a = Vector2.Dot(rayDir[r], fan), b = Vector2.Dot(rayDir[r + 1], fan);
+                        if (a <= 0.2f || b <= 0.2f) continue;
+                        float da = depth / a, db = depth / b;
+                        if (rayLength[r] < da || rayLength[r + 1] < db) continue;
+                        var pa = apex + rayDir[r] * da;
+                        var pb = apex + rayDir[r + 1] * db;
+                        if (Inside(pa, n, 0.02f) || Inside(pb, n, 0.02f))
+                            Segment(pa, pb, WidthFar * 1.5f, color);
+                    }
+                }
+            }
+        }
+
+        // 보로노이 칸(2026-11-26) ----------------------------------------------------------------
+
+        /// <summary>칸 사이 이음매 한 토막(두 칸이 맞닿은 안쪽 변). 지형 바깥 테두리 변·같은 칸 조각끼리의 변은 없다.</summary>
+        struct Seam
+        {
+            public Vector2 A, B;
+            public int CellA, CellB, Box;
+            /// <summary>끝이 지형 바깥 테두리에 닿는가(그 끝은 더 띄워 실루엣이 갈라져 보이지 않게).</summary>
+            public bool EdgeA, EdgeB;
+        }
+
+        readonly System.Collections.Generic.List<Seam> seams = new System.Collections.Generic.List<Seam>();
+        ArenaDef seamArena;
+        const float SeamWidth = 0.07f;
+        const float SeamEndGap = 0.05f;
+        const float SeamEdgeGap = 0.2f;
+
+        /// <summary>조각 그림을 1.5% 키워 같은 지형 조각 사이의 머리카락 틈을 덮는다(바깥 실루엣은 눈에 띄지 않게 그대로). 판정 모양은 그대로다.</summary>
+        void OverlapParts(ArenaView view, ArenaDef arena)
+        {
+            for (int part = 0; part < arena.PartCount; part++)
+            {
+                var poly = arena.GetBox(arena.PartBox(part)).Polygon;
+                if (poly == null)
+                    continue;
+                var pts = poly.CopyPoints();
+                var mid = Vec2.Zero;
+                for (int i = 0; i < pts.Length; i++) mid += pts[i];
+                mid = mid * (1f / pts.Length);
+                for (int i = 0; i < pts.Length; i++) pts[i] = mid + (pts[i] - mid) * 1.015f;
+                view.SetBoxShape(arena.PartBox(part), new ArenaBox(TerrainKind.Solid, new ConvexPolygon(pts)));
+            }
+        }
+
+        /// <summary>
+        /// 금(2026-11-26): 금 간 칸이 이웃 칸과 맞닿은 안쪽 이음매만 지형보다 어두운 선으로 긋는다. 지형 바깥 테두리에는 긋지 않고 선 끝을 조금 띄워
+        /// 실루엣이 갈라져 보이지 않게 한다(금만 간 지형은 한 덩어리로 보인다). 떨어진 칸과 맞닿은 변은 이제 테두리이므로 긋지 않는다.
+        /// </summary>
+        void RenderCellCracks(ArenaDef arena, in SimState current, Color terrain)
+        {
+            if (seamArena != arena)
+                BuildSeams(arena);
+            var color = PaletteAsset.Scaled(terrain, 0.55f);
+            for (int i = 0; i < seams.Count; i++)
+            {
+                var seam = seams[i];
+                int a = current.Terrain.GetCell(seam.CellA), b = current.Terrain.GetCell(seam.CellB);
+                if (a == TerrainState.CellRemoved || b == TerrainState.CellRemoved || (a == 0 && b == 0))
+                    continue;
+                var d = seam.B - seam.A;
+                float length = d.magnitude;
+                float gapA = seam.EdgeA ? SeamEdgeGap : SeamEndGap, gapB = seam.EdgeB ? SeamEdgeGap : SeamEndGap;
+                if (length <= gapA + gapB + 0.04f)
+                    continue;
+                var dir = d / length;
+                var p0 = seam.A + dir * gapA;
+                var p1 = seam.B - dir * gapB;
+                // 가운데를 조금 꺾어 손으로 그은 금처럼(같은 이음매는 늘 같은 모양).
+                var side = new Vector2(-dir.y, dir.x);
+                var bend = (p0 + p1) * 0.5f + side * ((Hash(seam.CellA * 131 + seam.CellB * 17 + i) - 0.5f) * 0.06f);
+                drawingBox = seam.Box;
+                Segment(p0, bend, SeamWidth, color);
+                Segment(bend, p1, SeamWidth, color);
+            }
+        }
+
+        /// <summary>조각 변을 0.2칸 토막으로 나눠 바깥쪽 바로 옆 점이 어느 칸 조각 안인지로 이음매를 찾는다(맵마다 한 번).</summary>
+        void BuildSeams(ArenaDef arena)
+        {
+            seams.Clear();
+            seamArena = arena;
+            for (int part = 0; part < arena.PartCount; part++)
+            {
+                var poly = arena.GetBox(arena.PartBox(part)).Polygon;
+                if (poly == null)
+                    continue;
+                int cell = arena.PartCell(part);
+                int region = arena.CellRegion(cell);
+                for (int v = 0; v < poly.Count; v++)
+                {
+                    var a = new Vector2(poly.Point(v).X, poly.Point(v).Y);
+                    var b = new Vector2(poly.Point((v + 1) % poly.Count).X, poly.Point((v + 1) % poly.Count).Y);
+                    var e = b - a;
+                    float len = e.magnitude;
+                    if (len < 0.05f)
+                        continue;
+                    var outward = new Vector2(e.y, -e.x) / len;
+                    int steps = Mathf.Max(1, Mathf.CeilToInt(len / 0.2f));
+                    int runOther = -2;
+                    float runStart = 0f;
+                    for (int k = 0; k <= steps; k++)
+                    {
+                        int other = -2;
+                        if (k < steps)
+                        {
+                            float t = (k + 0.5f) / steps;
+                            var probe = a + e * t + outward * 0.03f;
+                            int q = FindPart(arena, region, new Vec2(probe.x, probe.y));
+                            other = q < 0 ? -1 : arena.PartCell(q);
+                        }
+                        if (other == runOther)
+                            continue;
+                        float tNow = (float)k / steps;
+                        if (runOther >= 0 && runOther != cell && runOther > cell)
+                        {
+                            var sa = a + e * runStart;
+                            var sb = a + e * tNow;
+                            var along = (sb - sa).normalized;
+                            // 이음매 끝 너머(진행 방향으로 조금)가 지형 밖이면 그 끝은 바깥 테두리에 닿는다.
+                            bool edgeA = FindPart(arena, region, new Vec2(sa.x - along.x * 0.06f, sa.y - along.y * 0.06f)) < 0;
+                            bool edgeB = FindPart(arena, region, new Vec2(sb.x + along.x * 0.06f, sb.y + along.y * 0.06f)) < 0;
+                            seams.Add(new Seam { A = sa, B = sb, CellA = cell, CellB = runOther, Box = arena.PartBox(part), EdgeA = edgeA, EdgeB = edgeB });
+                        }
+                        runOther = other;
+                        runStart = tNow;
+                    }
+                }
+            }
+        }
+
+        static int FindPart(ArenaDef arena, int region, Vec2 p)
+        {
+            int first = arena.RegionCellFirst(region), end = first + arena.RegionCellCount(region);
+            for (int c = first; c < end; c++)
+            {
+                int pf = arena.CellPartFirst(c), pe = pf + arena.CellPartCount(c);
+                for (int k = pf; k < pe; k++)
+                {
+                    var poly = arena.GetBox(arena.PartBox(k)).Polygon;
+                    if (poly == null || p.X < poly.Min.X || p.X > poly.Max.X || p.Y < poly.Min.Y || p.Y > poly.Max.Y)
+                        continue;
+                    if (poly.Contains(p))
+                        return k;
+                }
+            }
+            return -1;
+        }
+
+        /// <summary>조각 자리가 그 원래 지형에서 나온 것인지(같은 원래 지형의 금만 그 위에 그린다).</summary>
+        static bool SameSource(ArenaDef arena, int slot, int source)
+        {
+            if (source < 0 || source >= arena.PieceSourceCount)
+                return false;
+            var box = arena.GetBox(arena.PieceBox(slot));
+            var src = arena.PieceSource(source);
+            // 잘린 조각은 원래 지형을 넘지 않으므로 원래 지형 안에 있으면 그 지형에서 나온 것이다.
+            float minX, minY, maxX, maxY;
+            if (box.IsPolygon) { minX = box.Polygon.Min.X; minY = box.Polygon.Min.Y; maxX = box.Polygon.Max.X; maxY = box.Polygon.Max.Y; }
+            else { minX = box.MinX; minY = box.MinY; maxX = box.MaxX; maxY = box.MaxY; }
+            return minX >= src.MinX - 0.01f && maxX <= src.MaxX + 0.01f && minY >= src.MinY - 0.01f && maxY <= src.MaxY + 0.01f;
+        }
+
+        int Polygon(in ArenaBox box)
+        {
+            if (box.IsPolygon)
+            {
+                int n = Mathf.Min(box.Polygon.Count, polygon.Length);
+                for (int i = 0; i < n; i++) { var p = box.Polygon.Point(i); polygon[i] = new Vector2(p.X, p.Y); }
+                return n;
+            }
+            polygon[0] = new Vector2(box.MinX, box.MinY);
+            polygon[1] = new Vector2(box.MaxX, box.MinY);
+            polygon[2] = new Vector2(box.MaxX, box.MaxY);
+            polygon[3] = new Vector2(box.MinX, box.MaxY);
+            return 4;
+        }
+
+        /// <summary>점이 볼록 다각형 안쪽(가장자리에서 margin 이상)인지.</summary>
+        bool Inside(Vector2 q, int n, float margin)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var a = polygon[i];
+                var e = polygon[(i + 1) % n] - a;
+                float len = e.magnitude;
+                if (len < 1e-5f) continue;
+                if ((e.x * (q.y - a.y) - e.y * (q.x - a.x)) / len < margin)
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>갈래 하나를 다각형 안쪽으로 잘라(사이러스-벡) 들쭉날쭉한 선으로 그린다. 가장자리를 따라 놓인 갈래(이미 갈라진 면)는 그리지 않는다.</summary>
+        void DrawRay(Vector2 apex, Vector2 dir, float length, int n, int seed, Color color)
+        {
+            if (length < 0.03f)
+                return;
+            float t0 = 0f, t1 = length;
+            for (int i = 0; i < n; i++)
+            {
+                var a = polygon[i];
+                var e = polygon[(i + 1) % n] - a;
+                // 안쪽 법선(반시계 다각형의 왼쪽).
+                var inward = new Vector2(-e.y, e.x);
+                float num = Vector2.Dot(apex - a, inward);
+                float den = Vector2.Dot(dir, inward);
+                if (Mathf.Abs(den) < 1e-6f)
+                {
+                    if (num < 0f) return;
+                    continue;
+                }
+                float t = -num / den;
+                if (den > 0f) t0 = Mathf.Max(t0, t); else t1 = Mathf.Min(t1, t);
+                if (t0 >= t1) return;
+            }
+            if (t1 - t0 < 0.03f)
+                return;
+            var mid = apex + dir * ((t0 + t1) * 0.5f);
+            if (!Inside(mid, n, 0.025f))
+                return;
+            var side = new Vector2(-dir.y, dir.x);
+            float span = t1 - t0;
+            float amplitude = Mathf.Min(0.07f, 0.025f + span * 0.03f);
+            for (int k = 0; k <= Jag; k++)
+            {
+                float u = (float)k / Jag;
+                float wobble = k == 0 || k == Jag ? 0f : (Hash(seed * 17 + k) - 0.5f) * 2f * amplitude;
+                jag[k] = apex + dir * (t0 + span * u) + side * wobble;
+            }
+            // 그림 전용 잔금(2026-11-26): 긴 금 가운데쯤에서 짧은 가지가 한쪽으로 갈라진다(지형은 이 선으로 갈라지지 않는다).
+            if (span > 0.55f)
+            {
+                int twigAt = Jag / 2;
+                float turn = (Hash(seed * 29 + 3) > 0.5f ? 1f : -1f) * (0.45f + Hash(seed * 7 + 11) * 0.3f);
+                var twigDir = new Vector2(dir.x * Mathf.Cos(turn) - dir.y * Mathf.Sin(turn), dir.x * Mathf.Sin(turn) + dir.y * Mathf.Cos(turn));
+                var twigEnd = jag[twigAt] + twigDir * Mathf.Min(0.32f, span * 0.22f);
+                if (Inside(twigEnd, n, 0.02f))
+                    Segment(jag[twigAt], twigEnd, WidthFar * 1.2f, color);
+            }
+            for (int k = 0; k < Jag; k++)
+            {
+                // 맞은 쪽(꼭짓점에 가까운 쪽)이 굵고 끝으로 갈수록 가늘다.
+                float along = (t0 + span * (k + 0.5f) / Jag) / Mathf.Max(0.2f, length);
+                Segment(jag[k], jag[k + 1], Mathf.Lerp(WidthNear, WidthFar, Mathf.Clamp01(along)), color);
+            }
+        }
+
+        void Segment(Vector2 a, Vector2 b, float width, Color color)
+        {
+            if (used >= SegmentPool)
+                return;
+            var sr = segments[used++];
+            var d = b - a;
+            float length = d.magnitude;
+            if (length < 1e-4f) { sr.enabled = false; return; }
+            sr.enabled = true;
+            sr.color = color;
+            segmentBox[used - 1] = drawingBox;
+            segmentBase[used - 1] = new Vector3((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, 0f);
+            sr.transform.SetPositionAndRotation(segmentBase[used - 1], Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg));
+            // 이음매가 벌어지지 않게 폭의 반만큼 겹친다.
+            ShapeLibrary.SetSize(sr, length + width * 0.5f, width);
+        }
+
+        static float Hash(int x)
+        {
+            unchecked
+            {
+                uint h = (uint)x * 2654435761u;
+                h ^= h >> 15;
+                h *= 2246822519u;
+                h ^= h >> 13;
+                return (h & 0xFFFF) / 65535f;
+            }
+        }
+
+        // 조각 ------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// 화면 전용 전환 이동(라운드 퇴장·입장)을 이번 프레임 그림에 더한다. Render 뒤 같은 프레임에 부른다.
+        /// 금 마디는 붙은 지형 상자의 이동을, 떨어진 조각은 구조물 그림의 이동을 따른다(다른 것들과 함께 빠지고 들어온다).
+        /// </summary>
+        public void FollowTransition(ArenaView view, Vector3 propOffset)
+        {
+            for (int k = 0; k < used; k++)
+                if (segments[k].enabled)
+                    segments[k].transform.position = view.MoveWithBox(segmentBox[k], segmentBase[k]);
+            for (int i = 0; i < Fragments; i++)
+                if (fragmentFill[i].enabled)
+                    fragmentFill[i].transform.position = fragmentBase[i] + propOffset;
+        }
+
+        void RenderFragment(int i, ArenaDef arena, in SimState previous, in SimState current, float alpha, Color terrain, SimConfig config, bool active)
+        {
+            var f = active && i < arena.FragmentBodyCount ? current.Terrain.GetFragment(i) : default;
+            bool shown = active && f.Mode != FragmentMode.None && f.VertexCount >= 3;
+            fragmentFill[i].enabled = shown;
+            if (!shown)
+            {
+                fragmentKey[i] = 0;
+                return;
+            }
+            uint key = f.ShapeKey();
+            var min = new Vector2(float.MaxValue, float.MaxValue);
+            var max = -min;
+            for (int k = 0; k < f.VertexCount; k++)
+            {
+                var v = f.Vertex(k);
+                min = Vector2.Min(min, new Vector2(v.X, v.Y));
+                max = Vector2.Max(max, new Vector2(v.X, v.Y));
+            }
+            var size = Vector2.Max(max - min, new Vector2(0.01f, 0.01f));
+            if (key != fragmentKey[i])
+            {
+                var normalized = new Vector2[f.VertexCount];
+                for (int k = 0; k < f.VertexCount; k++)
+                {
+                    var v = f.Vertex(k);
+                    normalized[k] = new Vector2((v.X - min.x) / size.x - 0.5f, (v.Y - min.y) / size.y - 0.5f);
+                }
+                fillShape[i].SetNormalized(normalized);
+            }
+            Vector2 at;
+            float angle;
+            if (FragmentMode.InHand(f.Mode))
+            {
+                var holderNow = current.GetFighter(f.Holder);
+                var holderBefore = previous.GetFighter(f.Holder);
+                var now = TerrainDestruction.HandPosition(holderNow, f, config);
+                var before = TerrainDestruction.HandPosition(holderBefore, f, config);
+                at = Vector2.LerpUnclamped(new Vector2(before.X, before.Y), new Vector2(now.X, now.Y), alpha);
+                angle = 0f;
+                if (f.Mode == FragmentMode.Windup)
+                {
+                    // 던지기 전 당김(2026-11-26): 몸 뒤쪽 위로 조금 당기며 기운다(화면 전용).
+                    int windup = Mathf.Max(1, config.Combat.Destruct.ShotWindupTicks);
+                    float pull = Mathf.Clamp01((f.Ticks + alpha) / windup);
+                    pull = 1f - (1f - pull) * (1f - pull);
+                    at += new Vector2(-holderNow.Facing * 0.35f * pull, 0.18f * pull);
+                    angle = holderNow.Facing * 18f * pull;
+                }
+            }
+            else
+            {
+                int body = arena.FragmentBody(i);
+                var b = PropState.At(current.Props, body);
+                // 방금 생긴(또는 다시 놓인) 조각은 직전 위치가 경기장 밖 쉬는 자리라 보간하지 않는다.
+                var pf = previous.Terrain.Enabled ? previous.Terrain.GetFragment(i) : default;
+                bool continuous = key == fragmentKey[i] && pf.Mode != FragmentMode.None && !FragmentMode.InHand(pf.Mode) && body < previous.Props.Count;
+                var a = continuous ? PropState.At(previous.Props, body) : b;
+                at = Vector2.LerpUnclamped(new Vector2(a.Position.X, a.Position.Y), new Vector2(b.Position.X, b.Position.Y), alpha);
+                if (f.Mode == FragmentMode.Shot)
+                {
+                    // 던진 조각(2026-11-26): 몸 회전에는 날아가는 방향이 들어 있다. 그림은 손에서 놓은 모양 그대로 나는 방향으로 빠르게 돈다.
+                    float ticks = Mathf.Lerp(pf.Mode == FragmentMode.Shot ? pf.Ticks : 0f, f.Ticks, alpha);
+                    angle = -(b.Rotation.X < 0f ? -1f : 1f) * 16f * ticks;
+                }
+                else
+                {
+                    float from = Mathf.Atan2(a.Rotation.Y, a.Rotation.X), to = Mathf.Atan2(b.Rotation.Y, b.Rotation.X);
+                    angle = Mathf.LerpAngle(from * Mathf.Rad2Deg, to * Mathf.Rad2Deg, alpha);
+                }
+            }
+            fragmentKey[i] = key;
+            var rot = Quaternion.Euler(0f, 0f, angle);
+            var offset = rot * (Vector3)((min + max) * 0.5f);
+            var tr = fragmentFill[i].transform;
+            fragmentBase[i] = new Vector3(at.x, at.y, 0f) + offset;
+            tr.SetPositionAndRotation(fragmentBase[i], rot);
+            tr.localScale = new Vector3(size.x, size.y, 1f);
+            // 외곽선 없이 지형 색 덩어리. 조각마다 아주 조금 다른 명암으로 서로 구분된다.
+            // 결과 화면 점수 숫자 조각은 그 숫자 색(P1·P2·중립 글자), 지형 조각은 지형 색.
+            var baseColor = f.Tint == 1 ? palette.FighterBody(0) : f.Tint == 2 ? palette.FighterBody(1) : f.Tint == 3 ? PaletteAsset.Scaled(PaletteAsset.Neutral, .86f) : terrain;
+            fragmentFill[i].color = PaletteAsset.Scaled(baseColor, i % 3 == 0 ? 0.93f : i % 3 == 1 ? 1f : 0.88f);
+        }
+    }
+}

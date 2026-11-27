@@ -29,6 +29,7 @@ namespace Knockbox.Simulation
         {
             s.Projectiles = default;
             PropPhysics.Init(ref s.Props, resultsArena, Config);
+            s.Terrain = TerrainDestruction.Init(resultsArena);
             KeepScoreBodies(ref s.Props, s.Match, resultsArena);
             BrawlWeapons.Clear(ref s.Weapon);
             // 승자는 시상대 위에 바로 서고(화면에서 시상대와 함께 솟아오름, CP5), 패자는 자기 자리 위에서 떨어진다.

@@ -103,6 +103,9 @@ namespace Knockbox.Presentation
             if (motes[0] == null)
                 for (int i = 0; i < MoteCount; i++) motes[i] = ShapeLibrary.Create(transform, "Mote", shapes.Circle, SortingLayers.Background, 3, palette.mote);
             string key = $"{arena.Name}#{arena.ComputeGeometryChecksum():X8}|{theme.name}|{lightPosition.x:F2},{lightPosition.y:F2}|{shadowStrength:F2}";
+            // 리워크 3단계: 잘리거나 없어진 지형 조각은 지금 모양대로 그림자를 드리운다(깨질 때마다 다시 굽는다).
+            if (arena.PieceCount > 0)
+                key += $"|cut{arena.PieceShapeKey:X8}";
             if (key == currentKey) { SetLight(lightPosition); return; }
             currentKey = key;
             BaseLightPosition = lightPoint = lightPosition;
@@ -115,6 +118,7 @@ namespace Knockbox.Presentation
             var boxSources=new List<int>();var polygonSources=new List<int>();
             for (int i = 0; i < arena.BoxCount; i++)
             {
+                if (arena.IsRemoved(i)) continue;
                 var b = arena.GetBox(i);
                 if (b.Kind == TerrainKind.Spike || b.MaxY >= halfHeight - .001f) continue;
                 if(b.IsPolygon){polygons.Add(b.Polygon);polygonSources.Add(i);continue;}

@@ -31,7 +31,8 @@ namespace Knockbox.Simulation
         /// </summary>
         /// <param name="surfaceMode">표면 이동(7절): 0 끔, 1 D, 2 E.</param>
         public static CombatParams Combat(CombatParams combat, int surfaceMode = 0, bool separateChargeInput = true,
-            bool weaponsEnabled = false, bool combinedAttackInput = false, bool throwEnabled = false, bool revisedBalance = false)
+            bool weaponsEnabled = false, bool combinedAttackInput = false, bool throwEnabled = false, bool revisedBalance = false,
+            bool grip = false, bool slime = false)
         {
             combat.Charge.FullChargeTicks = 24;
             combat.Charge.LungeMinSpeed = 24f;
@@ -77,6 +78,17 @@ namespace Knockbox.Simulation
             combat.Body.SurfaceMode = surfaceMode;
             // D/E 피드백 2: 벽 기어오르기(벽 쪽 + W, 달리기의 약 40%, 제한 없음)와 모서리 잡고 오르기.
             combat.Body.ClimbSpeed = 4.4f;
+            if (grip)
+            {
+                // 리워크 2단계 조작: 좌클릭 = 잡기(Grab 비트), 우클릭 = 차징(Charge 비트), 주먹 없음.
+                // 박치기 충전은 별도 Charge 비트 규칙을 그대로 쓰고, 최소 충전은 현재 균형(12틱)을 유지한다.
+                combat.Body.SeparateChargeInput = true;
+                combat.Body.CombinedAttackInput = false;
+                combat.Body.MinLungeChargeTicks = 12;
+                combat.Grip = GripParams.Default;
+                // 2026-11-26 정사각 슬라임 조작(잡기 조작 위에서만 켠다).
+                combat.Grip.SlimeHandling = slime;
+            }
             return combat;
         }
     }

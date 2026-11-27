@@ -64,7 +64,8 @@ namespace Knockbox.Game.UI
             for (int b = 0; b < arena.DynamicPropCount; b++)
             {
                 ref readonly var def = ref arena.GetProp(arena.DynamicProp(b));
-                if (!def.HasShape) continue;
+                // 떨어진 지형 조각의 예비 몸(2026-11-25)도 모양이 있지만 점수 숫자가 아니다(TerrainBreakView가 그린다).
+                if (!def.HasShape || arena.IsFragmentBody(b)) continue;
                 var color = def.ScoreSlot == 1 ? palette.FighterBody(0) : def.ScoreSlot == 2 ? palette.FighterBody(1) : neutral;
                 var body = new Body { Index = b, Root = new GameObject("Score_body_" + b).transform };
                 body.Root.SetParent(root, false);

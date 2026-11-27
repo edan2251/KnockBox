@@ -188,18 +188,21 @@ namespace Knockbox.Tests.EditMode
             return -1;
         }
 
+        sealed class StateBox { public SimState State; }
+
         static HashSet<int> Explore(ArenaDef arena, int fighter, in SimState start, out int states)
         {
             var config = Config(100000);
             var macros = Macros();
             var reached = new HashSet<int>();
             var seen = new HashSet<long>();
-            var queue = new Queue<SimState>();
-            queue.Enqueue(start);
+            // 상태는 상자에 담아 줄 세운다: Queue<SimState>.Enqueue는 상태를 값 인자로 받아, 상태가 10,000바이트를 넘으면 Mono에서 실행되지 않는다.
+            var queue = new Queue<StateBox>();
+            queue.Enqueue(new StateBox { State = start });
             states = 0;
             while (queue.Count > 0 && states < 160)
             {
-                var s = queue.Dequeue();
+                var s = queue.Dequeue().State;
                 states++;
                 foreach (var macro in macros)
                 {
@@ -210,7 +213,7 @@ namespace Knockbox.Tests.EditMode
                         reached.Add(f.GroundBox);
                     long key = ((long)(f.GroundBox == FighterState.OnPropBox ? 1000 + f.OnProp : f.GroundBox) << 32) | (uint)SimMath.RoundToInt(f.Position.X / 1.5f);
                     if (seen.Add(key))
-                        queue.Enqueue(settled);
+                        queue.Enqueue(new StateBox { State = settled });
                 }
             }
             return reached;

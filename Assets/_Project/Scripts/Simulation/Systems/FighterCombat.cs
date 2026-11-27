@@ -124,8 +124,13 @@ namespace Knockbox.Simulation
                     // 준비·충전 중 우클릭: 취소하고 잡기로 전환(비용 없음, 5.2 받아내기 최우선).
                     if ((pressed & InputButtons.Grab) != 0 && config.GrabEnabled)
                     {
-                        StartGrab(ref f, AimFacing(input), index, tick, events);
-                        f.AttackDir = AimOrMove(f, input);
+                        if (c.Grip.Enabled)
+                            StartGripReady(ref f, input, index, tick, events);
+                        else
+                        {
+                            StartGrab(ref f, AimFacing(input), index, tick, events);
+                            f.AttackDir = AimOrMove(f, input);
+                        }
                         return pressed;
                     }
                     BodyCharge(ref f, input, config, index, tick, events, heldWeapon);
@@ -133,7 +138,11 @@ namespace Knockbox.Simulation
                 case ActionState.Grab:
                     // 시작 → 활성 → 헛잡기 후딜. 잡으면 상호작용 판정이 Holding으로 바꾼다.
                     if (f.ActionTick < c.Grab.TotalWhiffTicks)
+                    {
+                        if (c.Grip.SlimeHandling)
+                            BufferSlimeGrab(ref f, input, pressed);
                         return pressed;
+                    }
                     f.AttackDir = Vec2.Zero;
                     f.RestartAction(ActionState.Airborne);
                     break;
@@ -141,7 +150,8 @@ namespace Knockbox.Simulation
                     // 몸 폼(5.2): 좌클릭을 누르는 순간(탭/홀드 구분 없음) 커서 방향으로 던진다.
                     // 잡는 순간 이미 눌려 있던 좌클릭은 눌림이 아니므로 무시된다(뗐다가 다시 눌러야 한다).
                     // 최대 유지 시간 동안 던지지 않으면 놓아준다(단계 C 피드백: 자동 던짐 대신 해제). 방향 0 = 놓기.
-                    if (!f.ThrowPending && (pressed & InputButtons.Attack) != 0)
+                    // 리워크 조작(Grip)은 좌클릭이 Grab 비트다. 잡을 때 누르고 있던 좌클릭은 떼었다 다시 눌러야 던진다.
+                    if (!f.ThrowPending && (pressed & (c.Grip.Enabled ? InputButtons.Grab : InputButtons.Attack)) != 0)
                     {
                         f.ThrowPending = true;
                         f.ThrowDirection = AimOrMove(f, input);
@@ -151,8 +161,19 @@ namespace Knockbox.Simulation
                         f.ThrowPending = true;
                         f.ThrowDirection = Vec2.Zero;
                     }
+                    else if (!f.ThrowPending && c.Grip.SlimeHandling)
+                    {
+                        // 슬라임 조작: 던지기 전에는 조준이 들고 있는 상대를 몸 둘레로 돌릴 목표 방향이다(실제 위치는 KeepHeld가 AttackDir에 남긴다).
+                        f.ThrowDirection = AimOrMove(f, input);
+                    }
+                    return pressed;
+                case ActionState.GripReady:
+                    GripReady(ref f, input, pressed, config, index, tick, events);
                     return pressed;
                 case ActionState.Lunge:
+                    if (c.Grip.SlimeHandling)
+                        BufferSlimeGrab(ref f, input, pressed);
+                    return pressed;
                 case ActionState.KO:
                 case ActionState.Held:
                     return pressed;
@@ -162,8 +183,20 @@ namespace Knockbox.Simulation
             if (f.Action == ActionState.Dash && f.DashTicksLeft > 0)
                 return pressed;
 
+            // 슬라임 조작: 잡기 후딜·박치기 중에 누른 좌클릭을 이어 준다. 아직 누르고 있으면 자세로, 이미 뗐으면 다음 틱에 바로 잡는다.
+            if (c.Grip.SlimeHandling && f.AttackBuffer > 0 && (pressed & InputButtons.Grab) == 0 && config.GrabEnabled)
+            {
+                StartGripReady(ref f, input, index, tick, events);
+                return pressed;
+            }
+
             if ((pressed & InputButtons.Grab) != 0 && (pressed & InputButtons.Attack) == 0 && config.GrabEnabled)
             {
+                if (c.Grip.Enabled)
+                {
+                    StartGripReady(ref f, input, index, tick, events);
+                    return pressed;
+                }
                 // 몸 폼: 잡기 판정은 커서 방향(등 뒤도 잡을 수 있다).
                 StartGrab(ref f, AimFacing(input), index, tick, events);
                 f.AttackDir = AimOrMove(f, input);
@@ -178,7 +211,8 @@ namespace Knockbox.Simulation
                 StartCharge(ref f, AimFacing(input));
                 return pressed;
             }
-            if ((pressed & InputButtons.Attack) != 0)
+            // 리워크 조작(Grip)에는 주먹이 없다. Attack 비트(키보드 F 등)는 전투에서 무시한다.
+            if ((pressed & InputButtons.Attack) != 0 && !c.Grip.Enabled)
             {
                 if (c.Body.SeparateChargeInput)
                 {
@@ -230,6 +264,68 @@ namespace Knockbox.Simulation
             f.RestartAction(ActionState.Charge);
         }
 
+        /// <summary>잡기 자세에 들어간다(리워크 조작). 손이 향하는 방향(AttackDir)은 매 틱 조준을 따른다.</summary>
+        static void StartGripReady(ref FighterState f, in InputFrame input, int index, int tick, SimEventBuffer events)
+        {
+            int facing = AimFacing(input);
+            if (facing != 0)
+                f.Facing = (sbyte)facing;
+            f.DashTicksLeft = 0;
+            f.ThrowPending = false;
+            f.AttackBuffer = 0;
+            f.AttackDir = AimOrMove(f, input);
+            f.RestartAction(ActionState.GripReady);
+            events.Add(new SimEvent(tick, SimEventType.GrabStart, index, f.Position, f.AttackDir, 1f));
+        }
+
+        /// <summary>
+        /// 잡기 자세 한 틱: 손은 조준을 따라가고(바라보는 쪽도), 몸은 이동키로 천천히 걷는다(FighterMovement).
+        /// 좌클릭을 떼거나 최대 유지 시간이 지나면 조준 쪽으로 한 걸음 들어가며 잡기(시작 → 활성 → 헛잡기)로 넘어간다. 우클릭은 차징으로 바꾼다.
+        /// </summary>
+        static void GripReady(ref FighterState f, in InputFrame input, InputButtons pressed, SimConfig config, int index, int tick, SimEventBuffer events)
+        {
+            ref readonly var grip = ref config.Combat.Grip;
+            int facing = AimFacing(input);
+            if (facing != 0)
+                f.Facing = (sbyte)facing;
+            f.AttackDir = AimOrMove(f, input);
+            if ((pressed & InputButtons.Charge) != 0)
+            {
+                StartCharge(ref f, facing);
+                return;
+            }
+            bool expired = grip.ReadyMaxTicks > 0 && f.ActionTick >= grip.ReadyMaxTicks;
+            if (input.Held(InputButtons.Grab) && !expired)
+                return;
+            var dir = f.AttackDir;
+            StartGrab(ref f, facing, index, tick, events);
+            f.AttackDir = dir;
+            if (f.Grounded && grip.StepSpeed > 0f)
+            {
+                // 한 걸음: 조준의 좌우 쪽으로 짧게 들어간다(잡기 중 땅 감속이 곧 멈춘다). 이미 그쪽으로 더 빠르면 그대로 둔다.
+                float side = dir.X > SimMath.Epsilon ? 1f : dir.X < -SimMath.Epsilon ? -1f : f.Facing;
+                if (f.Velocity.X * side < grip.StepSpeed)
+                    f.Velocity.X = side * grip.StepSpeed;
+            }
+        }
+
+        /// <summary>슬라임 조작의 좌클릭 기억 틱(연습 빌드와 같은 6틱). 누르고 있는 동안은 계속 새로 기억한다.</summary>
+        const int SlimeGrabBufferTicks = 6;
+
+        /// <summary>
+        /// 슬라임 조작: 잡기를 받을 수 없는 행동(잡기 후딜·박치기) 중 좌클릭을 누르면 AttackBuffer(리워크 조작에는 주먹이 없어 비어 있음)에 기억한다.
+        /// 누르고 있는 동안은 기억을 새로 하고, 뗀 뒤에는 짧게만 남는다. 상태 필드를 늘리지 않아 스냅숏 크기가 그대로다.
+        /// </summary>
+        static void BufferSlimeGrab(ref FighterState f, in InputFrame input, InputButtons pressed)
+        {
+            if ((pressed & InputButtons.Grab) != 0 || (f.AttackBuffer > 0 && input.Held(InputButtons.Grab)))
+                f.AttackBuffer = SlimeGrabBufferTicks;
+        }
+
+        /// <summary>잡기 자세에서 받아내기가 켜져 있는지(리워크 조작).</summary>
+        public static bool IsCatchReady(in FighterState f, SimConfig config) =>
+            config.Combat.Grip.Enabled && f.Action == ActionState.GripReady && f.ActionTick >= config.Combat.Grip.ReadyStartupTicks;
+
         /// <summary>조준(없으면 이동 입력)의 좌우. 0이면 바꾸지 않는다.</summary>
         static int AimFacing(in InputFrame input)
         {
@@ -259,6 +355,21 @@ namespace Knockbox.Simulation
             int facing = AimFacing(input);
             if (facing != 0)
                 f.Facing = (sbyte)facing;
+            if (c.Grip.Enabled)
+            {
+                // 리워크 박치기 단계: 누르고 있으면 모으고(최대 유지 뒤 자동 출발), 1단 전에 떼면 취소, 그 뒤는 단계 속도로 출발.
+                if (input.Held(InputButtons.Charge) && f.ActionTick < c.Grip.AutoReleaseTicks)
+                    return;
+                if (f.ActionTick < c.Grip.Stage1Ticks)
+                {
+                    f.RestartAction(ActionState.Airborne);
+                    f.AttackDir = Vec2.Zero;
+                    f.AttackBuffer = 0;
+                    return;
+                }
+                Launch(ref f, input, config, index, tick, events);
+                return;
+            }
             bool held = input.Held(c.Body.SeparateChargeInput ? InputButtons.Charge : InputButtons.Attack);
             if (held && f.ActionTick < t + c.Charge.FullChargeTicks + c.Charge.FullChargeHoldTicks)
                 return;
@@ -291,7 +402,22 @@ namespace Knockbox.Simulation
         /// <summary>몸 폼이 최소 충전까지 마쳐 해제하면 박치기가 나가는지. 연출과 봇의 대응에 쓴다.</summary>
         public static bool IsLungeReady(in FighterState f, SimConfig config) =>
             f.Action == ActionState.Charge
-            && f.ActionTick >= config.Combat.Body.TapHoldTicks + config.Combat.Body.MinLungeChargeTicks;
+            && f.ActionTick >= (config.Combat.Grip.Enabled ? config.Combat.Grip.Stage1Ticks
+                : config.Combat.Body.TapHoldTicks + config.Combat.Body.MinLungeChargeTicks);
+
+        /// <summary>
+        /// 리워크 박치기 단계(2026-11-24): 충전 중이면 지금 떼었을 때 나갈 단계(0 = 취소, 1·2·3). 리워크 조작이 아니면 0.
+        /// 연출(단계 소리·자세)과 출발 속도가 같은 값을 쓴다.
+        /// </summary>
+        public static int LungeStage(in FighterState f, SimConfig config)
+        {
+            ref readonly var g = ref config.Combat.Grip;
+            if (!g.Enabled || f.Action != ActionState.Charge)
+                return 0;
+            return f.ActionTick >= g.Stage3Ticks ? 3 : f.ActionTick >= g.Stage2Ticks ? 2 : f.ActionTick >= g.Stage1Ticks ? 1 : 0;
+        }
+
+        static float StageSpeed(int stage, in GripParams g) => stage >= 3 ? g.Stage3Speed : stage == 2 ? g.Stage2Speed : g.Stage1Speed;
 
         /// <summary>충전 진행 틱(탭/홀드 임계 T 이후부터). 연출의 충전 단계에 쓴다.</summary>
         public static int ChargeTicks(in FighterState f, SimConfig config) =>
@@ -306,7 +432,12 @@ namespace Knockbox.Simulation
             // 증강(5.4): 즉발 돌진은 고정 속도, 속도 배율은 충전형·즉발 모두에 곱한다.
             // 지금의 카드 세 장은 효과가 없어 두 값이 바뀌지 않는다(폼 시대 증강 카탈로그는 설정 해시용으로 남아 있다).
             var aug = Augments.Compute(f.Augments, config);
-            float speed = (aug.InstantLunge ? config.Combat.Charge.InstantLungeSpeed : config.Combat.Charge.LungeSpeed(ChargeTicks(f, config))) * aug.LungeSpeedMul;
+            // 리워크(2026-11-26): 출발 단계를 남긴다(벽 파괴 역할이 감속과 상관없이 단계를 따른다).
+            if (config.Combat.Grip.Enabled)
+                f.LungeStage = (byte)SimMath.Max(1, LungeStage(f, config));
+            float baseSpeed = config.Combat.Grip.Enabled ? StageSpeed(LungeStage(f, config), config.Combat.Grip)
+                : aug.InstantLunge ? config.Combat.Charge.InstantLungeSpeed : config.Combat.Charge.LungeSpeed(ChargeTicks(f, config));
+            float speed = baseSpeed * aug.LungeSpeedMul;
             if (aug.InstantLunge)
                 events.Add(new SimEvent(tick, SimEventType.AugmentActive, index, f.Position, Vec2.Zero, aug.LaunchSlotOwner));
             if (aug.LungeSpeedMul != 1f)
@@ -484,9 +615,9 @@ namespace Knockbox.Simulation
             {
                 // 잡은 채로 움직이면 잡힌 쪽이 따라온다(5.2).
                 if (a.Action == ActionState.Holding && b.Action == ActionState.Held)
-                    KeepHeld(a, ref b, config, arena);
+                    KeepHeld(ref a, ref b, config, arena);
                 else if (b.Action == ActionState.Holding && a.Action == ActionState.Held)
-                    KeepHeld(b, ref a, config, arena);
+                    KeepHeld(ref b, ref a, config, arena);
                 // 받아내기(5.2): 잡기 판정이 박치기 중인 상대와 겹치면 잡기 성공. 같은 틱의 박치기 타격보다 먼저 처리한다.
                 if (Catch(ref a, ref b, frozenA, frozenB, config, arena, tick, events))
                     return;
@@ -529,15 +660,36 @@ namespace Knockbox.Simulation
         /// </summary>
         static bool Catch(ref FighterState a, ref FighterState b, bool frozenA, bool frozenB, SimConfig config, ArenaDef arena, int tick, SimEventBuffer events)
         {
-            bool aCatches = !frozenA && IsGrabActive(a, config) && b.Action == ActionState.Lunge && CanBeGrabbed(b) && GrabTouches(a, b, config);
-            bool bCatches = !frozenB && IsGrabActive(b, config) && a.Action == ActionState.Lunge && CanBeGrabbed(a) && GrabTouches(b, a, config);
+            bool aCatches = !frozenA && (IsGrabActive(a, config) || IsCatchReady(a, config)) && b.Action == ActionState.Lunge && CanBeGrabbed(b) && GrabTouches(a, b, config);
+            bool bCatches = !frozenB && (IsGrabActive(b, config) || IsCatchReady(b, config)) && a.Action == ActionState.Lunge && CanBeGrabbed(a) && GrabTouches(b, a, config);
             if (aCatches)
-                CatchAndThrow(ref a, ref b, 1, config, arena, tick, events);
+                CatchLunge(ref a, ref b, 1, config, arena, tick, events);
             else if (bCatches)
-                CatchAndThrow(ref b, ref a, 0, config, arena, tick, events);
+                CatchLunge(ref b, ref a, 0, config, arena, tick, events);
             else
                 return false;
             return true;
+        }
+
+        /// <summary>받아내기 결과: 리워크 조작은 붙잡아 들고 있다가 새 좌클릭으로 던진다. 그 밖은 기존처럼 바로 뒤로 던진다.</summary>
+        static void CatchLunge(ref FighterState catcher, ref FighterState lunger, int lungerIndex, SimConfig config, ArenaDef arena, int tick, SimEventBuffer events)
+        {
+            if (!config.Combat.Grip.Enabled)
+            {
+                CatchAndThrow(ref catcher, ref lunger, lungerIndex, config, arena, tick, events);
+                return;
+            }
+            var onward = SimMath.Normalize(lunger.Velocity);
+            // 날아온 쪽을 바라보고 붙잡는다.
+            if (onward.X > SimMath.Epsilon)
+                catcher.Facing = -1;
+            else if (onward.X < -SimMath.Epsilon)
+                catcher.Facing = 1;
+            Hold(ref catcher, ref lunger, lungerIndex, config, arena, tick, events, catching: true);
+            events.Add(new SimEvent(tick, SimEventType.LungeCaught, lungerIndex, lunger.Position, onward, 0f));
+            int stop = config.Combat.Body.CatchHitstop;
+            catcher.HitstopTicks = SimMath.Max(catcher.HitstopTicks, stop);
+            lunger.HitstopTicks = SimMath.Max(lunger.HitstopTicks, stop);
         }
 
         /// <summary>
@@ -566,8 +718,13 @@ namespace Knockbox.Simulation
         }
 
         /// <summary>잡힌 쪽을 잡은 쪽 몸 앞에 다시 놓는다(잡은 쪽이 이동했을 때).</summary>
-        static void KeepHeld(in FighterState grabber, ref FighterState victim, SimConfig config, ArenaDef arena)
+        static void KeepHeld(ref FighterState grabber, ref FighterState victim, SimConfig config, ArenaDef arena)
         {
+            if (config.Combat.Grip.SlimeHandling)
+            {
+                KeepCarried(ref grabber, ref victim, config, arena);
+                return;
+            }
             victim.Position = new Vec2(grabber.Position.X + config.Combat.Grab.HoldOffset * grabber.Facing, grabber.Position.Y);
             victim.Velocity = Vec2.Zero;
             if (arena != null)
@@ -577,17 +734,168 @@ namespace Knockbox.Simulation
             }
         }
 
+        /// <summary>들고 돌기 속도(틱당 칸, 64칸 = 한 바퀴): 평소 2칸(32틱 한 바퀴), 던지려고 휘두를 때 4칸(반 바퀴 8틱).</summary>
+        const int CarryTurnSteps = 2;
+        const int ThrowSwingSteps = 4;
+        /// <summary>휘두르던 상대가 조준과 이만큼(칸) 안에 들어오면 놓는다(11.25도).</summary>
+        const int ThrowReleaseSteps = 2;
+
+        static void KeepCarried(ref FighterState grabber, ref FighterState victim, SimConfig config, ArenaDef arena) =>
+            Carry(ref grabber, ref victim, config, arena, CarryTurnSteps, false, out _);
+
+        /// <summary>
+        /// 슬라임 조작의 들고 돌기: 잡힌 쪽은 잡은 쪽 몸 둘레의 64방향 자리 중 하나에 붙어 있고(AttackDir = 실제 자리),
+        /// 조준(ThrowDirection) 쪽으로 틱마다 최대 steps칸씩 돈다. 벽·발판·경계에 막히면 더 돌지 않는다.
+        /// 지금 자리가 막히면(낮은 천장 아래로 걸어감, 벽으로 밀고 감) 잡은 쪽 몸에서 열린 가장 가까운 자리로 옮기고,
+        /// 둘레 어디에도 자리가 없으면 예전 규칙처럼 몸 앞에 붙인다. 잡힌 쪽이 제자리에 남아 둘이 멀어지거나 겹치지 않는다.
+        /// </summary>
+        /// <param name="overTop">던지려고 휘두를 때: 90도보다 크게 돌아야 하면 머리 위로 넘기는 쪽으로 돈다(발밑 바닥을 뚫으려다 막혀 반대로 놓이지 않게).</param>
+        /// <returns>조준까지 도는 길로 남은 칸 수.</returns>
+        static int Carry(ref FighterState grabber, ref FighterState victim, SimConfig config, ArenaDef arena, int steps, bool overTop, out bool turned)
+        {
+            turned = false;
+            int current = ClosestCarryAim(grabber.AttackDir);
+            var position = victim.Position;
+            if (TryCarryPoint(ref position, CarryPoint(grabber.Position, current, config), config, arena))
+                victim.Position = position;
+            else
+                current = Reseat(ref grabber, ref victim, current, config, arena);
+            int target = ClosestCarryAim(grabber.ThrowDirection);
+            int left = TurnPath(current, target, overTop, out int sign);
+            position = victim.Position;
+            for (int i = 0; i < steps && i < left; i++)
+            {
+                int next = (current + sign + AimDirections.Count) % AimDirections.Count;
+                if (!TryCarryPoint(ref position, CarryPoint(grabber.Position, next, config), config, arena))
+                    break;
+                current = next;
+                victim.Position = position;
+                turned = true;
+            }
+            grabber.AttackDir = AimDirections.Direction(current);
+            victim.Velocity = Vec2.Zero;
+            return TurnPath(current, target, overTop, out _);
+        }
+
+        /// <summary>
+        /// 도는 방향과 남은 칸 수. 보통은 짧은 쪽, overTop이면 90도(16칸)보다 크게 돌 때 바로 아래(48번 칸)를 지나지 않는 쪽(= 머리 위로 넘김).
+        /// 목표가 그대로면 진행해도 계속 같은 쪽이라 틱마다 방향이 뒤바뀌지 않는다.
+        /// </summary>
+        static int TurnPath(int current, int target, bool overTop, out int sign)
+        {
+            int count = AimDirections.Count;
+            int delta = TurnDelta(current, target);
+            sign = delta < 0 ? -1 : 1;
+            if (!overTop || SimMath.Abs(delta) <= count / 4)
+                return SimMath.Abs(delta);
+            int ccw = (target - current + count) % count;
+            int toBottom = (count * 3 / 4 - current + count) % count;
+            bool ccwPassesBottom = toBottom > 0 && toBottom < ccw;
+            sign = ccwPassesBottom ? -1 : 1;
+            return ccwPassesBottom ? count - ccw : ccw;
+        }
+
+        /// <summary>from → to로 도는 가장 짧은 칸 수(−32 ~ 32, 정반대는 +32).</summary>
+        static int TurnDelta(int from, int to)
+        {
+            int delta = (to - from + AimDirections.Count * 3 / 2) % AimDirections.Count - AimDirections.Count / 2;
+            return delta == -AimDirections.Count / 2 ? AimDirections.Count / 2 : delta;
+        }
+
+        /// <summary>
+        /// 지금 자리가 막혔을 때: 잡은 쪽 몸 중심에서 쓸어 보아 열린 가장 가까운 자리(조준 쪽 먼저)를 찾는다. 없으면 몸 앞(예전 붙잡기 위치).
+        /// </summary>
+        static int Reseat(ref FighterState grabber, ref FighterState victim, int current, SimConfig config, ArenaDef arena)
+        {
+            int preferred = TurnDelta(current, ClosestCarryAim(grabber.ThrowDirection)) < 0 ? -1 : 1;
+            for (int k = 1; k <= AimDirections.Count / 2; k++)
+            {
+                for (int s = 0; s < 2; s++)
+                {
+                    int index = (current + (s == 0 ? preferred : -preferred) * k + AimDirections.Count) % AimDirections.Count;
+                    var position = grabber.Position;
+                    if (TryCarryPoint(ref position, CarryPoint(grabber.Position, index, config), config, arena))
+                    {
+                        victim.Position = position;
+                        return index;
+                    }
+                }
+            }
+            victim.Position = new Vec2(grabber.Position.X + config.Combat.Grab.HoldOffset * grabber.Facing, grabber.Position.Y);
+            if (arena != null)
+            {
+                TerrainCollision.ResolveX(ref victim.Position, grabber.Facing, config.HalfBody, arena, grabber.Position.X);
+                TerrainCollision.ClampToBoundary(ref victim.Position, config.HalfBody, arena);
+            }
+            return grabber.Facing < 0 ? AimDirections.Count / 2 : 0;
+        }
+
+        static int ClosestCarryAim(Vec2 direction)
+        {
+            int best = 0;
+            float score = float.MinValue;
+            for (int i = 0; i < AimDirections.Count; i++)
+            {
+                float dot = Vec2.Dot(AimDirections.Direction(i), direction);
+                if (dot > score) { best = i; score = dot; }
+            }
+            return best;
+        }
+
+        /// <summary>들고 있는 자리: 정면·위·아래는 몸에 바짝(몸 폭 0.86배), 대각선은 모서리끼리 닿을 만큼 조금 더 멀리.</summary>
+        static Vec2 CarryPoint(Vec2 center, int index, SimConfig config)
+        {
+            var dir = AimDirections.Direction(index);
+            float corner = 1f - SimMath.Max(SimMath.Abs(dir.X), SimMath.Abs(dir.Y));
+            return center + dir * (config.Movement.BodySize * (.86f + .94f * corner));
+        }
+
+        /// <summary>
+        /// 지형 이동 판정을 그대로 써서 얇은 벽·경사·단방향 발판·경계가 들고 도는 자리를 막게 한다. 못 가면 false(자리는 그대로).
+        /// </summary>
+        static bool TryCarryPoint(ref Vec2 position, Vec2 target, SimConfig config, ArenaDef arena)
+        {
+            if (arena != null)
+            {
+                var test = position;
+                var velocity = (target - position) * (1f / SimConfig.Dt);
+                MoveContacts contacts = default;
+                TerrainCollision.Move(ref test, ref velocity, config.HalfBody, arena,
+                    config.Movement.SubstepMaxDistance, FighterState.NoBox, ref contacts);
+                if ((test - target).LengthSquared > .000025f || TerrainCollision.OverlapsSolid(target, config.HalfBody, arena))
+                    return false;
+            }
+            position = target;
+            return true;
+        }
+
         /// <summary>붙잡기: 상대를 몸 앞 0.8에 고정하고 둘 다 멈춘다.</summary>
-        static void Hold(ref FighterState grabber, ref FighterState victim, int victimIndex, SimConfig config, ArenaDef arena, int tick, SimEventBuffer events)
+        /// <param name="catching">박치기 받아내기(잡은 쪽도 그 자리에 멈춘다). 슬라임 조작의 보통 잡기는 달리던 속도를 그대로 둔다.</param>
+        static void Hold(ref FighterState grabber, ref FighterState victim, int victimIndex, SimConfig config, ArenaDef arena, int tick, SimEventBuffer events,
+            bool catching = false)
         {
             ref readonly var g = ref config.Combat.Grab;
+            bool slime = config.Combat.Grip.SlimeHandling;
             grabber.RestartAction(ActionState.Holding);
-            grabber.Velocity = Vec2.Zero;
+            if (!slime || catching)
+                grabber.Velocity = Vec2.Zero;
             grabber.ThrowPending = false;
             victim.StunTicks = 0;
             victim.ComboHits = 0;
             EnterStun(ref victim, ActionState.Held);
             victim.Velocity = Vec2.Zero;
+            if (slime)
+            {
+                // 잡힌 쪽은 실제로 닿은 쪽(위·아래·대각선 포함)에 붙는다. 앞에 기억해 둔 좌클릭은 지워 던진 뒤 다시 잡지 않는다.
+                grabber.AttackBuffer = 0;
+                var incoming = victim.Position - grabber.Position;
+                int index = ClosestCarryAim(incoming.LengthSquared > .000001f ? incoming : grabber.AttackDir);
+                grabber.AttackDir = grabber.ThrowDirection = AimDirections.Direction(index);
+                if (!TryCarryPoint(ref victim.Position, CarryPoint(grabber.Position, index, config), config, arena))
+                    grabber.AttackDir = grabber.ThrowDirection = AimDirections.Direction(Reseat(ref grabber, ref victim, index, config, arena));
+                events.Add(new SimEvent(tick, SimEventType.Grab, victimIndex, victim.Position, grabber.AttackDir, 0f));
+                return;
+            }
             victim.Position = new Vec2(grabber.Position.X + g.HoldOffset * grabber.Facing, grabber.Position.Y);
             if (arena != null)
             {
@@ -601,7 +909,24 @@ namespace Knockbox.Simulation
         static void Throw(ref FighterState thrower, ref FighterState victim, int victimIndex, SimConfig config, ArenaDef arena, int tick, SimEventBuffer events)
         {
             ref readonly var g = ref config.Combat.Grab;
+            bool slime = config.Combat.Grip.SlimeHandling;
+            if (slime && thrower.Action == ActionState.Holding && victim.Action == ActionState.Held
+                && (thrower.ThrowDirection.X != 0f || thrower.ThrowDirection.Y != 0f))
+            {
+                // 슬라임 조작: 클릭한 조준 쪽으로 몸 둘레를 빠르게 휘둘러(틱당 4칸) 그 방향에 닿으면 놓는다.
+                // 실제로 들고 있는 방향으로 날아가므로 상대가 던진 쪽 몸을 뚫고 지나가지 않는다. 벽에 막혀 더 못 돌면 그 자리 방향으로 놓는다.
+                int left = Carry(ref thrower, ref victim, config, arena, ThrowSwingSteps, true, out bool turned);
+                if (left > ThrowReleaseSteps && turned)
+                    return;
+            }
             var direction = thrower.ThrowDirection;
+            if (slime && (direction.X != 0f || direction.Y != 0f))
+            {
+                // 조준까지 휘둘렀으면 들고 있는 방향, 막혀 못 갔으면 상대가 조준 쪽 반원에 있을 때만 조준 방향(내 몸을 지나지 않음), 아니면 들고 있는 방향.
+                var bearing = thrower.AttackDir;
+                if (Vec2.Dot(direction, bearing) <= 0f || Vec2.Dot(SimMath.Normalize(direction), bearing) > .98f)
+                    direction = bearing;
+            }
             thrower.ThrowPending = false;
             thrower.RestartAction(ActionState.Airborne);
             if (victim.Action != ActionState.Held)
@@ -614,7 +939,10 @@ namespace Knockbox.Simulation
                 events.Add(new SimEvent(tick, SimEventType.GrabRelease, victimIndex, victim.Position, Vec2.Zero, 0f));
                 return;
             }
-            if (direction.X * thrower.Facing < 0f)
+            // 슬라임 조작은 휘둘러 닿은 자리에서 그대로 던진다(등 뒤로 옮기지 않는다).
+            if (slime)
+                thrower.AttackBuffer = 0;
+            else if (direction.X * thrower.Facing < 0f)
             {
                 victim.Position = new Vec2(thrower.Position.X - g.BackThrowOffset * thrower.Facing, thrower.Position.Y);
                 if (arena != null)
@@ -624,12 +952,30 @@ namespace Knockbox.Simulation
                 }
             }
             victim.Velocity = direction * g.ThrowSpeed;
-            victim.Health = SimMath.Max(0, victim.Health - g.ThrowDamage);
+            // 리워크(2026-11-26): 잡기 조작에서는 피해를 비행이 끝날 때 준다(SettleThrowDamage). 기존 조작은 던지는 순간 그대로.
+            if (config.Combat.Grip.Enabled)
+                victim.PendingThrowDamage = (byte)SimMath.Clamp(g.ThrowDamage, 0, 255);
+            else
+                victim.Health = SimMath.Max(0, victim.Health - g.ThrowDamage);
             victim.StunTicks = g.ThrownTicks;
             // 던지기를 연속 명중의 첫 타로 센다(이어지는 공격은 감쇠를 받고 상한에 걸린다).
             victim.ComboHits = 1;
             EnterStun(ref victim, ActionState.Thrown);
             events.Add(new SimEvent(tick, SimEventType.Throw, victimIndex, victim.Position, direction, g.ThrowDamage));
+        }
+
+        /// <summary>
+        /// 리워크(2026-11-26): 던져진 비행이 끝났으면(던져짐 상태를 벗어남: 벽꽝·경직·착지 뒤) 미뤄 둔 던지기 피해를 준다.
+        /// 선수 이동·전투 판정 뒤, KO 확인 전에 부른다.
+        /// </summary>
+        public static void SettleThrowDamage(ref FighterState f, int index, int tick, SimEventBuffer events)
+        {
+            if (f.PendingThrowDamage == 0 || f.Action == ActionState.Thrown)
+                return;
+            int damage = f.PendingThrowDamage;
+            f.PendingThrowDamage = 0;
+            f.Health = SimMath.Max(0, f.Health - damage);
+            events.Add(new SimEvent(tick, SimEventType.ThrowLanded, index, f.Position, Vec2.Zero, damage));
         }
 
         /// <summary>잡기 풀기: 둘 다 반대로 10만큼 튕기고 12틱 반동, 히트스탑 6.</summary>

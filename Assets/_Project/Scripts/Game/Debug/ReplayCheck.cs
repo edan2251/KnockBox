@@ -68,6 +68,8 @@ namespace Knockbox.Game
                 var arenas = new ArenaDef[names.Length];
                 for (int i = 0; i < names.Length; i++)
                     arenas[i] = runner.ResolveRecordedArena(names[i]);
+                // 리워크 3단계 경기장 부분 파괴 기록: 모든 맵을 기록 당시처럼 파괴 칸으로 나눈다(MatchRunner.PlayRecording과 같은 규칙).
+                TerrainDestruction.PrepareArenas(arenas, config);
 
                 List<uint> expected = null;
                 if (!string.IsNullOrEmpty(expectPath))

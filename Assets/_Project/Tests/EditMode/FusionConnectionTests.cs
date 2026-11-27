@@ -15,7 +15,9 @@ namespace Knockbox.Tests.EditMode
         public void DefaultPredictionVersion_IsTrimmedAndIsolatesEarlierComparisonBuilds()
         {
             string version = FusionPredictionPolicy.ConnectionVersion("same");
-            Assert.AreEqual("same-prediction1-snapshot8708-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1", version);
+            // 2026-11-24: 리워크 3단계 지형 상태(두 점 절단)로 스냅숏 8708 → 9780(의도한 접속 분리).
+            Assert.AreEqual("same-prediction1-snapshot9880-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1", version);
+            Assert.AreNotEqual("same-prediction1-snapshot8708-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1", version, "경기장 파괴 상태가 없는 빌드(STOVE 배포본 포함)와 섞이지 않는다");
             Assert.AreNotEqual("same-prediction1-snapshot8700-tick60-delay0-hover1-hold144-carry2-exit72-results3", version, "닉네임 RPC가 없는 빌드와 섞이지 않는다");
             Assert.AreNotEqual("same-prediction1-snapshot8700-tick60-delay0-hover1-hold144-carry2-exit72-results2", version, "숫자 낙하 시작 속도가 없던 빌드와는 접속하지 않는다");
             Assert.AreNotEqual("same-prediction1-snapshot8700-tick60-delay0-hover1-hold144-carry2-exit72-results1", version, "결과 점수가 계산 연출이던(숫자 발판 없음) 빌드와는 접속하지 않는다");

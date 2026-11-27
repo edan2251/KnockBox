@@ -13,20 +13,27 @@ namespace Knockbox.Simulation
         public Vec2 Rotation;
         public Vec2 Velocity;
         public float AngularVelocity;
+        // 2026-11-25 상태 줄이기: 작은 정수 8개를 4바이트 대신 1·2바이트로 저장한다(몸 하나 156 → 140바이트).
+        // 바깥에는 예전과 같은 이름의 int 속성으로 보여, 값·계산 순서·체크섬(방문기는 int로 받는다)이 그대로다.
+        // 틱 값은 조정값(쿨다운 12·20, 잠들기 30, 빠짐 20틱)이 한참 작아 2바이트(최대 32767)에 들어간다.
+        short hitCooldown0, hitCooldown1, strikeCooldown0, strikeCooldown1, sleepTicks, looseTicks;
+        sbyte lastToucher;
+        byte broken;
+
         /// <summary>마지막으로 친 파이터(0, 1, 없으면 -1). 나중의 카드 시스템과 통계용.</summary>
-        public int LastToucher;
+        public int LastToucher { readonly get => lastToucher; set => lastToucher = (sbyte)value; }
         /// <summary>이 구조물이 파이터 0·1을 다시 맞힐 수 있을 때까지 남은 틱(쌍마다 20틱).</summary>
-        public int HitCooldown0;
-        public int HitCooldown1;
+        public int HitCooldown0 { readonly get => hitCooldown0; set => hitCooldown0 = (short)value; }
+        public int HitCooldown1 { readonly get => hitCooldown1; set => hitCooldown1 = (short)value; }
         /// <summary>파이터 0·1의 돌진이 이 구조물을 다시 칠 수 있을 때까지 남은 틱(돌진 한 번에 한 번).</summary>
-        public int StrikeCooldown0;
-        public int StrikeCooldown1;
+        public int StrikeCooldown0 { readonly get => strikeCooldown0; set => strikeCooldown0 = (short)value; }
+        public int StrikeCooldown1 { readonly get => strikeCooldown1; set => strikeCooldown1 = (short)value; }
         /// <summary>연결(줄·축·경첩)이 끊어졌으면 1(CP15). 끊어진 몸은 자유롭게 떨어진다.</summary>
-        public int Broken;
+        public int Broken { readonly get => broken; set => broken = (byte)value; }
         /// <summary>거의 움직이지 않은 연속 틱 수. PropParams.SleepTicks 이상이면 잠들어 적분을 건너뛴다(결정론적, 충격을 받으면 0).</summary>
-        public int SleepTicks;
+        public int SleepTicks { readonly get => sleepTicks; set => sleepTicks = (short)value; }
         /// <summary>기둥에서 빠지는 중인 상자의 남은 틱(CP16 부분 붕괴). 0보다 크면 다른 상자와의 마찰이 0.</summary>
-        public int LooseTicks;
+        public int LooseTicks { readonly get => looseTicks; set => looseTicks = (short)value; }
         /// <summary>지난 틱 접촉의 충격량(웜 스타트, CP16). 되감아 다시 계산해도 같은 결과가 나오도록 상태에 둔다(09 3절).</summary>
         public PropWarm Warm;
 

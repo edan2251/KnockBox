@@ -13,17 +13,25 @@ namespace Knockbox.Game.Online
     {
         // 2026-11-16 8692 → 8700: 결과 공간의 FighterState.Arriving(선수당 4바이트 정렬).
         // 2026-11-21: 확정된 종료 종류와 점수 채움 시작값. 예전 기록의 상태 체크섬은 기본값일 때 그대로다.
-        public const int ByteCount = 8708;
+        // 2026-11-24 8708 → 9780: 리워크 3단계 경기장 부분 파괴 상태(SimState.Terrain: 잘린 지형 조각 12·조각 3, 두 점 절단).
+        //   (당시) Mono는 10,000바이트 이상의 값 형식을 값으로 넘기지 못하므로 SimState 전체를 그 아래로 두었다.
+        //   파괴가 꺼진 경기의 상태 체크섬은 그대로이고, 크기가 접속 버전 문자열에 들어가 예전 빌드와 섞이지 않는다.
+        // 2026-11-25 9780 → 9240: 상태는 참조로만 넘겨 Mono 값 인자 제한(10,000바이트)과 상관없어졌다(SimulationRulesTests가 지킨다).
+        //   구조물 몸의 작은 정수를 1·2바이트로(값·체크섬 그대로), 파괴 상태를 정수 좌표·방사형 금·물리 조각으로 바꿨다.
+        // 2026-11-26 9240 → 9816: 모든 지형 파괴로 조각 자리 24 → 40(테두리·바닥·결과 공간까지), 조각 색, 미룬 던지기 피해.
+        // 2026-11-26 9816 → 9880: 보로노이 칸 손상(칸 256 × 2비트, 외곽 지형 포함). 칸을 쓰지 않는 경기의 상태 체크섬은 그대로.
+        public const int ByteCount = 9880;
         public const int WordCount = ByteCount / sizeof(int);
         public fixed int Words[WordCount];
 
         public static int ActualByteCount => sizeof(SimState);
 
-        public static FusionWorldSnapshot Capture(SimState state)
+        /// <summary>상태는 in으로 받는다(Mono는 10,000바이트 이상인 값 형식을 값 인자로 넘기지 못한다. 반환은 된다).</summary>
+        public static FusionWorldSnapshot Capture(in SimState state)
         {
             ValidateLayout();
             FusionWorldSnapshot snapshot = default;
-            Buffer.MemoryCopy(&state, snapshot.Words, ByteCount, ByteCount);
+            fixed (SimState* source = &state) Buffer.MemoryCopy(source, snapshot.Words, ByteCount, ByteCount);
             return snapshot;
         }
 
