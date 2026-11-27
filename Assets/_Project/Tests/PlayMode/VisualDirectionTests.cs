@@ -30,7 +30,7 @@ namespace Knockbox.Tests.PlayMode
         static float Contrast(float a, float b) => (Mathf.Max(a, b) + 0.05f) / (Mathf.Min(a, b) + 0.05f);
 
         /// <summary>카메라를 렌더 텍스처로 한 장 그린다(2026-11-27 Sandbox·시나리오 도구 정리 때 ScenarioPlayer에서 옮김).</summary>
-        static Texture2D RenderCamera(Camera camera, int width, int height)
+        internal static Texture2D RenderCamera(Camera camera, int width, int height)
         {
             var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var previousTarget = camera.targetTexture;
@@ -123,6 +123,21 @@ namespace Knockbox.Tests.PlayMode
 
 
 
+        IEnumerator StartLightingPractice(Knockbox.Game.UI.FrontendView view)
+        {
+            // The fixed sample points below sit under Brawl's center platform. Other rotation maps have open sky there.
+            runner.ArenaName = MatchRunner.BrawlArenaName;
+            view.Stage.Find(SceneObjectName.Path("Main_and_lobby/Menu/Practice")).GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+            runner.Running = false;
+            Assert.AreEqual(MatchRunner.BrawlArenaName, runner.World.Arena.Name);
+            yield return null;
+            foreach (int direction in new[] { -1, 1 })
+            {
+                Assert.AreEqual(1f, presenter.Background.ShadowAmount(new Vector2(direction * 4, 2)));
+                Assert.AreEqual(0f, presenter.Background.ShadowAmount(new Vector2(direction * 8, 2)));
+            }
+        }
+
         [UnityTest]
         public IEnumerator MainGoIlluminatesUnshadowedBackground_AndRestoresPreparedWorldBrightness()
         {
@@ -132,8 +147,7 @@ namespace Knockbox.Tests.PlayMode
             typeof(Knockbox.Game.Online.OnlineMatch).GetMethod("Attach", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).Invoke(null, null);
             yield return null;
             var view = runner.GetComponent<Knockbox.Game.UI.FrontendController>().View;
-            view.Stage.Find(Knockbox.Presentation.SceneObjectName.Path("Main_and_lobby/Menu/Practice")).GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
-            runner.Running = false;
+            yield return StartLightingPractice(view);
             int go = view.IntroRevealTick + CardCollectionRules.RebuildTicks + 3 * CardCollectionRules.CountBeatTicks;
             var terrain = new float[2]; var fighter = new float[2];
             var lit = new float[2, 2]; var shadow = new float[2, 2];
@@ -193,8 +207,7 @@ namespace Knockbox.Tests.PlayMode
             typeof(Knockbox.Game.Online.OnlineMatch).GetMethod("Attach", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).Invoke(null, null);
             yield return null;
             var view = runner.GetComponent<Knockbox.Game.UI.FrontendController>().View;
-            view.Stage.Find(Knockbox.Presentation.SceneObjectName.Path("Main_and_lobby/Menu/Practice")).GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
-            runner.Running = false;
+            yield return StartLightingPractice(view);
             int go = view.IntroRevealTick + CardCollectionRules.RebuildTicks + 3 * CardCollectionRules.CountBeatTicks;
             var lit = new float[4, 2]; var shadow = new float[4, 2]; var terrain = new float[4];
             var pulse = new float[4]; var offsets = new[] { 0, 6, 12, 20 };

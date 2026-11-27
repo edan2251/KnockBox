@@ -12,32 +12,93 @@ namespace Knockbox.Game
     {
         // 시험 정의는 실행 중에만 연결하며 Main과 GameMaps에 저장하지 않는다.
         Maps.MapDefinition authoringPreview;
-        // 로비·결과 공간 맵 시험(CP4): 경기 맵 목록은 그대로 두고 이 실행의 로비·결과 공간 맵만 바꾼다.
-        Maps.MapDefinition spacePreview;
-        public bool IsAuthoringPreview => authoringPreview != null || spacePreview != null;
-        /// <summary>제작기 시험 중인 로비·결과 공간 맵의 용도(아니면 Match).</summary>
-        public Maps.MapUsage PreviewUsage => spacePreview != null ? spacePreview.Usage : Maps.MapUsage.Match;
+        // 로비·보상·결과 시험은 경기 순환을 유지하고 선택한 무대만 교체한다.
+        Maps.MapDefinition stagePreview;
+        public bool IsAuthoringPreview => authoringPreview != null || stagePreview != null;
+        public Maps.MapUsage PreviewUsage => stagePreview != null ? stagePreview.Usage : Maps.MapUsage.Match;
+        public bool IsAuthoringRehearsal { get; private set; }
 
 #if UNITY_EDITOR
+        public event Action AuthoringExitRequested;
+        public void ExitAuthoringPreview()
+        {
+            if (!IsAuthoringPreview) return;
+            if (AuthoringExitRequested != null) AuthoringExitRequested();
+            else UnityEditor.EditorApplication.isPlaying = false;
+        }
+
+        static Maps.MapDefinition ReadTrialMap(string guid) =>
+            UnityEditor.AssetDatabase.LoadAssetAtPath<Maps.MapDefinition>(UnityEditor.AssetDatabase.GUIDToAssetPath(guid));
+
+        void ReadAuthoringPreview()
+        {
+            if (gameObject.scene.name != "Main") return;
+            string guid = UnityEditor.SessionState.GetString(Maps.MapAuthoring.WorkbenchTrialKey, "");
+            if (string.IsNullOrEmpty(guid))
+            {
+                guid = UnityEditor.SessionState.GetString("Knockbox.MapAuthoring.TestMap", "");
+                if (!string.IsNullOrEmpty(guid)) ConfigureAuthoringPreview(ReadTrialMap(guid));
+                return;
+            }
+            ConfigureAuthoringPreview(ReadTrialMap(guid));
+            string lobbyGuid = UnityEditor.SessionState.GetString(Maps.MapAuthoring.RehearsalLobbyKey, "");
+            string arenaGuid = UnityEditor.SessionState.GetString(Maps.MapAuthoring.RehearsalArenaKey, "");
+            if (string.IsNullOrEmpty(lobbyGuid) && string.IsNullOrEmpty(arenaGuid)) return;
+            var arena = ReadTrialMap(arenaGuid);
+            var lobby = ReadTrialMap(lobbyGuid);
+            if (arena == null || arena.Usage != Maps.MapUsage.Match || lobby == null || lobby.Usage != Maps.MapUsage.Lobby)
+                throw new InvalidOperationException("리허설에 사용할 로비와 경기 맵을 다시 선택하세요.");
+            ConfigureAuthoringPreview(arena);
+            ConfigureAuthoringPreview(lobby);
+            IsAuthoringRehearsal = true;
+        }
+
+        public void StartAuthoringRehearsal()
+        {
+            if (!IsAuthoringRehearsal || LiveTuningLocked) throw new InvalidOperationException("로컬 리허설만 시작할 수 있습니다.");
+            var config = CreateConfig();
+            StartPreparedMatch(config, PrepareMatchArenas(config), (uint)Environment.TickCount | 1u, false, MatchPhase.Lobby);
+        }
+
         /// <summary>
         /// 저장한 정의 하나만 시험한다. 등록 목록과 Main의 저장 참조는 바꾸지 않는다.
-        /// 로비·결과 공간 맵은 이 실행에서만 그 맵을 쓰고(Play 종료 시 원래 참조로 돌아감), 경기 맵은 등록 목록 그대로다.
+        /// 로비·보상·결과 공간은 이 실행에서만 해당 무대를 교체하고 경기 맵 순환은 유지한다.
         /// </summary>
         public void ConfigureAuthoringPreview(Maps.MapDefinition definition)
         {
             if (definition == null) throw new InvalidOperationException("시험할 맵 정의를 찾을 수 없습니다.");
             if (Lockstep != null || OnlineRematch) throw new InvalidOperationException("맵 시험은 로컬 연습에서만 가능합니다.");
-            if (definition.Usage == Maps.MapUsage.Reward) throw new InvalidOperationException("보상 맵은 경기에서 세트를 진 뒤 확인합니다.");
             var errors = definition.Validate(CreateConfig().Movement.BodySize);
             if (errors.Count > 0) throw new InvalidOperationException(string.Join("\n", errors));
+            if (definition.Usage == Maps.MapUsage.Reward)
+            {
+                var stage = GetComponent<MatchPresenter>()?.CardPickStage;
+                if (stage == null) throw new InvalidOperationException("Main의 모놀리스 무대가 연결되지 않았습니다.");
+                stage.UseAuthoringMap(definition);
+                stagePreview = definition;
+                return;
+            }
             if (definition.IsSpaceMap)
             {
-                spacePreview = definition;
+                stagePreview = definition;
                 if (definition.Usage == Maps.MapUsage.Results) resultsMap = definition;
                 else lobbyMap = definition;
                 return;
             }
             authoringPreview = definition;
+        }
+
+        // 로컬 연습을 시작한 직후 P2의 세트 승리 한 틱을 진행한다.
+        // 세트 종료 처리에서 P1 선택지·제한시간·진입 이벤트를 실제 경기와 같이 만든다.
+        internal void EnterAuthoringRewardPick()
+        {
+            if (PreviewUsage != Maps.MapUsage.Reward || World == null || LiveTuningLocked || PredictionDriven)
+                throw new InvalidOperationException("모놀리스 시험용 로컬 연습이 필요합니다.");
+            ref var match = ref World.State.Match;
+            match.RoundWinner = 1;
+            match.Score1 = World.Config.Match.RoundsToWinSet;
+            match.SetPhase(MatchPhase.RoundEnd);
+            StepOnce();
         }
 #endif
 
@@ -55,10 +116,8 @@ namespace Knockbox.Game
                 if (config.Match.LobbySpace) all.Add(PrepareSpaceArena(lobbyMap, Maps.MapUsage.Lobby, "로비", config));
                 arenas = all.ToArray();
             }
-            // 리워크 3단계(2026-11-26): 경기장 부분 파괴가 켜진 설정은 선수가 닿는 모든 지형(경기 맵·결과 공간·로비)을 파괴 칸으로 나눈다.
-            // 맵 제작기 시험은 저장한 지형을 그대로 확인하는 용도라 나누지 않는다.
-            if (authoringPreview == null)
-                TerrainDestruction.PrepareArenas(arenas, config);
+            // 제작기 시험도 실제 경기와 같은 지형·파편을 준비한다. 저장된 정의에는 영향을 주지 않는다.
+            TerrainDestruction.PrepareArenas(arenas, config);
             return arenas;
         }
 
@@ -156,6 +215,9 @@ namespace Knockbox.Game
         /// <summary>맵 짝 파일. 없으면 ArenaMeta.Default.</summary>
         public ArenaMeta GetMeta(string name)
         {
+            // 로비·결과 공간은 경기 순환 목록과 별도로 Main에 연결한다.
+            if (lobbyMap != null && name == lobbyMap.MatchName) return lobbyMap.Metadata();
+            if (resultsMap != null && name == resultsMap.MatchName) return resultsMap.Metadata();
             var definition = FindDefinition(name);
             return definition != null ? definition.Metadata() : GetLegacyMeta(name);
         }

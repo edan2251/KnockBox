@@ -43,6 +43,7 @@ namespace Knockbox.Presentation
         public Vector2 LightPosition => lightPoint;
         public Vector2 BaseLightPosition { get; private set; }
         public Material ShadowMaterial { get; private set; }
+        public Material SurfaceBackground => baseMaterial;
 
         public void SetTransitionOpacity(float opacity)
         {

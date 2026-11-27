@@ -74,7 +74,7 @@ namespace Knockbox.EditorTools
             return found;
         }
         /// <summary>보상 맵 비석의 아랫변을 가까운 바닥(고정 지형) 윗면에 맞춘다. 비석 상자의 범위가 곧 윤곽 범위다.</summary>
-        static bool TrySnapSteleBottom(MapAuthoring a,Vector3 p,Vector3 s,out Vector3 snapped)
+        internal static bool TrySnapSteleBottom(MapAuthoring a,Vector3 p,Vector3 s,out Vector3 snapped)
         {
             snapped=p;float best=a.boxTopSnapDistance;bool found=false;float bottom=p.y-s.y*.5f;
             foreach(var h in a.terrainRoot.GetComponentsInChildren<MapBoxHandle>())

@@ -47,14 +47,20 @@ namespace Knockbox.EditorTools
             if(source==null||target==null||source==target||source.transform.parent!=a.physicsRoot||target.transform.parent!=a.physicsRoot)
                 throw new InvalidOperationException("서로 다른 상자 두 개를 같은 맵에서 선택해주세요.");
             if(Handles(a).Length>=GraphRope.Capacity)throw new InvalidOperationException("로프는 최대 96개입니다.");
-            var p=source.Read();var q=target.Read();var delta=q.center-p.center;
-            bool vertical=Mathf.Abs(delta.y)>=Mathf.Abs(delta.x);float sign=(vertical?delta.y:delta.x)>=0?1:-1;
-            var pa=vertical?new Vector2(0,p.size.y*.5f*sign):new Vector2(p.size.x*.5f*sign,0);
-            var pb=vertical?new Vector2(0,-q.size.y*.5f*sign):new Vector2(-q.size.x*.5f*sign,0);
+            var p=source.Read();var q=target.Read();
+            FacingAnchors(p,q,out var pa,out var pb);
             Undo.IncrementCurrentGroup();int group=Undo.GetCurrentGroup();Undo.SetCurrentGroupName("두 상자 로프 연결");
             var h=Create(a,new MapRope{graph=true,id="rope_"+Guid.NewGuid().ToString("N"),boxId=q.id,sourceBoxId=p.id,
                 anchor=p.center+pa,sourceLocalAnchor=pa,localAnchor=pb,length=Mathf.Max(.05f,Vector2.Distance(p.center+pa,q.center+pb)),mode=RopeBreakMode.Unbreakable},Handles(a).Length);
             Undo.CollapseUndoOperations(group);Mark(a);Selection.activeGameObject=h.gameObject;return h;
+        }
+        internal static void FacingAnchors(MapPhysicalBox p,MapPhysicalBox q,out Vector2 pa,out Vector2 pb)
+        {
+            var delta=q.center-p.center;
+            bool vertical=Mathf.Abs(delta.y)>=Mathf.Abs(delta.x);
+            float sign=(vertical?delta.y:delta.x)>=0?1:-1;
+            pa=vertical?new Vector2(0,p.size.y*.5f*sign):new Vector2(p.size.x*.5f*sign,0);
+            pb=vertical?new Vector2(0,-q.size.y*.5f*sign):new Vector2(-q.size.x*.5f*sign,0);
         }
         public static void ConnectSelected(MapAuthoring a)
         {
@@ -85,7 +91,13 @@ namespace Knockbox.EditorTools
             =>ropes.SelectMany(r=>r.Graph&&r.SourceIsBody?new[]{r.Source,r.Target}:new[]{r.Target}).Where(b=>b!=null).Distinct();
         public static void CopyForBoxes(MapAuthoring a,Dictionary<string,string> ids,Vector2 offset,bool mirror)
         {
-            var originals=Handles(a);int order=originals.Length;
+            int order = Handles(a).Length;
+            foreach (var copy in PlanCopies(a, ids, offset, mirror)) Create(a, copy, order++);
+        }
+        internal static List<MapRope> PlanCopies(MapAuthoring a,Dictionary<string,string> ids,Vector2 offset,bool mirror)
+        {
+            var originals=Handles(a);
+            var copies = new List<MapRope>();
             foreach(var h in originals)
             {
                 var r=h.Read();if(!ids.TryGetValue(r.boxId,out var newId))continue;
@@ -94,8 +106,11 @@ namespace Knockbox.EditorTools
                 {if(!ids.TryGetValue(r.sourceBoxId,out var sourceId))continue;r.sourceBoxId=sourceId;}
                 r.id="rope_"+Guid.NewGuid().ToString("N");r.boxId=newId;
                 if(mirror){r.anchor.x=-r.anchor.x;r.localAnchor.x=-r.localAnchor.x;r.sourceLocalAnchor.x=-r.sourceLocalAnchor.x;}else r.anchor+=offset;
-                Create(a,r,order++);
+                copies.Add(r);
             }
+            if (originals.Length + copies.Count > GraphRope.Capacity)
+                throw new InvalidOperationException("로프는 최대 "+GraphRope.Capacity+"개입니다.");
+            return copies;
         }
         public static void RemoveForBoxes(MapAuthoring a,IEnumerable<MapPhysicalBoxHandle> boxes)
         {

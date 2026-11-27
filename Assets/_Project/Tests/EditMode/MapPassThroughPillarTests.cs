@@ -3,9 +3,11 @@ using System.Linq;
 using Knockbox.Game;
 using Knockbox.Game.Maps;
 using Knockbox.Game.Online;
+using Knockbox.Presentation;
 using Knockbox.Simulation;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEngine;
 
 namespace Knockbox.Tests.EditMode
 {
@@ -19,6 +21,90 @@ namespace Knockbox.Tests.EditMode
         {var c=Config();return new SimWorld(c,arena,SimState.CreateRound(c,arena,77,arena.SpawnFoot0,arena.SpawnFoot1,MatchPhase.Fighting));}
         static InputRecording Record(SimWorld w)=>InputRecording.Begin(w.Config,new[]{w.Arena},w.State.Match.Rotation,77,
             w.State.Fighter0.Position,w.State.Fighter1.Position,w.State.Match.Phase,w.Config.Rules.Format());
+
+        [Test]
+        public void CP5_PillarFaceCoversOverlappingShadowsWithoutClippingTheirExteriors()
+        {
+            // The stable fixture has the same light, stacked boxes and 1.5 x 4 pillar as the edited CP5 copy.
+            var map = AssetDatabase.LoadAssetAtPath<MapDefinition>("Assets/_Project/Data/Maps/Validation/CP5_Integrated_Trial.asset");
+            var arena = map.ToArena();
+            var shapes = AssetDatabase.LoadAssetAtPath<ShapeLibrary>("Assets/_Project/Art/ShapeLibrary.asset");
+            var palette = AssetDatabase.LoadAssetAtPath<PaletteAsset>("Assets/_Project/Art/Palette.asset");
+            var owner = new GameObject("Pillar_Shadow_Test");
+            try
+            {
+                var view = owner.AddComponent<PropView>();
+                view.Build(arena, map.Metadata().ResolveTheme(palette), shapes);
+                var shadows = owner.AddComponent<PropShadowView>();
+                shadows.Setup(palette, shapes.unlitMaterial);
+                shadows.SetMaterials(shapes.unlitMaterial, shapes.unlitMaterial);
+                shadows.SetArena(arena, map.Metadata().Light);
+                shadows.Render(view, new PropState { Count = arena.DynamicPropCount });
+                var vertices = owner.GetComponent<MeshFilter>().sharedMesh.vertices;
+                var face = owner.transform.Find("Pillar_Background").GetComponent<MeshFilter>().sharedMesh.vertices;
+                Assert.IsFalse(InShadow(vertices, shadows.VisibleQuads, new Vector2(6.65f, -4.38f)),
+                    "The translucent upper right of the pillar is clear of all other boxes.");
+                Assert.IsTrue(InShadow(vertices, shadows.VisibleQuads, new Vector2(7f, -4.5f)),
+                    "The pillar still casts past its right edge.");
+                var overlap = new Vector2(5.55f, -4.62f);
+                Assert.IsTrue(InShadow(vertices, shadows.VisibleQuads, overlap), "이웃 상자의 투영 범위");
+                Assert.IsTrue(InShadow(face, 1, overlap), "겹치는 투영은 기둥 안에서 가려집니다.");
+                Assert.IsFalse(InShadow(face, 1, new Vector2(7f, -4.5f)), "기둥 밖의 그림자는 보입니다.");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(owner); }
+        }
+
+        [TestCase(0, 0, 8)]
+        [TestCase(31, -5, 7)]
+        [TestCase(-64, 8, 0)]
+        [TestCase(20, 0, 0)]
+        public void ExteriorBoxProjectionFollowsTheRotatedRectangle(int degrees, int lx, int ly)
+        {
+            var owner = new GameObject("Rotated_Pillar_Shadow_Test");
+            var projection = new ProjectedShadowMesh(owner, ProjectedShadowMesh.MaxExteriorBoxQuads, null, 1);
+            try
+            {
+                var half = new Vector2(.75f, 2f);
+                var center = new Vector2(6, -6);
+                var turn = Quaternion.Euler(0, 0, degrees);
+                var localLight = new Vector2(lx, ly);
+                Vector2 WorldPoint(Vector2 local) => center + (Vector2)(turn * local);
+                projection.Box(center, half, degrees * Mathf.Deg2Rad, WorldPoint(localLight), 100, excludeInterior: true);
+                projection.Commit();
+                var vertices = owner.GetComponent<MeshFilter>().sharedMesh.vertices;
+                int shadowCount = projection.Count;
+                projection.Begin();
+                projection.BoxFace(center, half, degrees * Mathf.Deg2Rad);
+                projection.Commit();
+                var face = owner.GetComponent<MeshFilter>().sharedMesh.vertices;
+                var body = new Bounds(Vector3.zero, new Vector3(2 * half.x, 2 * half.y, 1));
+                for (int x = -7; x <= 7; x++)
+                for (int y = -9; y <= 9; y++)
+                {
+                    var p = new Vector2(x * .57f + .03f, y * .51f + .07f);
+                    var ray = new Ray(localLight, (p - localLight).normalized);
+                    bool expected = !body.Contains(localLight) && !body.Contains(p)
+                        && body.IntersectRay(ray, out float distance) && distance < Vector2.Distance(p, localLight);
+                    Assert.AreEqual(expected, InShadow(vertices, shadowCount, WorldPoint(p)), "Local point " + p);
+                    Assert.AreEqual(body.Contains(p), InShadow(face, 1, WorldPoint(p)), "Rotated pillar face " + p);
+                }
+            }
+            finally { projection.Dispose(); UnityEngine.Object.DestroyImmediate(owner); }
+        }
+
+        static bool InShadow(Vector3[] vertices, int quads, Vector2 point)
+        {
+            static float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;
+            static bool Triangle(Vector2 a, Vector2 b, Vector2 c, Vector2 p)
+            {
+                float ab = Cross(b - a, p - a), bc = Cross(c - b, p - b), ca = Cross(a - c, p - c);
+                return (ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0);
+            }
+            for (int i = 0; i < quads * 4; i += 4)
+                if (Triangle(vertices[i], vertices[i + 1], vertices[i + 2], point)
+                    || Triangle(vertices[i], vertices[i + 2], vertices[i + 3], point)) return true;
+            return false;
+        }
 
         [TestCase(0,false)] [TestCase(1,false)] [TestCase(0,true)] [TestCase(1,true)]
         public void PlayersWalkAndFallThroughPillarExactlyAsEmptySpace(int slot,bool falling)

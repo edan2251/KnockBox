@@ -31,7 +31,18 @@ namespace Knockbox.Presentation
         public Color terrain = PaletteAsset.MapThemeDefaults.LagoonTerrain;
         public Color prop = PaletteAsset.MapThemeDefaults.LagoonProp;
         public Color highlight = PaletteAsset.MapThemeDefaults.LagoonHighlight;
+        // Older custom maps use their highlight for motes until a dedicated mote color is chosen.
+        public bool separateMote;
+        public Color mote = PaletteAsset.MapThemeDefaults.LagoonHighlight;
         [Range(.25f, 3f)] public float gradientCurve = 1f;
+
+        public MapThemeSettings Copy() => (MapThemeSettings)MemberwiseClone();
+
+        public bool SameSettings(MapThemeSettings other) => other != null && mode == other.mode && preset == other.preset
+            && gradientTop.Equals(other.gradientTop) && gradientBottom.Equals(other.gradientBottom)
+            && terrain.Equals(other.terrain) && prop.Equals(other.prop) && highlight.Equals(other.highlight)
+            && separateMote == other.separateMote && (!separateMote || mote.Equals(other.mote))
+            && gradientCurve.Equals(other.gradientCurve);
 
         public ArenaTheme Resolve(PaletteAsset palette, int legacyIndex)
         {
@@ -44,7 +55,7 @@ namespace Knockbox.Presentation
                     gradientTop = gradientTop,
                     gradientBottom = gradientBottom,
                     gradientCurve = Mathf.Clamp(gradientCurve, .25f, 3f),
-                    highlight = highlight
+                    highlight = highlight, separateMote = separateMote, mote = mote
                 };
             // Existing renderers cache by name. Include exact float color/curve content so
             // editing a saved theme invalidates its view cache without changing map identity.
@@ -52,6 +63,7 @@ namespace Knockbox.Presentation
             AddColor(ref hash, theme.gradientTop); AddColor(ref hash, theme.gradientBottom);
             AddColor(ref hash, theme.terrain); AddColor(ref hash, theme.prop);
             AddColor(ref hash, theme.highlight); hash.AddFloat(theme.gradientCurve);
+            if (theme.separateMote) AddColor(ref hash, theme.mote);
             theme.name = "Map_Theme_" + hash.Hash.ToString("X8");
             return theme;
         }
@@ -64,7 +76,8 @@ namespace Knockbox.Presentation
                 errors.Add("맵 색상 프리셋을 다시 선택해주세요.");
             if (mode != MapThemeMode.Custom) return errors;
             if (!ValidColor(gradientTop) || !ValidColor(gradientBottom) || !ValidColor(terrain)
-                || !ValidColor(prop) || !ValidColor(highlight)) errors.Add("맵 색상은 유효한 0~1 범위여야 합니다.");
+                || !ValidColor(prop) || !ValidColor(highlight) || (separateMote && !ValidColor(mote)))
+                errors.Add("맵 색상은 유효한 0~1 범위여야 합니다.");
             if (float.IsNaN(gradientCurve) || float.IsInfinity(gradientCurve) || gradientCurve < .25f || gradientCurve > 3f)
                 errors.Add("그라데이션 곡선은 0.25~3 범위여야 합니다.");
             return errors;

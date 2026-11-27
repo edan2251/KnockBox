@@ -50,7 +50,8 @@ namespace Knockbox.EditorTools
 
         static void Update()
         {
-            if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating)
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating)
             {
                 if (states.Count > 0) ClearAll();
                 return;
@@ -72,7 +73,7 @@ namespace Knockbox.EditorTools
             if (!states.TryGetValue(a, out var state)) states[a] = state = new State();
             if (!force && state.signature == signature && state.views.Count == handles.Length && state.views.All(v => v != null)) return;
             state.signature = signature;
-            Clear(state);
+            if (state.views.Count != handles.Length || state.views.Any(v => v == null)) Clear(state);
             a.shapes.Activate();
             var theme = FrontendTheme.Load();
             var faces = SampleFaces();
@@ -82,19 +83,26 @@ namespace Knockbox.EditorTools
             float shortest = handles.Length == 0 ? 0 : handles.Min(x => x.box.maxY - x.box.minY);
             for (int i = 0; i < handles.Length; i++)
             {
-                var view = Object.Instantiate(prefab);
-                view.name = "Reward_preview_" + i;
-                foreach (var t in view.GetComponentsInChildren<Transform>(true)) t.gameObject.hideFlags = HideFlags.HideAndDontSave;
-                SceneVisibilityManager.instance.DisablePicking(view.gameObject, true);
-                state.views.Add(view);
+                MonolithView view;
+                if (i < state.views.Count) view = state.views[i];
+                else
+                {
+                    view = Object.Instantiate(prefab, a.transform);
+                    view.name = "Reward_preview_" + i;
+                    foreach (var t in view.GetComponentsInChildren<Transform>(true)) t.gameObject.hideFlags = HideFlags.HideAndDontSave;
+                    if (!Application.isPlaying) SceneVisibilityManager.instance.DisablePicking(view.gameObject, true);
+                    state.views.Add(view);
+                    view.Build(a.shapes, theme);
+                }
                 var box = handles[i].box;
                 var local = CardPickLayout.LocalOutline(RewardStele.From(box), out var origin);
                 view.transform.position = CardPickLayout.Place(origin, picker);
-                view.Build(a.shapes, theme);
                 view.SetOutline(mirror ? CardPickLayout.Mirror(local) : local);
                 // 화면 왼쪽부터 선택지 0, 1, 2. 좌우 반전이면 순서도 뒤집힌다.
                 int option = mirror ? handles.Length - 1 - i : i;
                 view.Bind(faces.Length > 0 ? faces[option % faces.Length] : new CardFace { title = "카드", description = "" }, a.shapes);
+                if (a.palette != null) view.SetLitHue(MonolithStyle.HueDelta(a.palette.FighterBody(0), a.palette.FighterBody(picker)));
+                view.SetEntrance(0, Color.white, float.NegativeInfinity);
                 int hovered = a.rewardPreviewHover;
                 CardPickLayout.HoverTargets(option, hovered, -1, hovered >= 0, out float lit, out float silhouette);
                 view.SetDepth(CardPickStage.DepthFor(box.maxY - box.minY, tallest, shortest, settings.depthDarken));
@@ -127,7 +135,7 @@ namespace Knockbox.EditorTools
             state.views.Clear();
         }
 
-        static void Clear(MapAuthoring a)
+        public static void Clear(MapAuthoring a)
         {
             if (a is object && states.TryGetValue(a, out var state)) Clear(state);
             states.Remove(a);

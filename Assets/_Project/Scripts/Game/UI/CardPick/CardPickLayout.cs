@@ -15,6 +15,16 @@ namespace Knockbox.Game.UI
             Mathf.Abs(heightA - heightB) > 1e-3f ? heightA > heightB
             : Mathf.Abs(distanceA - distanceB) > 1e-3f ? distanceA < distanceB : indexA < indexB;
 
+        // Rank by authored stele index (left, middle, right). A P2 mirror follows the same stones.
+        static readonly int[,] authoredRanks = { {0,1,2}, {0,2,1}, {1,0,2}, {2,0,1}, {1,2,0}, {2,1,0} };
+        public static bool RisesBefore(Maps.RewardRiseOrder order, float heightA, float distanceA, int indexA, float heightB, float distanceB, int indexB)
+        {
+            int sequence = (int)order - 1;
+            if (sequence >= 0 && sequence < authoredRanks.GetLength(0) && indexA >= 0 && indexA < 3 && indexB >= 0 && indexB < 3)
+                return authoredRanks[sequence,indexA] < authoredRanks[sequence,indexB];
+            return RisesBefore(heightA, distanceA, indexA, heightB, distanceB, indexB);
+        }
+
         /// <summary>화면 왼쪽부터 선택지 0, 1, 2… 순서가 되도록 모놀리스마다 선택지 번호를 준다. 쓰지 않는 칸은 -1.</summary>
         public static void AssignOptions(float[] placedX, int optionCount, int[] options)
         {

@@ -12,6 +12,9 @@ namespace Knockbox.Presentation
         readonly Color[] colors;
         bool colorsDirty;
         public int Count { get; private set; }
+        public int Capacity => vertices.Length / 4;
+        // Up to three edges of a rectangle face away from an exterior light.
+        public const int MaxExteriorBoxQuads = 3;
 
         public ProjectedShadowMesh(GameObject owner, int capacity, Material material, int order)
         {
@@ -42,6 +45,19 @@ namespace Knockbox.Presentation
         public void SetMaterial(Material material) => renderer.sharedMaterial = material;
         public void Begin() => Count = 0;
 
+        // Fill the pillar footprint with the same lit background before its translucent sprite is drawn.
+        public void BoxFace(Vector2 center, Vector2 half, float angle)
+        {
+            var axis = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+            var x = axis * half.x;
+            var y = new Vector2(-axis.y, axis.x) * half.y;
+            int first = Count++ * 4;
+            vertices[first] = center - x - y;
+            vertices[first + 1] = center + x - y;
+            vertices[first + 2] = center + x + y;
+            vertices[first + 3] = center - x + y;
+        }
+
         /// <summary>마지막에 넣은 그림자 하나의 진하기(0~1, 기본 1). 셰이더가 정점 알파로 그림자 어둡기를 줄인다.</summary>
         public void SetLastStrength(float strength)
         {
@@ -54,17 +70,35 @@ namespace Knockbox.Presentation
                 var c = colors[q + k]; c.a = a; colors[q + k] = c; colorsDirty = true;
             }
         }
-        public void Box(Vector2 center, Vector2 half, float angle, Vector2 light, float reach)
+        public void Box(Vector2 center, Vector2 half, float angle, Vector2 light, float reach, bool excludeInterior = false)
         {
             var u = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
             var v = new Vector2(-u.y, u.x);
             Vector2 delta = light - center;
-            if (Mathf.Abs(Vector2.Dot(delta, u)) <= half.x && Mathf.Abs(Vector2.Dot(delta, v)) <= half.y) return;
+            float lightX = Vector2.Dot(delta, u), lightY = Vector2.Dot(delta, v);
+            if (Mathf.Abs(lightX) <= half.x && Mathf.Abs(lightY) <= half.y) return;
             var hx = u * half.x; var hy = v * half.y;
-            var left = center - hx - hy; var right = left;
-            Consider(light, center + hx - hy, ref left, ref right);
-            Consider(light, center + hx + hy, ref left, ref right);
-            Consider(light, center - hx + hy, ref left, ref right);
+            var bl = center - hx - hy; var br = center + hx - hy;
+            var tl = center - hx + hy; var tr = center + hx + hy;
+            if (excludeInterior)
+            {
+                // Rays exit the body through these edges. Joining just the two tangent corners
+                // would start the shadow on a diagonal visible through a translucent sprite.
+                if (lightX > -half.x) ProjectEdge(bl, tl, light, reach);
+                if (lightX < half.x) ProjectEdge(tr, br, light, reach);
+                if (lightY > -half.y) ProjectEdge(br, bl, light, reach);
+                if (lightY < half.y) ProjectEdge(tl, tr, light, reach);
+                return;
+            }
+            var left = bl; var right = bl;
+            Consider(light, br, ref left, ref right);
+            Consider(light, tr, ref left, ref right);
+            Consider(light, tl, ref left, ref right);
+            ProjectEdge(left, right, light, reach);
+        }
+
+        void ProjectEdge(Vector2 left, Vector2 right, Vector2 light, float reach)
+        {
             int q = Count++ * 4;
             vertices[q] = left; vertices[q + 1] = right;
             vertices[q + 2] = right + (right - light).normalized * reach;
@@ -77,9 +111,7 @@ namespace Knockbox.Presentation
             if(polygon.Contains(new Knockbox.Simulation.Vec2(light.x,light.y)))return;
             var p=polygon.Point(0);Vector2 left=new Vector2(p.X,p.Y),right=left;
             for(int i=1;i<polygon.Count;i++){p=polygon.Point(i);Consider(light,new Vector2(p.X,p.Y),ref left,ref right);}
-            int q=Count++*4;vertices[q]=left;vertices[q+1]=right;
-            vertices[q+2]=right+(right-light).normalized*reach;vertices[q+3]=left+(left-light).normalized*reach;
-            SetLastStrength(1f);
+            ProjectEdge(left, right, light, reach);
         }
 
         /// <summary>
@@ -98,11 +130,7 @@ namespace Knockbox.Presentation
                 if (i > 0) Consider(light, a, ref left, ref right);
             }
             if (inside) return false;
-            int q = Count++ * 4;
-            vertices[q] = left; vertices[q + 1] = right;
-            vertices[q + 2] = right + (right - light).normalized * reach;
-            vertices[q + 3] = left + (left - light).normalized * reach;
-            SetLastStrength(1f);
+            ProjectEdge(left, right, light, reach);
             return true;
         }
 

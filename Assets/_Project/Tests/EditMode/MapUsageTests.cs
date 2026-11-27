@@ -102,7 +102,9 @@ namespace Knockbox.Tests.EditMode
                 so.FindProperty("startOnAwake").boolValue = false;
                 so.FindProperty("mapCatalog").objectReferenceValue = AssetDatabase.LoadAssetAtPath<MapCatalog>("Assets/_Project/Data/Maps/GameMaps.asset");
                 so.FindProperty("arenaName").stringValue = MatchRunner.RegisteredMapsName;
-                so.FindProperty("resultsMap").objectReferenceValue = AssetDatabase.LoadAssetAtPath<MapDefinition>(LobbyPath);
+                var lobby = AssetDatabase.LoadAssetAtPath<MapDefinition>(LobbyPath);
+                so.FindProperty("resultsMap").objectReferenceValue = lobby;
+                so.FindProperty("lobbyMap").objectReferenceValue = lobby;
                 so.ApplyModifiedPropertiesWithoutUndo();
                 runner.FrontendEnabled = true;
                 Assert.Throws<InvalidOperationException>(() => runner.PrepareMatchArenas(runner.CreateConfig()), "로비 용도 맵을 결과 공간에 연결하면 거절");
@@ -111,8 +113,16 @@ namespace Knockbox.Tests.EditMode
                 Assert.IsTrue(runner.IsAuthoringPreview);
                 Assert.AreEqual(MapUsage.Results, runner.PreviewUsage);
                 var arenas = runner.PrepareMatchArenas(runner.CreateConfig());
-                Assert.AreEqual(results.MatchName, arenas[arenas.Length - 1].Name);
-                Assert.AreEqual(runner.MapCatalog.Maps.Count + 1, arenas.Length, "경기 맵은 등록 목록 그대로");
+                Assert.AreEqual(results.MatchName, arenas[arenas.Length - 2].Name);
+                Assert.AreEqual(lobby.MatchName, arenas[arenas.Length - 1].Name);
+                Assert.AreEqual(runner.MapCatalog.Maps.Count + 2, arenas.Length, "경기 맵은 등록 목록 그대로");
+                foreach (var space in new[] { lobby, results })
+                {
+                    var actual = runner.GetMeta(space.MatchName);
+                    Assert.AreSame(space.Metadata().MapTheme, actual.MapTheme);
+                    Assert.IsTrue(actual.HasLight);
+                    Assert.AreEqual(space.Metadata().Light, actual.Light);
+                }
             }
             finally { UnityEngine.Object.DestroyImmediate(go); }
         }

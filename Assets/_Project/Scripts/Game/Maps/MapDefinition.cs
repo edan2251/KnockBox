@@ -95,8 +95,9 @@ namespace Knockbox.Game.Maps
         /// <summary>결과 글자 틀 맵(없으면 결과 글자를 그리지 않는다).</summary>
         public MapDefinition ResultGlyphs=>resultGlyphs;
         /// <summary>용도에 따른 두 발 위치의 뜻(제작기 표시용).</summary>
-        public string SpotLabel(int player)=>Usage==MapUsage.Results?(player==0?"승자 자리(시상대 위)":"패자 자리")
-            :Usage==MapUsage.Lobby?"P"+(player+1)+" 입장·재등장 자리":"P"+(player+1)+" 시작 위치";
+        public string SpotLabel(int player)=>SpotLabel(Usage,player);
+        public static string SpotLabel(MapUsage purpose,int player)=>purpose==MapUsage.Results?(player==0?"승자 자리(시상대 위)":"패자 자리")
+            :purpose==MapUsage.Lobby?"P"+(player+1)+" 입장·재등장 자리":"P"+(player+1)+" 시작 위치";
         public string Id=>stableId;
         public string DisplayName=>displayName;
         public string MatchName=>preservedBaseline?"Brawl":"map:"+stableId;
@@ -156,7 +157,8 @@ namespace Knockbox.Game.Maps
             }
             return arena.WithProps(props).WithGraphRopes(graph.ToArray());
         }
-        public List<string> Validate(float bodySize=.72f)
+        public List<string> Validate(float bodySize=.72f) => Validate(bodySize, null);
+        public List<string> Validate(float bodySize, Action<string,string> locate)
         {
             var errors=new List<string>();
             if(mapTheme!=null)errors.AddRange(mapTheme.Validate());
@@ -166,6 +168,7 @@ namespace Knockbox.Game.Maps
             var ids=new HashSet<string>(StringComparer.Ordinal);
             for(int i=0;i<boxes.Length;i++)
             {
+                int start=errors.Count;
                 var b=boxes[i];
                 if(string.IsNullOrEmpty(b.id)||!ids.Add(b.id))errors.Add("도형 내부 ID가 없거나 중복됩니다. 순서: "+i);
                 if(!Finite(b.minX)||!Finite(b.minY)||!Finite(b.maxX)||!Finite(b.maxY)||b.maxX<=b.minX||b.maxY<=b.minY)errors.Add("도형 위치 또는 크기가 잘못됐습니다. 순서: "+i);
@@ -176,16 +179,18 @@ namespace Knockbox.Game.Maps
                     try{var shape=b.ToBox();if(shape.MinX!=b.minX||shape.MinY!=b.minY||shape.MaxX!=b.maxX||shape.MaxY!=b.maxY)errors.Add("꼭짓점과 지형 범위가 다릅니다. 순서: "+i);}
                     catch(ArgumentException e){errors.Add("지형 "+i+": "+e.Message);}
                 }
+                Locate(errors,start,b.id,locate);
             }
             if(errors.Count>0)return errors;
             if(PhysicalBoxCount>PropState.Capacity)errors.Add("물리 상자는 최대 "+PropState.Capacity+"개입니다.");
             for(int i=0;i<PhysicalBoxCount;i++)
             {
                 var b=physicalBoxes[i];var bounds=b.Bounds;
+                int start=errors.Count;
                 if(string.IsNullOrEmpty(b.id)||!ids.Add(b.id))errors.Add("물리 상자 ID가 없거나 중복됩니다. 순서: "+i);
                 if(!Finite(b.center.x)||!Finite(b.center.y)||!Finite(b.size.x)||!Finite(b.size.y)
                     ||b.size.x<=0||b.size.y<=0||!Finite(b.mass)||b.mass<=0)
-                {errors.Add("물리 상자 위치·크기·질량이 잘못됐습니다. 순서: "+i);continue;}
+                {errors.Add("물리 상자 위치·크기·질량이 잘못됐습니다. 순서: "+i);Locate(errors,start,b.id,locate);continue;}
                 if(b.connector && (b.playerPassThrough || !Finite(b.connectorSpeedLoss) || b.connectorSpeedLoss<0 || b.connectorSpeedLoss>1))
                     errors.Add("연결 상자는 플레이어 통과를 끄고 관통 감속을 0~100%로 지정해주세요. 순서: "+i);
                 float inset=boundary?1:0;
@@ -201,12 +206,14 @@ namespace Knockbox.Game.Maps
                 for(int j=0;j<i;j++)if(Overlaps(bounds,physicalBoxes[j].Bounds)
                     &&!(physicalBoxes[i].scoreSlot!=0&&physicalBoxes[i].scoreSlot==physicalBoxes[j].scoreSlot&&physicalBoxes[i].scoreDigit!=physicalBoxes[j].scoreDigit))
                     {errors.Add("물리 상자가 서로 겹칩니다. 순서: "+j+" / "+i);break;}
+                Locate(errors,start,b.id,locate);
             }
             if(RopeCount>GraphRope.Capacity)errors.Add("로프는 최대 "+GraphRope.Capacity+"개입니다.");
             var targets=new HashSet<string>(StringComparer.Ordinal);
             for(int i=0;i<RopeCount;i++)
             {
                 var rope=ropes[i];
+                int start=errors.Count;
                 if(string.IsNullOrEmpty(rope.id)||!ids.Add(rope.id))errors.Add("로프 ID가 없거나 중복됩니다. 순서: "+i);
                 if(string.IsNullOrEmpty(rope.boxId)||(!rope.graph&&!targets.Add(rope.boxId)))errors.Add("상자 하나에는 로프 하나만 연결할 수 있습니다. 순서: "+i);
                 int target=Array.FindIndex(physicalBoxes??Array.Empty<MapPhysicalBox>(),b=>b.id==rope.boxId);
@@ -255,10 +262,12 @@ namespace Knockbox.Game.Maps
                         errors.Add("Rope_"+i+": 줄 길이 "+rope.length.ToString("0.###")+" / 두 점 거리 "+distance.ToString("0.###")
                             +". 짧은 로프 길이 맞추기를 눌러주세요.");
                 }
+                Locate(errors,start,rope.id,locate);
             }
             for(int p=0;p<2;p++)
             {
                 var s=Spawn(p);float h=bodySize*.5f;
+                int start=errors.Count;
                 if(!Finite(s.x)||!Finite(s.y)||Mathf.Abs(s.x)+h>columns*.5f||s.y< -rows*.5f||s.y+bodySize>rows*.5f)errors.Add("P"+(p+1)+" 시작 위치가 경기장 밖입니다.");
                 foreach(var b in boxes)
                     if(b.kind!=TerrainKind.OneWay && Overlaps(new MapBox{minX=s.x-h,maxX=s.x+h,minY=s.y,maxY=s.y+bodySize},b))
@@ -266,22 +275,32 @@ namespace Knockbox.Game.Maps
                 var body=new MapBox{minX=s.x-h,maxX=s.x+h,minY=s.y,maxY=s.y+bodySize};
                 for(int i=0;i<PhysicalBoxCount;i++)if(!physicalBoxes[i].playerPassThrough && Overlaps(body,physicalBoxes[i].Bounds))
                     {errors.Add("P"+(p+1)+" 시작 위치가 물리 상자와 겹칩니다: "+i);break;}
+                Locate(errors,start,p==0?"@P1":"@P2",locate);
             }
-            if(Vector2.Distance(spawn0,spawn1)<bodySize)errors.Add("양쪽 시작 위치가 겹칩니다.");
-            if(rewardMap)errors.AddRange(ValidateReward(bodySize));
-            if(IsSpaceMap)errors.AddRange(ValidateSpace(bodySize));
+            if(Vector2.Distance(spawn0,spawn1)<bodySize){errors.Add("양쪽 시작 위치가 겹칩니다.");locate?.Invoke(errors[errors.Count-1],"@P2");}
+            if(rewardMap)errors.AddRange(ValidateReward(bodySize,locate));
+            if(IsSpaceMap)errors.AddRange(ValidateSpace(bodySize,locate));
             return errors;
+        }
+        static void Locate(List<string> errors,int start,string id,Action<string,string> locate)
+        {
+            if(locate==null)return;
+            for(int i=start;i<errors.Count;i++)locate(errors[i],id);
         }
         /// <summary>
         /// 로비·결과 공간 맵 규칙(CP4): 물리 상자·로프 없음(재등장·결과 기록 단순화), 두 자리 위에서 떨어지는 시작 위치가 지형에 막히지 않음,
         /// 결과 공간의 시상대 지정이 있으면 그 지형이 있고 승자 자리가 그 윗면 위.
         /// </summary>
-        List<string> ValidateSpace(float bodySize)
+        List<string> ValidateSpace(float bodySize,Action<string,string> locate)
         {
             var errors=new List<string>();
             string what=Usage==MapUsage.Lobby?"로비 맵":"결과 공간 맵";
             // 결과 공간은 점수 숫자 발판(2026-11-20, 로프로 매단 물리 상자)을 위해 물리 상자·로프를 허용한다(로비는 그대로 금지).
-            if(Usage==MapUsage.Lobby&&(PhysicalBoxCount>0||RopeCount>0))errors.Add(what+"에는 물리 상자·로프를 두지 않습니다.");
+            if(Usage==MapUsage.Lobby&&(PhysicalBoxCount>0||RopeCount>0))
+            {
+                errors.Add(what+"에는 물리 상자·로프를 두지 않습니다.");
+                locate?.Invoke(errors[errors.Count-1],PhysicalBoxCount>0?physicalBoxes[0].id:ropes[0].id);
+            }
             if(Usage==MapUsage.Results)
             {
                 ResultGlyphLibrary library=null;
@@ -299,10 +318,12 @@ namespace Knockbox.Game.Maps
             for(int p=0;p<2;p++)
             {
                 var s=Spawn(p);
+                int first=errors.Count;
                 float y=Mathf.Max(s.y,Mathf.Min(s.y+CardCollectionRules.ResultsDropHeight,top));
                 var start=new MapBox{minX=s.x-h,maxX=s.x+h,minY=y,maxY=y+bodySize};
                 foreach(var b in boxes)
                     if(b.kind!=TerrainKind.OneWay&&Overlaps(start,b)){errors.Add(SpotLabel(p)+" 위가 지형("+b.id+")에 막혀 떨어질 수 없습니다. 자리 위쪽을 비워 주세요.");break;}
+                Locate(errors,first,p==0?"@P1":"@P2",locate);
             }
             if(Usage==MapUsage.Results&&!string.IsNullOrEmpty(podiumBoxId))
             {
@@ -311,7 +332,7 @@ namespace Knockbox.Game.Maps
                 else
                 {
                     var b=boxes[index];
-                    if(Mathf.Abs(spawn0.y-b.maxY)>.05f||spawn0.x<b.minX||spawn0.x>b.maxX)errors.Add("승자 자리(P1 시작 위치)가 시상대 윗면 위에 있어야 합니다.");
+                    if(Mathf.Abs(spawn0.y-b.maxY)>.05f||spawn0.x<b.minX||spawn0.x>b.maxX){errors.Add("승자 자리(P1 시작 위치)가 시상대 윗면 위에 있어야 합니다.");locate?.Invoke(errors[errors.Count-1],"@P1");}
                 }
             }
             return errors;
@@ -319,7 +340,7 @@ namespace Knockbox.Game.Maps
         /// <summary>보상 맵 규칙: 비석 3개, 볼록 다각형, 바닥 위에 섬, 서로·패자 자리와 겹치지 않음, 카드 면이 들어갈 최소 크기.</summary>
         public const int RewardSteleCount=3;
         public const float RewardMinHeight=10f,RewardMinWidth=4.5f;
-        List<string> ValidateReward(float bodySize)
+        List<string> ValidateReward(float bodySize,Action<string,string> locate)
         {
             var errors=new List<string>();
             int count=SteleCount;
@@ -328,10 +349,11 @@ namespace Knockbox.Game.Maps
             for(int i=0;i<count;i++)
             {
                 var s=steles[i];string who="비석 "+(i+1);
-                if(s.vertices==null||s.vertices.Length<3){errors.Add(who+": 꼭짓점이 없습니다.");continue;}
+                int first=errors.Count;
+                if(s.vertices==null||s.vertices.Length<3){errors.Add(who+": 꼭짓점이 없습니다.");Locate(errors,first,s.id,locate);continue;}
                 MapBox box;
                 try{box=s.ToBox();box.ToBox();}
-                catch(ArgumentException e){errors.Add(who+": "+e.Message);continue;}
+                catch(ArgumentException e){errors.Add(who+": "+e.Message);Locate(errors,first,s.id,locate);continue;}
                 if(box.maxY-box.minY<RewardMinHeight)errors.Add(who+": 높이가 "+RewardMinHeight+"보다 낮아 그림 영역이 부족합니다.");
                 if(box.maxX-box.minX<RewardMinWidth)errors.Add(who+": 폭이 "+RewardMinWidth+"보다 좁아 글자가 너무 작아집니다.");
                 bool grounded=false;
@@ -342,6 +364,7 @@ namespace Knockbox.Game.Maps
                 var stand=new MapBox{minX=loserStand.x-bodySize*.5f,maxX=loserStand.x+bodySize*.5f,minY=loserStand.y,maxY=loserStand.y+bodySize};
                 if(Overlaps(stand,box))errors.Add(who+": 패자 자리와 겹칩니다.");
                 shapes.Add(box);
+                Locate(errors,first,s.id,locate);
             }
             return errors;
         }
@@ -361,12 +384,46 @@ namespace Knockbox.Game.Maps
             return true;
         }
 #if UNITY_EDITOR
+        public void SetAuthoringInfo(string title, int width, int height, MapUsage purpose, string podium)
+        {
+            if (preservedBaseline) throw new InvalidOperationException("보호된 원본은 사본으로 저장하세요.");
+            if (string.IsNullOrWhiteSpace(title) || width < 4 || height < 4 || !Enum.IsDefined(typeof(MapUsage), purpose))
+                throw new ArgumentException("맵 이름과 4 이상인 가로·세로 칸 수를 입력하세요.");
+            displayName = title.Trim();
+            columns = width;
+            rows = height;
+            rewardMap = purpose == MapUsage.Reward;
+            SetUsage(rewardMap ? MapUsage.Match : purpose, podium);
+        }
+
+        /// <summary>보상 무대는 패자 발 기준 오프셋, 다른 맵은 경기장 좌표로 조명을 저장한다.</summary>
+        public Vector2 ReadAuthoredLight()
+        {
+            if(!IsRewardMap)return light;
+            var settings=reward??new RewardStageSettings();
+            return new Vector2(settings.lightOffsetX,settings.lightHeight);
+        }
+
+        public void SetAuthoredLight(Vector2 value)
+        {
+            if(preservedBaseline)throw new InvalidOperationException("기존 Brawl은 보호됩니다. 사본을 편집해주세요.");
+            if(!Finite(value.x)||!Finite(value.y))throw new ArgumentException("조명 좌표에 유한한 숫자를 입력하세요.");
+            if(!IsRewardMap){light=value;return;}
+            Reward.lightOffsetX=value.x;
+            Reward.lightHeight=value.y;
+        }
+
+        public void SetMapTheme(Knockbox.Presentation.MapThemeSettings value)
+        {
+            if(preservedBaseline)throw new InvalidOperationException("기존 Brawl은 보호됩니다. 사본을 편집해주세요.");
+            mapTheme=value?.Copy()??new Knockbox.Presentation.MapThemeSettings();
+        }
+
         public void Import(ArenaDef source,ArenaMeta meta,string id,string title,bool baseline=false)
         {
             if(source.PropCount!=0)throw new NotSupportedException("기존 텍스트 맵의 구조물 자동 가져오기는 지원하지 않습니다. 제작기에서 물리 상자를 배치해주세요.");
             // Definitions own their serialized theme; importing must not alias another map's settings.
-            mapTheme=meta.MapTheme==null?new Knockbox.Presentation.MapThemeSettings()
-                :JsonUtility.FromJson<Knockbox.Presentation.MapThemeSettings>(JsonUtility.ToJson(meta.MapTheme));
+            mapTheme=meta.MapTheme?.Copy()??new Knockbox.Presentation.MapThemeSettings();
             physicalBoxes=Array.Empty<MapPhysicalBox>();ropes=Array.Empty<MapRope>();
             stableId=id;displayName=title;preservedBaseline=baseline;revision=1;
             columns=source.Columns;rows=source.Rows;boundary=source.HasBoundary;

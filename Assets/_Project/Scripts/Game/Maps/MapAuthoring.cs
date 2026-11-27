@@ -7,6 +7,17 @@ namespace Knockbox.Game.Maps
     /// <summary>Scene authoring references. Saving/registration/test launch are explicit editor commands.</summary>
     public sealed class MapAuthoring : MonoBehaviour
     {
+#if UNITY_EDITOR
+        // The editor tools draw on the real Game view while this workspace is playing.
+        public event Action DrawWorkbench;
+        public const string WorkbenchTrialKey = "Knockbox.MapAuthoring.WorkbenchTrial";
+        public const string RehearsalLobbyKey = "Knockbox.MapAuthoring.RehearsalLobby";
+        public const string RehearsalArenaKey = "Knockbox.MapAuthoring.RehearsalArena";
+        void OnGUI()
+        {
+            if (Application.isPlaying) DrawWorkbench?.Invoke();
+        }
+#endif
         public MapDefinition definition;
         public MapCatalog catalog;
         public Transform terrainRoot,spawn0,spawn1;
@@ -131,7 +142,16 @@ namespace Knockbox.Game.Maps
             foreach(var h in handles)ropes[h.Order]=h.Read();return ropes;
         }
 #if UNITY_EDITOR
-        public void MarkLoaded(){loadedId=definition.Id;loadedGeometry=definition.ToArena().ComputeGeometryChecksum();}
+        public void MarkLoaded()
+        {
+            loadedId=definition!=null?definition.Id:"";
+            loadedGeometry=definition!=null?definition.ToArena().ComputeGeometryChecksum():0;
+        }
+        public void MarkIncompletePlacement()
+        {
+            loadedId=definition.Id;
+            loadedGeometry=0;
+        }
         public void MarkRewardLoaded(bool loaded)=>loadedReward=loaded;
 #endif
     }

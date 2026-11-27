@@ -30,14 +30,42 @@ namespace Knockbox.EditorTools
         public static void Cancel(){active=null;first=second=null;warning=null;SceneView.RepaintAll();}
         public static Vector2[] Boundary(MapBox b)=>b.IsPolygon?(Vector2[])b.vertices.Clone():new[]{new Vector2(b.minX,b.minY),new Vector2(b.maxX,b.minY),new Vector2(b.maxX,b.maxY),new Vector2(b.minX,b.maxY)};
         public static Vector2 ClosestBoundary(MapBox b,Vector2 point)
+            => ClosestBoundary(Boundary(b),point,out _,out _);
+
+        static Vector2 ClosestBoundary(Vector2[] vertices, Vector2 point, out Vector2 start, out Vector2 end)
         {
-            var vertices=Boundary(b);Vector2 nearest=vertices[0];float distance=float.MaxValue;
+            Vector2 nearest=start=end=vertices[0];float distance=float.MaxValue;
             for(int i=0;i<vertices.Length;i++)
             {
-                var a=vertices[i];var edge=vertices[(i+1)%vertices.Length]-a;float t=Mathf.Clamp01(Vector2.Dot(point-a,edge)/edge.sqrMagnitude);
-                var p=a+edge*t;float d=(p-point).sqrMagnitude;if(d<distance){nearest=p;distance=d;}
+                var a=vertices[i];var b=vertices[(i+1)%vertices.Length];var edge=b-a;
+                if(edge.sqrMagnitude<=0)continue;
+                float t=Mathf.Clamp01(Vector2.Dot(point-a,edge)/edge.sqrMagnitude);
+                var p=a+edge*t;float d=(p-point).sqrMagnitude;if(d<distance){nearest=p;distance=d;start=a;end=b;}
             }
             return nearest;
+        }
+        public static bool TryPickBoundary(MapBox box, Vector2 pointer, float reach, bool snap, float step, out Vector2 point)
+        {
+            point = ClosestBoundary(Boundary(box), pointer, out var a, out var b);
+            if (Vector2.Distance(pointer, point) > reach) return false;
+            if (!snap) return true;
+            var corner = (pointer - a).sqrMagnitude <= (pointer - b).sqrMagnitude ? a : b;
+            var middle = (a + b) * .5f;
+            // At low zoom the cursor can cover several grid intervals. Keep neighboring stops selectable.
+            float featureReach = Mathf.Max(.001f, step) * .45f;
+            if (Vector2.Distance(pointer, corner) <= Mathf.Min(reach * .75f, featureReach)) { point = corner; return true; }
+            if (Vector2.Distance(pointer, middle) <= Mathf.Min(reach * .6f, featureReach)) { point = middle; return true; }
+
+            // Independent XY rounding can put a point outside a sloped face. Intersect the face
+            // with the nearest horizontal and vertical grid lines, then choose the closer crossing.
+            var edge = b - a;
+            Vector2 crossingX = corner, crossingY = corner;
+            if (Mathf.Abs(edge.x) > 1e-6f)
+                crossingX = Vector2.Lerp(a, b, (MapPlacementSnap.Grid(point.x, step) - a.x) / edge.x);
+            if (Mathf.Abs(edge.y) > 1e-6f)
+                crossingY = Vector2.Lerp(a, b, (MapPlacementSnap.Grid(point.y, step) - a.y) / edge.y);
+            point = (point - crossingX).sqrMagnitude <= (point - crossingY).sqrMagnitude ? crossingX : crossingY;
+            return true;
         }
         public static MapBox Preview(MapBox box,Vector2 a,Vector2 b,bool left)
         {
@@ -98,7 +126,7 @@ namespace Knockbox.EditorTools
                     if(GUILayout.Button("두 점 절단 시작"))Begin(handle);
                 return;
             }
-            EditorGUILayout.HelpBox("Scene 뷰의 경계에서 두 점을 클릭하세요. 꼭짓점·변 중간 가까이는 자동으로 맞춥니다. 초록 영역을 남기고 빨강 영역을 제거합니다. Esc: 취소",MessageType.Info);
+            EditorGUILayout.HelpBox("경계에서 두 점을 클릭하세요. 격자 스냅을 켜면 꼭짓점·변 중앙·격자선에 맞춥니다. 초록 영역을 남기고 빨강 영역을 제거합니다. Esc로 취소합니다.",MessageType.Info);
             if(GUILayout.Button("남길 쪽 바꾸기")){keepLeft=!keepLeft;SceneView.RepaintAll();}
             if(GUILayout.Button("두 점 다시 지정")){first=second=null;warning=null;SceneView.RepaintAll();}
             MapBox preview=default;bool valid=false;
@@ -113,7 +141,7 @@ namespace Knockbox.EditorTools
             if(!IsActive(handle))return;var e=Event.current;
             if(e.type==EventType.KeyDown&&e.keyCode==KeyCode.Escape){Cancel();e.Use();return;}
             HandleUtility.AddDefaultControl(GUIUtility.GetControlID(FocusType.Passive));
-            var box=handle.Read();var boundary=Boundary(box);
+            var box=handle.Read();
             if(first.HasValue&&second.HasValue)
             {
                 DrawRegion(box,first.Value,second.Value,keepLeft,new Color(.1f,1,.3f,.22f));
@@ -122,20 +150,17 @@ namespace Knockbox.EditorTools
             }
             var ray=HandleUtility.GUIPointToWorldRay(e.mousePosition);
             if(Mathf.Abs(ray.direction.z)<1e-6f)return;
-            Vector2 mouse=ray.GetPoint(-ray.origin.z/ray.direction.z);Vector2 nearest=ClosestBoundary(box,mouse);
-            float nearPixels=Vector2.Distance(HandleUtility.WorldToGUIPoint(nearest),e.mousePosition);
-            foreach(var v in boundary)
-                if(Vector2.Distance(HandleUtility.WorldToGUIPoint(v),e.mousePosition)<12){nearest=v;nearPixels=0;break;}
-            if(nearPixels>0)for(int i=0;i<boundary.Length;i++)
-            {
-                var mid=(boundary[i]+boundary[(i+1)%boundary.Length])*.5f;
-                if(Vector2.Distance(HandleUtility.WorldToGUIPoint(mid),e.mousePosition)<10){nearest=mid;nearPixels=0;break;}
-            }
+            Vector2 mouse=ray.GetPoint(-ray.origin.z/ray.direction.z);
+            var outside=HandleUtility.GUIPointToWorldRay(e.mousePosition+Vector2.right*16);
+            if(Mathf.Abs(outside.direction.z)<1e-6f)return;
+            float reach=Vector2.Distance(mouse,outside.GetPoint(-outside.origin.z/outside.direction.z));
+            var authoring=handle.GetComponentInParent<MapAuthoring>();
+            bool picked=TryPickBoundary(box,mouse,reach,authoring!=null&&authoring.gridSnap,authoring!=null?authoring.gridStep:1,out var nearest);
             Handles.color=Color.cyan;
-            if(nearPixels<16)Handles.DrawSolidDisc(nearest,Vector3.forward,HandleUtility.GetHandleSize(nearest)*.045f);
+            if(picked)Handles.DrawSolidDisc(nearest,Vector3.forward,HandleUtility.GetHandleSize(nearest)*.045f);
             if(first.HasValue)Handles.DrawSolidDisc(first.Value,Vector3.forward,HandleUtility.GetHandleSize(first.Value)*.045f);
             if(second.HasValue)Handles.DrawSolidDisc(second.Value,Vector3.forward,HandleUtility.GetHandleSize(second.Value)*.045f);
-            if(e.type==EventType.MouseDown&&e.button==0&&!e.alt&&nearPixels<16&&!second.HasValue)
+            if(e.type==EventType.MouseDown&&e.button==0&&!e.alt&&picked&&!second.HasValue)
             {if(!first.HasValue)first=nearest;else second=nearest;e.Use();UnityEditorInternal.InternalEditorUtility.RepaintAllViews();}
             if(e.type==EventType.MouseMove)SceneView.RepaintAll();
         }

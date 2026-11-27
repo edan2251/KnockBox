@@ -481,12 +481,7 @@ namespace Knockbox.Game
                 rules = RuleSet.Brawl;
             }
 #if UNITY_EDITOR
-            string testMapGuid=UnityEditor.SessionState.GetString("Knockbox.MapAuthoring.TestMap", "");
-            if(!string.IsNullOrEmpty(testMapGuid) && gameObject.scene.name=="Main")
-            {
-                var trial=UnityEditor.AssetDatabase.LoadAssetAtPath<Maps.MapDefinition>(UnityEditor.AssetDatabase.GUIDToAssetPath(testMapGuid));
-                ConfigureAuthoringPreview(trial);
-            }
+            ReadAuthoringPreview();
 #endif
             if (startOnAwake && World == null)
                 StartNewMatch();

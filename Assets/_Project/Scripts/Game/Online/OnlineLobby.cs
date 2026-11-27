@@ -47,8 +47,14 @@ namespace Knockbox.Game.Online
         public void StartLobbyPreview()
         {
             CancelPendingConnection();
-            var config = Runner.CreateConfig();
-            Runner.StartSoloLobby(config, Runner.PrepareMatchArenas(config), (uint)Environment.TickCount | 1u);
+#if UNITY_EDITOR
+            if (Runner.IsAuthoringRehearsal) Runner.StartAuthoringRehearsal();
+            else
+#endif
+            {
+                var config = Runner.CreateConfig();
+                Runner.StartSoloLobby(config, Runner.PrepareMatchArenas(config), (uint)Environment.TickCount | 1u);
+            }
             open=false;
             Runner.MenuInputBlocked=false;
             Runner.Running=true;

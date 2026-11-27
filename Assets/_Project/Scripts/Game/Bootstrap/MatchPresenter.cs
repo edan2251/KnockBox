@@ -339,7 +339,7 @@ namespace Knockbox.Game
             if (ThemeOverride < 0 && world != null && world.InResultsSpace && arena == world.ResultsArena)
                 CurrentTheme = palette.ResultsTheme(CurrentTheme, SimWorld.ResultsWinner(world.State.Match));
             background.Build(arena, CurrentTheme, palette, shapes, light, meta.Shadow);
-            propShadows.SetMaterial(background.ShadowMaterial);
+            propShadows.SetMaterials(background.ShadowMaterial, background.SurfaceBackground);
             fighterShadows.SetMaterial(background.ShadowMaterial);
             // 캐릭터 그림자는 실험 경기에서만(CR-004 D/E 피드백). 이전 장면의 측정 테스트는 그대로 둔다.
             fighterShadows.SetLight(light, runner.BrawlExperiment ? meta.Shadow : 0f);

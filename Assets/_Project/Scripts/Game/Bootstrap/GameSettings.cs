@@ -25,7 +25,7 @@ namespace Knockbox.Game
 
         public static GameSettings Load() => LoadForBuild(Application.buildGUID);
 
-        // 에디터의 buildGUID는 빈 문자열이다. 새 빌드는 다른 키에서 기본 이름으로 시작하고, 같은 빌드의 수정은 유지한다.
+        // buildGUID가 있으면 해당 빌드의 이름을 읽고, 빈 값이면 공통 프로필 키를 사용한다.
         static string NicknameKeyForBuild(string buildGuid) => string.IsNullOrEmpty(buildGuid) ? NicknameKey : NicknameKey + "." + buildGuid;
 
         static GameSettings LoadForBuild(string buildGuid) => new GameSettings

@@ -1,7 +1,9 @@
 using System.Collections;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using Knockbox.Game;
+using Knockbox.Game.Maps;
 using Knockbox.Game.Online;
 using Knockbox.Game.UI;
 using Knockbox.Presentation;
@@ -42,14 +44,49 @@ namespace Knockbox.Tests.PlayMode
         {if(loaded.IsValid()&&loaded.isLoaded)yield return SceneManager.UnloadSceneAsync(loaded);yield return PlayModeSceneScope.OpenEmpty();}
         Button ButtonAt(string path)=>View.Stage.Find(Knockbox.Presentation.SceneObjectName.Path(path)).GetComponent<Button>();
 
+        // Give the real nickname UI a disposable build profile. The editor/player's active preference is never written.
+        sealed class NicknameProfile : System.IDisposable
+        {
+            static readonly MethodInfo loadForBuild = typeof(GameSettings).GetMethod("LoadForBuild", BindingFlags.Static | BindingFlags.NonPublic);
+            static readonly FieldInfo controllerSettings = typeof(FrontendController).GetField("settings", BindingFlags.Instance | BindingFlags.NonPublic);
+            readonly string buildId = "AuthoredMainTest_" + System.Guid.NewGuid().ToString("N");
+            readonly FrontendController owner;
+            readonly GameSettings previous;
+            readonly string key;
+
+            public NicknameProfile(FrontendController owner)
+            {
+                this.owner = owner;
+                previous = (GameSettings)controllerSettings.GetValue(owner);
+                var isolated = Reload();
+                key = (string)typeof(GameSettings).GetField("nicknameKey", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(isolated);
+                isolated.Nickname = "";
+                Bind(isolated);
+            }
+
+            public GameSettings Reload() => (GameSettings)loadForBuild.Invoke(null, new object[] { buildId });
+
+            void Bind(GameSettings profile)
+            {
+                controllerSettings.SetValue(owner, profile);
+                owner.View.Nickname = profile.Nickname;
+                owner.GetComponent<OnlineMatch>().LocalName = profile.Nickname;
+            }
+
+            public void Dispose()
+            {
+                if (owner != null) Bind(previous);
+                PlayerPrefs.DeleteKey(key);
+                PlayerPrefs.Save();
+            }
+        }
+
         [UnityTest]
         public IEnumerator ActualMain_JoinPreviewAndNameEditing_KeepCodeAndSlotSeparate()
         {
-            const string key="Knockbox.Profile.Nickname";
-            string saved=PlayerPrefs.GetString(key, ""); PlayerPrefs.SetString(key, "");
-            try
+            yield return Load();
+            using (var profile = new NicknameProfile(controller))
             {
-                yield return Load();
                 var presenter=runner.GetComponent<MatchPresenter>();
                 ButtonAt("Main_and_lobby/Menu/Start_game").onClick.Invoke();
                 yield return new WaitForSecondsRealtime(2f);
@@ -67,6 +104,7 @@ namespace Knockbox.Tests.PlayMode
                 field.text="보라선수";field.ProcessEvent(Event.KeyboardEvent("return"));field.DeactivateInputField();
                 yield return null;yield return null;
                 Assert.AreEqual("보라선수", presenter.PlayerName(0));Assert.AreEqual("ABCDEFGH",View.CodeInput.text);
+                Assert.AreEqual("보라선수", profile.Reload().Nickname);
                 Assert.IsFalse(runner.GetComponent<OnlineLobby>().Busy); Assert.AreEqual(FrontendScreen.Join,View.Screen);
                 View.Stage.Find("Main_nickname_hit").GetComponent<Button>().onClick.Invoke();yield return null;yield return null;
                 field.text="취소";field.ProcessEvent(Event.KeyboardEvent("escape"));field.DeactivateInputField();yield return null;
@@ -75,7 +113,6 @@ namespace Knockbox.Tests.PlayMode
                 yield return new WaitForSecondsRealtime(.4f);
                 Assert.AreEqual(presenter.Palette.FighterBody(0),presenter.MenuPreviewColor.Value);
             }
-            finally { PlayerPrefs.SetString(key,saved); PlayerPrefs.Save(); }
         }
 
         [UnityTest]
@@ -378,15 +415,13 @@ namespace Knockbox.Tests.PlayMode
         /// <summary>
         /// 메인 화면(2026-11-21): 게임 시작 → 왼쪽에 실제 로비 공간(혼자 로비 월드, 조작 잠김)이 열리고 선수가 떨어져 착지한다.
         /// 머리 위 이름을 눌러 그 자리에서 고치고(확정·Esc 취소), 뒤로 가면 공간이 닫힌 뒤 숨은 연습 월드로 돌아온다.
-        /// 다시 게임 시작 → 연습은 공간이 닫힌 뒤 연습 경기를 시작한다. 저장된 닉네임은 검사 뒤 되돌린다.
+        /// 다시 게임 시작 → 연습은 공간이 닫힌 뒤 연습 경기를 시작한다. 닉네임은 독립된 검사 프로필에서 확인한다.
         /// </summary>
         [UnityTest]
         public IEnumerator ActualMain_StartMenuOpensLobbySpace_NicknameEdits_BackAndPracticeLeave()
         {
-            const string key="Knockbox.Profile.Nickname";
-            string saved=PlayerPrefs.GetString(key,"");
             yield return Load();using var pointer=PlayModeSceneScope.SuspendPointerInput();
-            try
+            using (var profile = new NicknameProfile(controller))
             {
                 var presenter=runner.GetComponent<MatchPresenter>();
                 Assert.IsFalse(View.MenuSpaceActive,"첫 화면에는 공간이 없다");
@@ -401,7 +436,7 @@ namespace Knockbox.Tests.PlayMode
                 hit.GetComponent<Button>().onClick.Invoke();yield return null;yield return null;
                 Assert.IsTrue(field.isFocused);Assert.IsTrue(View.NameInputBusy);
                 field.text="검사이름";field.DeactivateInputField();yield return null;
-                Assert.AreEqual("검사이름",PlayerPrefs.GetString(key,""));Assert.AreEqual("검사이름",presenter.PlayerName(0));
+                Assert.AreEqual("검사이름",profile.Reload().Nickname);Assert.AreEqual("검사이름",presenter.PlayerName(0));
                 Assert.AreEqual("검사이름",View.Points.Label(0).text,"경기 점수판도 같은 이름");
                 hit.GetComponent<Button>().onClick.Invoke();yield return null;yield return null;
                 field.text="취소될이름";field.ProcessEvent(Event.KeyboardEvent("escape"));field.DeactivateInputField();yield return null;
@@ -417,7 +452,6 @@ namespace Knockbox.Tests.PlayMode
                 Assert.AreEqual(FrontendScreen.Hidden,View.Screen,"공간이 닫힌 뒤 연습 경기");Assert.IsFalse(View.MenuSpaceActive);
                 Assert.AreEqual(MatchPhase.Countdown,runner.World.State.Match.Phase);Assert.IsTrue(runner.Running);
             }
-            finally{PlayerPrefs.SetString(key,saved);PlayerPrefs.Save();}
             LogAssert.NoUnexpectedReceived();
         }
         /// <summary>방장 혼자 로비(2026-11-16 CP3): 로비 맵에서 P1만 떨어져 움직이고, P2 자리는 그리지 않는다.</summary>
@@ -657,12 +691,46 @@ namespace Knockbox.Tests.PlayMode
         {
 #if UNITY_EDITOR
             const string key="Knockbox.MapAuthoring.TestMap";
-            UnityEditor.SessionState.SetString(key,UnityEditor.AssetDatabase.AssetPathToGUID("Assets/_Project/Data/Maps/BrawlTrial.asset"));
+            const string path="Assets/_Project/Data/Maps/BrawlTrial.asset";
+            UnityEditor.SessionState.SetString(key,UnityEditor.AssetDatabase.AssetPathToGUID(path));
             try
             {
                 yield return Load();
                 Assert.IsTrue(runner.IsAuthoringPreview);Assert.AreEqual("map:brawl-authoring-trial",runner.World.Arena.Name);
-                Assert.AreEqual(0x483E0206u,runner.World.Arena.ComputeChecksum());
+                var saved = UnityEditor.AssetDatabase.LoadAssetAtPath<MapDefinition>(path).ToArena();
+                Assert.AreEqual(0x483E0206u, saved.ComputeChecksum(), "저장한 원본");
+                var expected = TerrainDestruction.PrepareArena(saved, runner.World.Config);
+                Assert.AreEqual(expected.ComputeChecksum(), runner.World.Arena.ComputeChecksum(), "Main의 경기와 같은 파괴 지형");
+            }
+            finally { UnityEditor.SessionState.EraseString(key); }
+#else
+            Assert.Ignore("Editor map handoff.");yield break;
+#endif
+        }
+        [UnityTest]
+        public IEnumerator AuthoringRewardTrial_UsesChosenCopyAndLetsP1Pick()
+        {
+#if UNITY_EDITOR
+            const string key = "Knockbox.MapAuthoring.TestMap";
+            string guid = UnityEditor.SessionState.GetString(AuthoredMainProbeSetup.RewardKey, "");
+            var reward = UnityEditor.AssetDatabase.LoadAssetAtPath<MapDefinition>(UnityEditor.AssetDatabase.GUIDToAssetPath(guid));
+            Assert.IsNotNull(reward);
+            UnityEditor.SessionState.SetString(key, guid);
+            try
+            {
+                yield return Load();
+                var stage = runner.GetComponent<MatchPresenter>().CardPickStage;
+                Assert.AreEqual(MapUsage.Reward, runner.PreviewUsage);
+                Assert.AreEqual(MatchPhase.SetPick, runner.World.State.Match.Phase);
+                Assert.IsTrue(stage.Active);
+                Assert.AreEqual(reward.MatchName, stage.Arena.Name);
+                Assert.AreNotEqual(reward.MatchName, runner.World.Arena.Name);
+                Assert.AreEqual(0, stage.Picker);
+                controller.ChooseCard(1);
+                runner.StepOnce();
+                runner.StepOnce();
+                Assert.AreEqual(1, runner.World.State.Fighter0.Augments.Count);
+                Assert.AreEqual(CardCollectionRules.FirstCardId + 1, runner.World.State.Fighter0.Augments.Get(0));
             }
             finally { UnityEditor.SessionState.EraseString(key); }
 #else

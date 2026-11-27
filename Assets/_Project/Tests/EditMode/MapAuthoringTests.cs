@@ -123,6 +123,9 @@ namespace Knockbox.Tests.EditMode
         {
             EditorSceneManager.OpenScene(MapAuthoringOperations.ScenePath,OpenSceneMode.Single);
             var a=Object.FindFirstObjectByType<MapAuthoring>();Assert.NotNull(a);
+            // The artist's saved scene may intentionally have a different draft from the map file.
+            a.definition=AssetDatabase.LoadAssetAtPath<MapDefinition>(MapAuthoringOperations.ReferenceFolder+"CP5_Integrated_Trial.asset");
+            MapAuthoringOperations.Open(a);
             var before=a.definition.ToArena();var handles=a.terrainRoot.GetComponentsInChildren<MapBoxHandle>();
             handles[0].transform.SetAsLastSibling();
             var draft=MapAuthoringOperations.Draft(a);

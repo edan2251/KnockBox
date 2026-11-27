@@ -3,6 +3,7 @@ using UnityEngine;
 
 namespace Knockbox.Game.Maps
 {
+    public enum RewardRiseOrder { Automatic, LeftCenterRight, LeftRightCenter, CenterLeftRight, CenterRightLeft, RightLeftCenter, RightCenterLeft }
     /// <summary>보상 맵의 비석 하나: 맵 편집기 상자를 크기 조절·두점자르기한 볼록 다각형(맵 좌표, 반시계).</summary>
     [Serializable]
     public struct RewardStele
@@ -62,6 +63,8 @@ namespace Knockbox.Game.Maps
         [Range(0, 15), Tooltip("호버 쪽으로 몸을 기울이는 각도(도)")] public float leanDegrees = 5f;
         [Range(0, .08f), Tooltip("숨쉬기 크기(세로 비율)")] public float breath = .025f;
         [Header("진입 연출(솟아오름)")]
+        [Tooltip("P1 배치에서 비석이 등장하는 순서. 자동은 높은 비석, 같은 높이면 선수에게 가까운 비석부터입니다.")]
+        public RewardRiseOrder riseOrder = RewardRiseOrder.Automatic;
         [Min(0), Tooltip("선택 단계 시작부터 패자가 위에서 떨어지기 시작할 때까지(초)")] public float loserDropAt = .32f;
         [Min(.1f), Tooltip("패자가 떨어지는 시간(초)")] public float loserDropSeconds = .34f;
         [Min(0), Tooltip("선택 단계 시작부터 첫 비석이 땅속에서 울리기 시작할 때까지(초)")] public float riseAt = .76f;

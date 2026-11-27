@@ -19,6 +19,7 @@ namespace Knockbox.Tests.PlayMode
     public sealed class AuthoredMainProbeSetup : IPrebuildSetup, IPostBuildCleanup
     {
         public const string UIKey="Knockbox.Tests.AuthoredUIProbe", MapKey="Knockbox.Tests.AuthoredMapProbe", HashKey="Knockbox.Tests.AuthoredMapHash";
+        public const string RewardKey="Knockbox.Tests.AuthoredRewardProbe";
         public void Setup()
         {
 #if UNITY_EDITOR
@@ -44,6 +45,11 @@ namespace Knockbox.Tests.PlayMode
             var boxes=new MapBox[map.BoxCount];for(int i=0;i<boxes.Length;i++)boxes[i]=map.Box(i);
             boxes[1].minX+=.125f;boxes[1].maxX+=.125f;boxes[1].minY+=.25f;boxes[1].maxY+=.25f;
             map.SaveGeometry(boxes,map.Spawn(0),map.Spawn(1));AssetDatabase.CreateAsset(map,folder+"/Map.asset");
+            var reward=UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<MapDefinition>("Assets/_Project/Data/Maps/CardPick/CardPick_Stage.asset"));
+            reward.MakeEditableCopy("reward-probe-"+Guid.NewGuid().ToString("N"),"Reward map probe");
+            string rewardPath=folder+"/Reward.asset";
+            AssetDatabase.CreateAsset(reward,rewardPath);
+            SessionState.SetString(RewardKey,AssetDatabase.AssetPathToGUID(rewardPath));
             var catalog=ScriptableObject.CreateInstance<MapCatalog>();catalog.Register(map);AssetDatabase.CreateAsset(catalog,folder+"/Catalog.asset");
             string mapScene=folder+"/MainMapProbe.unity";CopyMain(mapScene);scene=EditorSceneManager.OpenScene(mapScene,OpenSceneMode.Additive);
             try
@@ -67,6 +73,7 @@ namespace Knockbox.Tests.PlayMode
             string ui=SessionState.GetString(UIKey,"");
             string folder=string.IsNullOrEmpty(ui)?"":Path.GetDirectoryName(ui).Replace('\\','/');
             if(folder.StartsWith("Assets/_Project/LocalOnly/MaintenanceValidation/Play-")&&AssetDatabase.IsValidFolder(folder))AssetDatabase.DeleteAsset(folder);
+            SessionState.EraseString(RewardKey);
 #endif
         }
 #if UNITY_EDITOR

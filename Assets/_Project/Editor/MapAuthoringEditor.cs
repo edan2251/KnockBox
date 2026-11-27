@@ -16,19 +16,29 @@ namespace Knockbox.EditorTools
         public const string ScenePath="Assets/_Project/Scenes/MapAuthoring.unity";
         public const string Folder="Assets/_Project/Data/Maps";
         public const string CatalogPath=Folder+"/GameMaps.asset";
-        public static void Open(MapAuthoring a)
+        static void MarkEditingScene(MapAuthoring authoring)
+        {
+            if (!Application.isPlaying && !EditorSceneManager.IsPreviewScene(authoring.gameObject.scene))
+                EditorSceneManager.MarkSceneDirty(authoring.gameObject.scene);
+        }
+        internal static void ClearGeometry(MapAuthoring a)
         {
             MapPlacementSnap.ResetTracking();
-            if(a.definition==null||a.terrainRoot==null||a.spawn0==null||a.spawn1==null||a.shapes==null||a.palette==null)throw new InvalidOperationException("맵 제작 참조가 비어 있습니다.");
-            if(a.definition.Validate().Count>0)throw new InvalidOperationException(string.Join("\n",a.definition.Validate()));
-            var terrainColor=a.definition.Metadata().ResolveTheme(a.palette).terrain;
-            if(Selection.gameObjects.Any(go=>go.transform.IsChildOf(a.terrainRoot)
+            if(Selection.gameObjects.Any(go=>a.terrainRoot!=null&&go.transform.IsChildOf(a.terrainRoot)
                 ||a.physicsRoot!=null&&go.transform.IsChildOf(a.physicsRoot)||a.ropeRoot!=null&&go.transform.IsChildOf(a.ropeRoot)))
                 Selection.activeGameObject=a.gameObject;
             // Only the explicitly owned authoring draft is replaced; no asset or existing game scene is removed.
             if(a.ropeRoot!=null)foreach(var h in a.ropeRoot.GetComponentsInChildren<MapRopeHandle>(true))Undo.DestroyObjectImmediate(h.gameObject);
-            foreach(var h in a.terrainRoot.GetComponentsInChildren<MapBoxHandle>(true))Undo.DestroyObjectImmediate(h.gameObject);
+            if(a.terrainRoot!=null)foreach(var h in a.terrainRoot.GetComponentsInChildren<MapBoxHandle>(true))Undo.DestroyObjectImmediate(h.gameObject);
             if(a.physicsRoot!=null)foreach(var h in a.physicsRoot.GetComponentsInChildren<MapPhysicalBoxHandle>(true))Undo.DestroyObjectImmediate(h.gameObject);
+        }
+        public static void Open(MapAuthoring a) => Open(a,false);
+        internal static void Open(MapAuthoring a,bool incompleteReward)
+        {
+            if(a.definition==null||a.terrainRoot==null||a.spawn0==null||a.spawn1==null||a.shapes==null||a.palette==null)throw new InvalidOperationException("맵 제작 참조가 비어 있습니다.");
+            if(!incompleteReward && a.definition.Validate().Count>0)throw new InvalidOperationException(string.Join("\n",a.definition.Validate()));
+            var terrainColor=a.definition.Metadata().ResolveTheme(a.palette).terrain;
+            ClearGeometry(a);
             a.shapes.Activate();
             for(int i=0;i<a.definition.BoxCount;i++)
             {
@@ -40,9 +50,10 @@ namespace Knockbox.EditorTools
             for(int i=0;i<a.definition.PhysicalBoxCount;i++)MapPhysicalBoxTools.Create(a,a.definition.PhysicalBox(i),i);
             for(int i=0;i<a.definition.RopeCount;i++)MapRopeTools.Create(a,a.definition.Rope(i),i);
             Undo.RecordObjects(new UnityEngine.Object[]{a,a.spawn0,a.spawn1},"맵 불러오기");
-            a.spawn0.position=a.definition.Spawn(0);a.spawn1.position=a.definition.Spawn(1);a.MarkLoaded();
-            LoadReward(a);
-            EditorSceneManager.MarkSceneDirty(a.gameObject.scene);
+            a.spawn0.position=a.definition.Spawn(0);a.spawn1.position=a.definition.Spawn(1);
+            if(incompleteReward)a.MarkIncompletePlacement();else a.MarkLoaded();
+            LoadReward(a,!incompleteReward);
+            MarkEditingScene(a);
         }
         /// <summary>보상 맵 비석 상자 색(지형과 구별되는 모놀리스 몸체색).</summary>
         public static Color SteleColor=>PaletteAsset.MonolithDefaults.Body;
@@ -50,7 +61,8 @@ namespace Knockbox.EditorTools
         /// 보상 맵이면 비석을 비석 묶음의 상자 핸들로, 패자 자리를 표시 오브젝트로 불러온다. 보상 맵이 아니면 비석 핸들을 치운다.
         /// 비석이 하나도 없는 보상 맵이면 기본 비석 3개를 만든다(맵 저장 전까지 파일은 그대로).
         /// </summary>
-        public static void LoadReward(MapAuthoring a)
+        public static void LoadReward(MapAuthoring a) => LoadReward(a,true);
+        static void LoadReward(MapAuthoring a,bool fillEmpty)
         {
             foreach(var h in a.RewardHandles())Undo.DestroyObjectImmediate(h.gameObject);
             Undo.RecordObject(a,"보상 맵 불러오기");
@@ -61,8 +73,9 @@ namespace Knockbox.EditorTools
                 return;
             }
             EnsureRewardObjects(a);
+            a.rewardRoot.gameObject.SetActive(true);
             a.shapes.Activate();
-            if(a.definition.SteleCount==0)
+            if(a.definition.SteleCount==0 && fillEmpty)
                 for(int i=0;i<MapDefinition.RewardSteleCount;i++)CreateStele(a,DefaultStele(-4.5f+i*7.5f,a.definition.LoserStand.y),i);
             else
                 for(int i=0;i<a.definition.SteleCount;i++)CreateStele(a,a.definition.Stele(i).ToBox(),i);
@@ -75,7 +88,7 @@ namespace Knockbox.EditorTools
             id="stele_"+Guid.NewGuid().ToString("N"),kind=Knockbox.Simulation.TerrainKind.Solid,minX=minX,maxX=minX+6,minY=floorY,maxY=floorY+15,
             vertices=new[]{new Vector2(minX,floorY),new Vector2(minX+6,floorY),new Vector2(minX+6,floorY+15),new Vector2(minX,floorY+15)},
         };
-        static void EnsureRewardObjects(MapAuthoring a)
+        internal static void EnsureRewardObjects(MapAuthoring a)
         {
             if(a.rewardRoot==null)
             {
@@ -89,7 +102,7 @@ namespace Knockbox.EditorTools
                 if(EditorGUIUtility.IconContent("sv_label_4").image is Texture2D icon)EditorGUIUtility.SetIconForObject(go,icon);
             }
         }
-        static MapBoxHandle CreateStele(MapAuthoring a,MapBox box,int index)
+        internal static MapBoxHandle CreateStele(MapAuthoring a,MapBox box,int index)
         {
             var sr=ShapeLibrary.Create(a.rewardRoot,MapBoxHandle.SteleName(index),a.shapes.Square,SortingLayers.Terrain,0,SteleColor);
             // 만든 오브젝트를 먼저 Undo에 등록해야 되돌릴 때 컴포넌트 없는 빈 오브젝트가 남지 않는다.
@@ -102,12 +115,16 @@ namespace Knockbox.EditorTools
         {
             if(a.definition==null||a.LoadedId!=a.definition.Id||!a.definition.IsRewardMap)throw new InvalidOperationException("보상 맵을 불러온 뒤 비석을 추가해주세요.");
             if(!a.LoadedReward)LoadReward(a);
+            var created=AppendStele(a);
+            Selection.activeGameObject=created.gameObject;
+            MarkEditingScene(a);
+        }
+        internal static MapBoxHandle AppendStele(MapAuthoring a)
+        {
             var handles=a.RewardHandles();
             float right=handles.Length==0?-3:handles.Max(h=>h.Read().maxX)+1.5f;
             a.shapes.Activate();
-            var created=CreateStele(a,DefaultStele(right,a.rewardStand.position.y),handles.Length);
-            Selection.activeGameObject=created.gameObject;
-            EditorSceneManager.MarkSceneDirty(a.gameObject.scene);
+            return CreateStele(a,DefaultStele(right,a.rewardStand.position.y),handles.Length);
         }
         public static MapDefinition Draft(MapAuthoring a)
         {
@@ -115,21 +132,23 @@ namespace Knockbox.EditorTools
             var trial=UnityEngine.Object.Instantiate(a.definition);
             try
             {
-                trial.MakeEditableCopy(a.definition.Id,a.definition.DisplayName);
+                trial.name=a.definition.name;
+                if (trial.PreservedBaseline) trial.MakeEditableCopy(a.definition.Id,a.definition.DisplayName);
                 trial.SaveLayout(ordered,a.ReadOrderedPhysicalBoxes(),a.ReadOrderedRopes(),a.spawn0.position,a.spawn1.position);
                 if(a.LoadedReward)trial.SaveReward(trial.IsRewardMap,a.ReadSteles(),a.rewardStand.position);
                 return trial;
             }
             catch { UnityEngine.Object.DestroyImmediate(trial); throw; }
         }
-        public static MapDefinition DuplicateDraft(MapAuthoring a,string title)
+        public static MapDefinition DuplicateDraft(MapAuthoring a,string title, Action<MapDefinition> configureDraft=null, string displayTitle=null)
         {
             var copy=Draft(a);
             try
             {
+                configureDraft?.Invoke(copy);
                 var errors=copy.Validate();
                 if(errors.Count>0)throw new InvalidOperationException("현재 배치를 사본으로 저장할 수 없습니다.\n"+string.Join("\n",errors));
-                copy.MakeEditableCopy(Guid.NewGuid().ToString("N"),title);
+                copy.MakeEditableCopy(Guid.NewGuid().ToString("N"),displayTitle??title);
                 return copy;
             }
             catch { UnityEngine.Object.DestroyImmediate(copy); throw; }
@@ -137,9 +156,15 @@ namespace Knockbox.EditorTools
         public static bool RefreshPreviewColors(MapAuthoring a)
         {
             if(a==null||a.definition==null||a.palette==null||a.terrainRoot==null||a.LoadedId!=a.definition.Id)return false;
+            // The Play workbench previews its unsaved theme independently of Inspector repaints.
+            if(Application.isPlaying&&a.gameObject.scene.path==ScenePath)return false;
             var settings=a.definition.Metadata().MapTheme;
             if(settings!=null&&settings.Validate().Count>0)return false;
-            var color=a.definition.Metadata().ResolveTheme(a.palette).terrain;
+            return RefreshPreviewColors(a,a.definition.Metadata().ResolveTheme(a.palette));
+        }
+        internal static bool RefreshPreviewColors(MapAuthoring a,ArenaTheme theme)
+        {
+            var color=theme.terrain;
             bool changed=false;
             foreach(var handle in a.terrainRoot.GetComponentsInChildren<MapBoxHandle>(true))
             {
@@ -150,7 +175,7 @@ namespace Knockbox.EditorTools
             }
             if(a.physicsRoot!=null)foreach(var h in a.physicsRoot.GetComponentsInChildren<MapPhysicalBoxHandle>(true))
             {
-                var renderer=h.GetComponent<SpriteRenderer>();var tint=h.Connector?PaletteAsset.ConnectorFillColor:PropView.BoxColor(a.definition.Metadata().ResolveTheme(a.palette).prop,h.Order,h.PlayerPassThrough);
+                var renderer=h.GetComponent<SpriteRenderer>();var tint=h.Connector?PaletteAsset.ConnectorFillColor:PropView.BoxColor(theme.prop,h.Order,h.PlayerPassThrough);
                 if(renderer==null)continue;
                 ConnectorBoxVisual.Apply(renderer,a.shapes,h.Connector,h.Read().size);
                 if(renderer.color==tint)continue;renderer.color=tint;changed=true;
@@ -205,36 +230,61 @@ namespace Knockbox.EditorTools
             return AssetDatabase.GetAssetPath(d).StartsWith(ReferenceFolder,StringComparison.Ordinal)
                 ?"Validation 폴더의 기준 맵은 맵 저장으로 덮어쓰지 않습니다. '현재 배치를 새 사본으로 저장'으로 작업용 사본을 만드세요.":null;
         }
-        public static void Save(MapAuthoring a)
+        public static string Save(MapAuthoring a, Action<MapDefinition> configureDraft=null)
         {
             string protectedReason=ProtectedReason(a.definition);
             if(protectedReason!=null)throw new InvalidOperationException(protectedReason);
             var draft=Draft(a);
             try
             {
+                configureDraft?.Invoke(draft);
                 var errors=draft.Validate();if(errors.Count>0)throw new InvalidOperationException(string.Join("\n",errors));
-                Undo.RecordObject(a.definition,"맵 저장");
-                a.definition.SaveLayout(a.ReadOrderedBoxes(),a.ReadOrderedPhysicalBoxes(),a.ReadOrderedRopes(),a.spawn0.position,a.spawn1.position);
-                EditorUtility.SetDirty(a.definition);AssetDatabase.SaveAssetIfDirty(a.definition);a.MarkLoaded();
-                // Reload exact float baselines for unchanged subsequent saves.
-                foreach(var handle in a.terrainRoot.GetComponentsInChildren<MapBoxHandle>(true))handle.Initialize(a.definition.Box(handle.Order),handle.Order);
-                if(a.physicsRoot!=null)foreach(var handle in a.physicsRoot.GetComponentsInChildren<MapPhysicalBoxHandle>(true))handle.Initialize(a.definition.PhysicalBox(handle.Order),handle.Order);
-                foreach(var handle in MapRopeTools.Handles(a))handle.Initialize(a.definition.Rope(handle.Order),handle.Order,handle.Target,handle.Source);
-                if(a.LoadedReward)
+                var map=a.definition;
+                var path=AssetDatabase.GetAssetPath(map);
+                bool hasFile=!string.IsNullOrEmpty(path);
+                if(hasFile&&(!AssetDatabase.IsOpenForEdit(map)||(File.GetAttributes(path)&FileAttributes.ReadOnly)!=0))
+                    throw new IOException("현재 맵 파일에 쓸 수 없습니다. 다른 이름으로 사본을 저장하세요.");
+                string previous=EditorJsonUtility.ToJson(map);
+                if(!Application.isPlaying)Undo.RecordObject(map,"맵 저장");
+                try
                 {
-                    a.definition.SaveReward(a.definition.IsRewardMap,a.ReadSteles(),a.rewardStand.position);
-                    EditorUtility.SetDirty(a.definition);AssetDatabase.SaveAssetIfDirty(a.definition);
-                    // 저장 순서(화면 왼쪽부터)대로 번호를 다시 매기고 정확한 기준값을 다시 읽는다.
-                    var steles=a.RewardHandles().OrderBy(h=>h.Read().minX+h.Read().maxX).ToArray();
-                    for(int i=0;i<steles.Length&&i<a.definition.SteleCount;i++)
+                    // The validated layout, ropes, reward stage and theme share one disk write and revision.
+                    EditorUtility.CopySerialized(draft,map);
+                    if(hasFile)
                     {
-                        Undo.RecordObjects(new UnityEngine.Object[]{steles[i],steles[i].transform,steles[i].gameObject},"맵 저장");
-                        steles[i].Initialize(a.definition.Stele(i).ToBox(),i);
+                        EditorUtility.SetDirty(map);
+                        AssetDatabase.SaveAssetIfDirty(map);
+                        if(EditorUtility.IsDirty(map))throw new IOException("맵 파일에 변경 사항을 기록하지 못했습니다.");
                     }
                 }
-                EditorSceneManager.MarkSceneDirty(a.gameObject.scene);
+                catch
+                {
+                    EditorJsonUtility.FromJsonOverwrite(previous,map);
+                    throw;
+                }
+                try { RefreshSavedHandles(a); }
+                catch(Exception e) when(hasFile) { return "파일 저장 완료 · 버전 " + map.Revision + ". 편집 표시를 다시 열어주세요. " + e.Message; }
+                return hasFile ? null : "임시 맵에 적용했습니다. 파일로 보관하려면 사본 저장을 누르세요.";
             }
             finally{UnityEngine.Object.DestroyImmediate(draft);}
+        }
+        static void RefreshSavedHandles(MapAuthoring a)
+        {
+            var map=a.definition;
+            a.MarkLoaded();
+            foreach(var h in a.terrainRoot.GetComponentsInChildren<MapBoxHandle>(true))h.Initialize(map.Box(h.Order),h.Order);
+            if(a.physicsRoot!=null)foreach(var h in a.physicsRoot.GetComponentsInChildren<MapPhysicalBoxHandle>(true))h.Initialize(map.PhysicalBox(h.Order),h.Order);
+            foreach(var h in MapRopeTools.Handles(a))h.Initialize(map.Rope(h.Order),h.Order,h.Target,h.Source);
+            if(a.LoadedReward)
+            {
+                var steles=a.RewardHandles().OrderBy(h=>h.Read().minX+h.Read().maxX).ToArray();
+                for(int i=0;i<steles.Length&&i<map.SteleCount;i++)
+                {
+                    if(!Application.isPlaying)Undo.RecordObjects(new UnityEngine.Object[]{steles[i],steles[i].transform,steles[i].gameObject},"맵 저장");
+                    steles[i].Initialize(map.Stele(i).ToBox(),i);
+                }
+            }
+            MarkEditingScene(a);
         }
         public static void Register(MapAuthoring a)
         {
@@ -244,15 +294,20 @@ namespace Knockbox.EditorTools
             Undo.RecordObject(a.catalog,"맵 등록");a.catalog.Register(a.definition);
             EditorUtility.SetDirty(a.catalog);AssetDatabase.SaveAssetIfDirty(a.catalog);
         }
-        public static void AddBox(MapAuthoring a)
+        public static MapBoxHandle AddBox(MapAuthoring a, Vector2 center=default)
         {
             if(a.definition==null||a.terrainRoot==null)throw new InvalidOperationException("먼저 맵을 불러와주세요.");
             int count=a.terrainRoot.GetComponentsInChildren<MapBoxHandle>(true).Length;
-            var box=new MapBox{id="box_"+Guid.NewGuid().ToString("N"),kind=Knockbox.Simulation.TerrainKind.Solid,minX=-1,maxX=1,minY=-.5f,maxY=.5f};
+            var box=new MapBox{id="box_"+Guid.NewGuid().ToString("N"),kind=Knockbox.Simulation.TerrainKind.Solid,
+                minX=center.x-1,maxX=center.x+1,minY=center.y-.5f,maxY=center.y+.5f};
             a.shapes.Activate();var sr=ShapeLibrary.Create(a.terrainRoot,MapBoxHandle.ObjectName(count),a.shapes.Square,SortingLayers.Terrain,0,a.definition.Metadata().ResolveTheme(a.palette).terrain);
-            sr.gameObject.AddComponent<MapBoxHandle>().Initialize(box,count);
-            Undo.RegisterCreatedObjectUndo(sr.gameObject,"사각 지형 추가");Selection.activeGameObject=sr.gameObject;
-            EditorSceneManager.MarkSceneDirty(a.gameObject.scene);
+            var handle=sr.gameObject.AddComponent<MapBoxHandle>();handle.Initialize(box,count);
+            if(!Application.isPlaying)
+            {
+                Undo.RegisterCreatedObjectUndo(sr.gameObject,"사각 지형 추가");Selection.activeGameObject=sr.gameObject;
+            }
+            MarkEditingScene(a);
+            return handle;
         }
         /// <summary>삭제 후 번호의 빈칸을 메운다. 기존 판정 순서와 ID/배치 원본은 보존한다.</summary>
         public static int RepairOrder(MapAuthoring a)
@@ -315,7 +370,6 @@ namespace Knockbox.EditorTools
         {
             if(a==null || a.definition==null || a.LoadedId!=a.definition.Id)
                 throw new InvalidOperationException("시험할 맵 정의를 먼저 불러와주세요.");
-            if(a.definition.IsRewardMap)throw new InvalidOperationException("보상 맵은 경기 맵으로 시험하지 않습니다. Main에서 연습을 시작해 세트를 진 뒤 확인하세요. 편집 중에는 미리보기를 사용하세요.");
             string pending=PendingSaveReason(a);
             if(!string.IsNullOrEmpty(pending))throw new InvalidOperationException(pending);
             var errors=a.definition.Validate();
@@ -324,22 +378,27 @@ namespace Knockbox.EditorTools
             if(string.IsNullOrEmpty(path))throw new InvalidOperationException("맵을 정의 에셋으로 저장한 뒤 시험해주세요.");
             return AssetDatabase.AssetPathToGUID(path);
         }
-        public static void Test(MapAuthoring a)
+        public static bool Test(MapAuthoring a)
         {
             string guid=SavedTrialGuid(a);
-            if(!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())return;
+            if(!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())return false;
             MapTestReturn.Prepare(guid);
             try { EditorApplication.isPlaying=true; }
             catch { MapTestReturn.Restore(); throw; }
+            return true;
         }
-        public static void Duplicate(MapAuthoring a)
+        public static void Duplicate(MapAuthoring a, Action<MapDefinition> configureDraft=null)
         {
-            string path=EditorUtility.SaveFilePanelInProject("맵 사본 저장","Brawl_Trial","asset","새 맵 정의를 저장합니다.",Folder);
+            DuplicateTo(a,ChooseCopyPath(),configureDraft);
+        }
+        internal static string ChooseCopyPath() => EditorUtility.SaveFilePanelInProject("맵 사본 저장","Brawl_Trial","asset","새 맵 정의를 저장합니다.",Folder);
+        public static void DuplicateTo(MapAuthoring a,string path,Action<MapDefinition> configureDraft=null,string displayTitle=null)
+        {
             if(string.IsNullOrEmpty(path))return;
             string stem=System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(path),@"[^\p{L}\p{N}_]","_");
             path=Path.GetDirectoryName(path).Replace('\\','/')+"/"+stem+".asset";
             if(File.Exists(path))throw new InvalidOperationException("같은 이름의 맵이 있습니다. 다른 이름을 입력해주세요.");
-            var copy=DuplicateDraft(a,Path.GetFileNameWithoutExtension(path));
+            var copy=DuplicateDraft(a,Path.GetFileNameWithoutExtension(path),configureDraft,displayTitle);
             try
             {
                 AssetDatabase.CreateAsset(copy,path);
@@ -347,7 +406,7 @@ namespace Knockbox.EditorTools
                 // The saved copy already contains the visible draft. Keep the same scene objects
                 // instead of opening the old definition and discarding unsaved placement.
                 Undo.RecordObject(a,"맵 사본 선택");a.definition=copy;a.MarkLoaded();
-                EditorSceneManager.MarkSceneDirty(a.gameObject.scene);
+                MarkEditingScene(a);
             }
             finally { if(!AssetDatabase.Contains(copy))UnityEngine.Object.DestroyImmediate(copy); }
         }
@@ -405,6 +464,9 @@ namespace Knockbox.EditorTools
         {
             if(target==null)return;
             var a=(MapAuthoring)target;serializedObject.Update();
+            using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
+                if (GUILayout.Button("게임 화면에서 맵 편집", GUILayout.Height(32)))
+                    MapWorkbench.Open();
             MapInspectorLayout.Section("1. 맵 파일");
             Field("definition","편집할 맵");serializedObject.ApplyModifiedProperties();
             using(new EditorGUI.DisabledScope(a.definition==null))
@@ -439,12 +501,19 @@ namespace Knockbox.EditorTools
             string protectedReason=MapAuthoringOperations.ProtectedReason(a.definition);
             if(loaded&&protectedReason!=null)EditorGUILayout.HelpBox(protectedReason,MessageType.Info);
             using(new EditorGUI.DisabledScope(!loaded||protectedReason!=null))
-                if(GUILayout.Button("맵 저장"))Run(()=>MapAuthoringOperations.Save(a),"맵 정의에 저장했습니다. 등록 없이 시험할 수 있습니다.");
+                if(GUILayout.Button("맵 저장"))Run(()=>MapAuthoringOperations.Save(a)??"맵 정의에 저장했습니다. 등록 없이 시험할 수 있습니다.");
             using(new EditorGUI.DisabledScope(!loaded||!string.IsNullOrEmpty(pending)))
-                if(GUILayout.Button("저장한 맵으로 시험"))Run(()=>MapAuthoringOperations.Test(a),
-                    a.definition!=null&&a.definition.Usage==MapUsage.Lobby?"혼자 기다리는 로비를 엽니다. Play를 중지하면 제작기로 돌아옵니다."
-                    :a.definition!=null&&a.definition.Usage==MapUsage.Results?"연습을 시작해 첫 싸움에서 P1 승리로 결과 공간까지 갑니다. Play를 중지하면 제작기로 돌아옵니다."
-                    :"Main 연습을 시작합니다. Play를 중지하면 제작기로 돌아옵니다.");
+                if(GUILayout.Button("저장한 맵으로 시험"))Run(()=>
+                {
+                    if(!MapAuthoringOperations.Test(a))return "맵 시험을 취소했습니다.";
+                    return a.definition.Usage switch
+                    {
+                        MapUsage.Lobby => "혼자 기다리는 로비를 엽니다.",
+                        MapUsage.Reward => "P1이 고르는 모놀리스 선택 장면을 엽니다.",
+                        MapUsage.Results => "연습을 시작해 첫 싸움에서 P1 승리로 결과 공간까지 갑니다.",
+                        _ => "Main 연습을 시작합니다."
+                    };
+                });
             EditorGUILayout.HelpBox("씬 저장(Ctrl+S)과 맵 저장은 별개입니다. 시험은 GameMaps 등록 없이 이 맵만 사용합니다. Play 중지로 편집에 복귀합니다.",MessageType.None);
             registration=EditorGUILayout.Foldout(registration,"정식 경기 목록 · 별도 등록",true);
             if(registration)
@@ -600,7 +669,8 @@ namespace Knockbox.EditorTools
                     Handles.Label(new Vector3(b.minX,b.maxY+.4f),"시상대");
                 }
         }
-        void Run(Action action,string done){try{action();message=done;messageType=MessageType.Info;}catch(Exception e){message=e.Message;messageType=MessageType.Error;}Repaint();}
+        void Run(Action action,string done) => Run(()=>{action();return done;});
+        void Run(Func<string> action){try{message=action();messageType=MessageType.Info;}catch(Exception e){message=e.Message;messageType=MessageType.Error;}Repaint();}
     }
     [CustomEditor(typeof(MapDefinition))]
     public sealed class MapDefinitionInspector : Editor

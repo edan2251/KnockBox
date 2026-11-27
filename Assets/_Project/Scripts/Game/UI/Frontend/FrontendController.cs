@@ -17,7 +17,6 @@ namespace Knockbox.Game.UI
         bool joinEntry, createEntry, joinQueued;
         int submittedRound=-1, lastPicker=-1, lastPickedAt=-1;
         int shownSlot=-1;
-        FrontendScreen previous;
         // 연습은 한 번의 O로 즉시 재시작하므로, 전송 전에 짧게 준비 표시를 보여준다. 온라인은 확정 입력을 그대로 표시한다.
         const float PracticeReadyFeedbackSeconds = .65f;
         SimWorld practiceReadyWorld;
@@ -62,7 +61,12 @@ namespace Knockbox.Game.UI
             View.OpenJoin+=()=>{joinEntry=true;createEntry=false;};
             View.JoinRoom+=Join;
             View.Practice+=()=>{joinEntry=false;createEntry=false;if(!LeaveSpaceForPractice())lobby.StartPractice();};
-            View.Back+=()=>{joinQueued=false;joinEntry=false;createEntry=false;lobby.CancelAndOpen();};
+            View.Back+=()=>{
+#if UNITY_EDITOR
+                if (runner.IsAuthoringPreview) { runner.ExitAuthoringPreview(); return; }
+#endif
+                joinQueued=false;joinEntry=false;createEntry=false;lobby.CancelAndOpen();
+            };
             View.CopyCode+=()=>GUIUtility.systemCopyBuffer=lobby.RoomCode;
             View.CardClicked+=Choose;
             View.Rematch+=ReadyForRematch;
@@ -79,9 +83,16 @@ namespace Knockbox.Game.UI
             spaceAvailable=!runner.IsAuthoringPreview && runner.CreateConfig().Match.LobbySpace;
             presenter.SetDebugLabels(false);
             if(presenter.Help!=null)presenter.Help.Visible=false;
-            // 제작기 시험(CP4): 경기 맵은 바로 연습, 로비 맵은 혼자 기다리는 로비, 결과 공간 맵은 연습을 시작해 첫 싸움에서 P1 승리로 바로 결과 공간까지 간다.
-            if(runner.PreviewUsage==Knockbox.Game.Maps.MapUsage.Lobby)lobby.StartLobbyPreview();
-            else if(runner.IsAuthoringPreview){lobby.StartPractice();resultsPreviewPending=runner.PreviewUsage==Knockbox.Game.Maps.MapUsage.Results;}
+            // 시험할 맵의 용도에 따라 로컬 연습·혼자 로비·P1 카드 선택·P1 승리 결과로 들어간다.
+            if(runner.IsAuthoringRehearsal || runner.PreviewUsage==Knockbox.Game.Maps.MapUsage.Lobby)lobby.StartLobbyPreview();
+            else if(runner.IsAuthoringPreview)
+            {
+                lobby.StartPractice();
+                resultsPreviewPending=runner.PreviewUsage==Knockbox.Game.Maps.MapUsage.Results;
+#if UNITY_EDITOR
+                if(runner.PreviewUsage==Knockbox.Game.Maps.MapUsage.Reward)runner.EnterAuthoringRewardPick();
+#endif
+            }
         }
 
         void Join()
@@ -256,6 +267,7 @@ namespace Knockbox.Game.UI
         {
             if (!View.PodiumReadyVisible) return;
             int slot = runner.LocalPlayerSlot;
+            if (runner.IsAuthoringRehearsal && runner.World.InLobby) { runner.ToggleReady(slot); return; }
             if (online.Active || runner.World.Config.Match.RematchBothHold)
             {
                 runner.ToggleReady(slot);
@@ -336,6 +348,11 @@ namespace Knockbox.Game.UI
             // 결과 공간의 나가기도 Esc(2026-11-20: 화면 한쪽의 "[Esc] 나가기"). 기존 결과 공간 나가기(X)와 같은 동작이다.
             // 닉네임을 고치는 중의 Esc는 고치기만 취소한다(입력칸이 처리, 메뉴는 움직이지 않음).
             bool escape=keyboard!=null && keyboard.escapeKey.wasPressedThisFrame && !View.NameInputBusy;
+#if UNITY_EDITOR
+            if (escape && runner.IsAuthoringPreview) { runner.ExitAuthoringPreview(); return; }
+            if (runner.IsAuthoringRehearsal && runner.World.InLobby && !runner.IsReadyToggled(1))
+                runner.ToggleReady(1);
+#endif
             if(escape && battleMenu) View.SetEscapeMenu(!View.EscapeMenuOpen);
             else if(escape && View.Screen==FrontendScreen.Podium && !online.Ended)
             {joinEntry=false;createEntry=false;lobby.CancelAndOpen();}
@@ -384,9 +401,10 @@ namespace Knockbox.Game.UI
             else if(m.Phase==MatchPhase.SetPick) desired=MonolithPick?FrontendScreen.Hidden:FrontendScreen.Cards;
             else if(m.Phase==MatchPhase.MatchEnd) desired=runner.FrontendWorld.InResultsSpace?FrontendScreen.Podium:FrontendScreen.Result;
             else desired=FrontendScreen.Hidden;
-            if(desired!=previous)
+            // Binding the authored prefab opens Main before a direct trial starts. Compare with what is actually visible.
+            if(desired!=View.Screen)
             {
-                previous=desired;View.Show(desired);
+                View.Show(desired);
                 if(desired!=FrontendScreen.Cards)submittedRound=-1;
                 if(desired==FrontendScreen.Versus||desired==FrontendScreen.Cards)presenter.SfxPlayer.Play(Presentation.Sfx.Dash,.25f,1.3f);
             }
@@ -397,7 +415,7 @@ namespace Knockbox.Game.UI
             // 과거 리플레이/개발 시나리오는 원래 HUD와 선택 화면을 사용한다.
             bool oldReplay=!runner.World.Config.Match.CollectCardsOnly && !lobby.IsOpen;
             View.Canvas.enabled=!oldReplay;
-            if(oldReplay) {View.Show(FrontendScreen.Hidden);previous=FrontendScreen.Hidden;presenter.SetReadyMarkers(false,false,false);presenter.SetLobbyMarkers(false,false,false);return;}
+            if(oldReplay) {View.Show(FrontendScreen.Hidden);presenter.SetReadyMarkers(false,false,false);presenter.SetLobbyMarkers(false,false,false);return;}
             View.Inventory(runner.FrontendWorld.State.Fighter0.Augments,runner.FrontendWorld.State.Fighter1.Augments);
             View.Score(m.SetScore0,m.SetScore1);
             if(desired==FrontendScreen.Ended)

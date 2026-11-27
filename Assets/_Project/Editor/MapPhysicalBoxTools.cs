@@ -56,18 +56,22 @@ namespace Knockbox.EditorTools
         public static MapPhysicalBoxHandle Add(MapAuthoring a,MapPhysicalBoxPreset preset=MapPhysicalBoxPreset.Box)
         {
             CheckEditing(a);
-            int order=a.ReadOrderedPhysicalBoxes().Length;
-            if(order>=PropState.Capacity)throw new InvalidOperationException("물리 상자는 최대 "+PropState.Capacity+"개입니다.");
-            var size=PresetSize(preset);
             Undo.IncrementCurrentGroup();int group=Undo.GetCurrentGroup();Undo.SetCurrentGroupName(preset==MapPhysicalBoxPreset.TallPillar?"긴 물리 기둥 추가":"물리 상자 추가");
             try
             {
-                var h=Create(a,new MapPhysicalBox{id="prop_"+Guid.NewGuid().ToString("N"),center=Vector2.zero,size=size,
-                    mass=preset==MapPhysicalBoxPreset.TallPillar?4f:size.x*size.y,
-                    playerPassThrough=preset==MapPhysicalBoxPreset.TallPillar, connector=preset==MapPhysicalBoxPreset.Connector, connectorSpeedLoss=.15f},order);
+                var h=CreatePreset(a,preset,Vector2.zero);
                 Undo.CollapseUndoOperations(group);Mark(a);Selection.activeGameObject=h.gameObject;return h;
             }
             catch{Undo.RevertAllDownToGroup(group);throw;}
+        }
+        internal static MapPhysicalBoxHandle CreatePreset(MapAuthoring a,MapPhysicalBoxPreset preset,Vector2 center)
+        {
+            int order=a.ReadOrderedPhysicalBoxes().Length;
+            if(order>=PropState.Capacity)throw new InvalidOperationException("물리 상자는 최대 "+PropState.Capacity+"개입니다.");
+            var size=PresetSize(preset);
+            return Create(a,new MapPhysicalBox{id="prop_"+Guid.NewGuid().ToString("N"),center=center,size=size,
+                mass=preset==MapPhysicalBoxPreset.TallPillar?4f:size.x*size.y,
+                playerPassThrough=preset==MapPhysicalBoxPreset.TallPillar,connector=preset==MapPhysicalBoxPreset.Connector,connectorSpeedLoss=.15f},order);
         }
         public static MapPhysicalBoxHandle[] SelectionFor(MapAuthoring a)
         {
@@ -79,10 +83,29 @@ namespace Knockbox.EditorTools
         }
         public static List<MapPhysicalBoxHandle> Copy(MapAuthoring a,IEnumerable<MapPhysicalBoxHandle> selection,bool mirror)
         {
-            CheckEditing(a);var sources=selection.Distinct().OrderBy(h=>h==null?-1:h.Order).ToArray();
+            CheckEditing(a);
+            var pending = PlanCopies(a, selection, mirror, out var ropes);
+            var result = new List<MapPhysicalBoxHandle>();
+            if (pending.Count == 0) return result;
+            Undo.IncrementCurrentGroup();int group=Undo.GetCurrentGroup();Undo.SetCurrentGroupName(mirror?"물리 상자 좌우 대칭 복사":"물리 상자 위로 복제");
+            try
+            {
+                int order = a.ReadOrderedPhysicalBoxes().Length;
+                foreach(var box in pending)result.Add(Create(a,box,order++));
+                order = MapRopeTools.Handles(a).Length;
+                foreach (var rope in ropes) MapRopeTools.Create(a, rope, order++);
+                Undo.CollapseUndoOperations(group);MapPlacementSnap.ResetTracking();Mark(a);return result;
+            }
+            catch{Undo.RevertAllDownToGroup(group);throw;}
+        }
+
+        internal static List<MapPhysicalBox> PlanCopies(MapAuthoring a, IEnumerable<MapPhysicalBoxHandle> selection,
+            bool mirror, out List<MapRope> ropes, float? groupHeight=null)
+        {
+            var sources=selection.Distinct().OrderBy(h=>h==null?-1:h.Order).ToArray();
             if(sources.Length==0||sources.Any(h=>h==null||h.transform.parent!=a.physicsRoot))throw new InvalidOperationException("같은 맵의 물리 상자를 선택해주세요.");
             var existing=a.ReadOrderedPhysicalBoxes().ToList();var pending=new List<MapPhysicalBox>();var ids=new Dictionary<string,string>();
-            float height=sources.Max(h=>h.Read().Bounds.maxY)-sources.Min(h=>h.Read().Bounds.minY);
+            float height=groupHeight??(sources.Max(h=>h.Read().Bounds.maxY)-sources.Min(h=>h.Read().Bounds.minY));
             foreach(var source in sources)
             {
                 var box=source.Read();
@@ -93,15 +116,8 @@ namespace Knockbox.EditorTools
                 string oldId=box.id;box.id="prop_"+Guid.NewGuid().ToString("N");ids.Add(oldId,box.id);pending.Add(box);
             }
             if(existing.Count+pending.Count>PropState.Capacity)throw new InvalidOperationException("물리 상자는 최대 "+PropState.Capacity+"개입니다.");
-            var result=new List<MapPhysicalBoxHandle>();if(pending.Count==0)return result;
-            Undo.IncrementCurrentGroup();int group=Undo.GetCurrentGroup();Undo.SetCurrentGroupName(mirror?"물리 상자 좌우 대칭 복사":"물리 상자 위로 복제");
-            try
-            {
-                foreach(var box in pending)result.Add(Create(a,box,existing.Count+result.Count));
-                MapRopeTools.CopyForBoxes(a,ids,new Vector2(0,height),mirror);
-                Undo.CollapseUndoOperations(group);MapPlacementSnap.ResetTracking();Mark(a);return result;
-            }
-            catch{Undo.RevertAllDownToGroup(group);throw;}
+            ropes = MapRopeTools.PlanCopies(a, ids, new Vector2(0, height), mirror);
+            return pending;
         }
         public static void CopySelected(MapAuthoring a,bool mirror)
         {

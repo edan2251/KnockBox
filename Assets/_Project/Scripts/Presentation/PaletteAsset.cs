@@ -15,6 +15,8 @@ namespace Knockbox.Presentation
         [Tooltip("움직이는 구조물과 줄(CP13부터)")] public Color prop;
         public bool backgroundGradient;
         public Color gradientTop, gradientBottom, highlight;
+        public bool separateMote;
+        public Color mote;
         public float gradientCurve;
 
         public ArenaTheme(string name, Color light, Color terrain, Color prop) : this()
@@ -26,7 +28,7 @@ namespace Knockbox.Presentation
         }
 
         public Color Highlight(PaletteAsset palette) => backgroundGradient ? highlight : palette.energySoft;
-        public Color Mote(PaletteAsset palette) => backgroundGradient ? highlight : palette.mote;
+        public Color Mote(PaletteAsset palette) => backgroundGradient ? (separateMote ? mote : highlight) : palette.mote;
         public Color BackgroundAt(float height01) => backgroundGradient
             ? Color.Lerp(gradientBottom, gradientTop, Mathf.Pow(Mathf.Clamp01(height01), gradientCurve)) : light;
     }

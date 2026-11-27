@@ -80,6 +80,15 @@ namespace Knockbox.Game.UI
         CardHoverRelay relayOverride;
 
         public bool UseMonoliths { get => useMonoliths; set => useMonoliths = value; }
+#if UNITY_EDITOR
+        // Main 시험 인스턴스가 처음 비석을 만들기 전에 선택한 보상 맵을 연결한다.
+        internal void UseAuthoringMap(Maps.MapDefinition map)
+        {
+            if (prepared) throw new InvalidOperationException("새 시험을 시작한 뒤 모놀리스 맵을 연결해주세요.");
+            stageMap = map;
+            useMonoliths = true;
+        }
+#endif
         /// <summary>FrontendController가 기존 카드 화면 대신 이 무대를 쓸지 정할 때 읽는다. 설정이 빠졌으면 기존 UI로 돌아간다.</summary>
         public bool UsesMonoliths => useMonoliths && !broken && isActiveAndEnabled && runner != null && runner.FrontendEnabled
             && stageMap != null && catalog != null && monolithPrefab != null && monolithRoot != null;
@@ -316,7 +325,7 @@ namespace Knockbox.Game.UI
                 usedCount++;
                 // 큰(높은) 비석부터 솟는다. 높이가 같으면 패자에게 가까운 것부터.
                 for (int j = 0; j < monoliths.Length; j++)
-                    if (j != i && options[j] >= 0 && CardPickLayout.RisesBefore(monoliths[j].Height, Mathf.Abs(placedX[j] - standX), j,
+                    if (j != i && options[j] >= 0 && CardPickLayout.RisesBefore(settings.riseOrder, monoliths[j].Height, Mathf.Abs(placedX[j] - standX), j,
                         monoliths[i].Height, Mathf.Abs(placedX[i] - standX), i)) riseOrder[i]++;
             }
             feltHover = -1;

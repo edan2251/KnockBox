@@ -36,6 +36,22 @@ namespace Knockbox.Tests.EditMode
             Selection.objects=selected.Where(x=>x!=null).ToArray();
         }
         MapBoxHandle Handle()=>authoring.terrainRoot.GetComponentsInChildren<MapBoxHandle>().Single(x=>x.Order==1);
+        [Test] public void BoundarySnapChoosesWorldGridCrossingsAndKeepsSlopedEdgesIntact()
+        {
+            var box=Handle().Read();
+            var cursor=new Vector2(-1.68f,4.04f);
+            Assert.IsTrue(MapTerrainCut.TryPickBoundary(box,cursor,.12f,true,.5f,out var point));
+            Assert.AreEqual(new Vector2(-1.5f,4),point);
+            Assert.IsTrue(MapTerrainCut.TryPickBoundary(box,cursor,.12f,false,.5f,out point));
+            Assert.AreEqual(cursor.x,point.x,1e-5f);
+            Assert.IsFalse(MapTerrainCut.TryPickBoundary(box,Vector2.zero,.12f,true,.5f,out _));
+            var polygon=MapTerrainCut.Preview(box,new Vector2(-4,-2),new Vector2(4,3),true);
+            cursor=new Vector2(1.44f,1.40f);
+            Assert.IsTrue(MapTerrainCut.TryPickBoundary(polygon,cursor,.12f,true,.5f,out point));
+            Assert.AreEqual(1.5f,point.x,1e-5f);
+            Assert.AreEqual(1.4375f,point.y,1e-5f);
+            Assert.DoesNotThrow(()=>MapTerrainCut.Preview(polygon,point,new Vector2(-4,4),true));
+        }
         void Cut()=>MapTerrainCut.Apply(Handle(),new Vector2(0,4),new Vector2(4,0),false);
         static void AssertVertices(MapBox box,SpriteRenderer renderer)
         {

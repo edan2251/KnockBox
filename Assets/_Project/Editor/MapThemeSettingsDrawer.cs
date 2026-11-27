@@ -12,7 +12,8 @@ namespace Knockbox.EditorTools
         public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
         {
             var mode = (MapThemeMode)property.FindPropertyRelative("mode").enumValueIndex;
-            return Row * (mode == MapThemeMode.Custom ? 9 : mode == MapThemeMode.Preset ? 5 : 3);
+            return Row * (mode == MapThemeMode.Custom ? (property.FindPropertyRelative("separateMote").boolValue ? 11 : 10)
+                : mode == MapThemeMode.Preset ? 5 : 3);
         }
 
         public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
@@ -38,6 +39,8 @@ namespace Knockbox.EditorTools
                         property.FindPropertyRelative("terrain").colorValue = theme.terrain;
                         property.FindPropertyRelative("prop").colorValue = theme.prop;
                         property.FindPropertyRelative("highlight").colorValue = theme.highlight;
+                        property.FindPropertyRelative("separateMote").boolValue = false;
+                        property.FindPropertyRelative("mote").colorValue = theme.highlight;
                         property.FindPropertyRelative("gradientCurve").floatValue = theme.gradientCurve;
                         property.FindPropertyRelative("mode").enumValueIndex = (int)MapThemeMode.Custom;
                     }
@@ -49,7 +52,13 @@ namespace Knockbox.EditorTools
                     ColorField(ref row, property, "gradientBottom", "배경 아래쪽");
                     ColorField(ref row, property, "terrain", "땅");
                     ColorField(ref row, property, "prop", "움직이는 구조물");
-                    ColorField(ref row, property, "highlight", "강조·반짝임");
+                    ColorField(ref row, property, "highlight", "강조");
+                    var separate = property.FindPropertyRelative("separateMote");
+                    bool wasSeparate = separate.boolValue;
+                    Draw(ref row, property, "separateMote", "반짝임 색 따로 지정");
+                    if (!wasSeparate && separate.boolValue)
+                        property.FindPropertyRelative("mote").colorValue = property.FindPropertyRelative("highlight").colorValue;
+                    if (separate.boolValue) ColorField(ref row, property, "mote", "반짝임");
                     Draw(ref row, property, "gradientCurve", "그라데이션 곡선", "1은 고른 혼합입니다. 값이 크면 아래쪽 색이 더 넓게 남습니다. 실제 경기에서는 광원과 그림자가 함께 적용됩니다.");
                     theme = new ArenaTheme
                     {
