@@ -8,6 +8,19 @@ namespace Knockbox.EditorTools
 {
     public sealed partial class MapWorkbenchSession
     {
+        public bool IsRegistered(MapDefinition map) => map != null && Authoring.catalog != null && Authoring.catalog.Maps.Contains(map);
+
+        public bool SetRegistration(MapDefinition map, bool register) => Run(() =>
+        {
+            if (map == null || !AssetDatabase.IsMainAsset(map))
+                throw new InvalidOperationException("등록할 경기 맵을 먼저 저장하세요.");
+            if (Authoring.catalog == null || !AssetDatabase.IsMainAsset(Authoring.catalog))
+                throw new InvalidOperationException("제작기에 저장된 정식 경기 목록을 연결하세요.");
+            MapAuthoringOperations.SetRegistration(Authoring.catalog, map, register);
+            string name = string.IsNullOrWhiteSpace(map.DisplayName) ? map.name : map.DisplayName;
+            Status = register ? name + " · 새 방이나 연습을 시작할 때 사용합니다." : name + " · 경기 등록을 해제했습니다. 맵 파일은 보관됩니다.";
+        });
+
         // Check when opening the confirmation and again at the file operation. The Inspector
         // can register a map or change a scene reference while the chooser is on screen.
         public string MapDeletionBlockReason(MapDefinition map)

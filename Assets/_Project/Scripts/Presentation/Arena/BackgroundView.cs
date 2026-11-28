@@ -121,10 +121,9 @@ namespace Knockbox.Presentation
             {
                 if (arena.IsRemoved(i)) continue;
                 var b = arena.GetBox(i);
-                if (b.Kind == TerrainKind.Spike || b.MaxY >= halfHeight - .001f) continue;
+                if (b.MaxY >= halfHeight - .001f) continue;
                 if(b.IsPolygon){polygons.Add(b.Polygon);polygonSources.Add(i);continue;}
-                float minY = b.Kind == TerrainKind.OneWay ? b.MaxY - ArenaView.OneWayThickness : b.MinY;
-                boxes.Add(Rect.MinMaxRect(b.MinX, minY, b.MaxX, b.MaxY));boxSources.Add(i);
+                boxes.Add(Rect.MinMaxRect(b.MinX, b.MinY, b.MaxX, b.MaxY));boxSources.Add(i);
             }
             occluders = boxes.ToArray();polygonOccluders=polygons.ToArray();
             occluderBoxes=boxSources.ToArray();polygonOccluderBoxes=polygonSources.ToArray();

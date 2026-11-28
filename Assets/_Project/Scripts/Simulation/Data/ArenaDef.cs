@@ -2,15 +2,13 @@ namespace Knockbox.Simulation
 {
     public enum TerrainKind : byte
     {
-        Solid,
-        OneWay,
-        Bounce,
-        Spike,
+        Solid = 0,
+        // 1~3(단방향 발판·튕김판·가시)은 2026-11-28 삭제. 번호는 맵 해시·저장 값 그대로 두려고 비워 둔다.
         /// <summary>
         /// 구조물의 임시 물체(CR-002, CP13): 아직 물리가 없는 구조물이 움직이지 않는 단단한 상자로 충돌한다.
         /// 동작은 Solid와 같고, 연출과 맵 측정만 구분한다.
         /// </summary>
-        Prop,
+        Prop = 4,
     }
 
     /// <summary>축 정렬 지형 상자. 좌표는 경기장 중심이 원점, 위가 +y.</summary>
@@ -38,7 +36,6 @@ namespace Knockbox.Simulation
         {Kind=kind;Polygon=polygon;MinX=polygon.Min.X;MinY=polygon.Min.Y;MaxX=polygon.Max.X;MaxY=polygon.Max.Y;}
 
         /// <summary>단방향 발판을 제외한 막는 지형(옆과 아래에서도 막는다).</summary>
-        public bool BlocksAllSides => Kind != TerrainKind.OneWay;
 
         /// <summary>벽 타기·벽 점프가 되는 단단한 상자(고정 지형 또는 구조물 임시 물체).</summary>
         public bool IsSolidBlock => Kind == TerrainKind.Solid || Kind == TerrainKind.Prop;

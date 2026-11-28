@@ -240,7 +240,7 @@ namespace Knockbox.Simulation
             f.Velocity = Vec2.Zero;
             f.DashTicksLeft = 0;
             var localPos = ToLocal(f.Position, ng);
-            int ground = TerrainCollision.ProbeGround(localPos, config.HalfBody, arena.Rotated(ng), config.Movement.GroundProbeDistance, FighterState.NoBox);
+            int ground = TerrainCollision.ProbeGround(localPos, config.HalfBody, arena.Rotated(ng), config.Movement.GroundProbeDistance);
             f.Grounded = ground != FighterState.NoBox;
             f.GroundBox = ground;
             f.GravityPiece = ground >= 0 ? arena.PieceOf(ground) + 1 : 0;

@@ -50,8 +50,6 @@ namespace Knockbox.Simulation
 
         public float SubstepMaxDistance;
         public float GroundProbeDistance;
-        public int DropThroughTicks;
-        public float BouncePadSpeed;
 
         public static MovementParams Default => new MovementParams
         {
@@ -95,8 +93,6 @@ namespace Knockbox.Simulation
 
             SubstepMaxDistance = 0.2f,
             GroundProbeDistance = 0.02f,
-            DropThroughTicks = 12,
-            BouncePadSpeed = 30f,
         };
 
         public readonly void Visit<T>(ref T v) where T : struct, IStateVisitor
@@ -136,8 +132,8 @@ namespace Knockbox.Simulation
             v.Value(nameof(DashJumpCancelMinTicks), DashJumpCancelMinTicks);
             v.Value(nameof(SubstepMaxDistance), SubstepMaxDistance);
             v.Value(nameof(GroundProbeDistance), GroundProbeDistance);
-            v.Value(nameof(DropThroughTicks), DropThroughTicks);
-            v.Value(nameof(BouncePadSpeed), BouncePadSpeed);
+            v.Value("DropThroughTicks", 12); // 기록 호환용 고정값(2026-11-28 가시·단방향 발판·튕김판 삭제, 정리 2단계에서 제거)
+            v.Value("BouncePadSpeed", 30f);
         }
     }
 

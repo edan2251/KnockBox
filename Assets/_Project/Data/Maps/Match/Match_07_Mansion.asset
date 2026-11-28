@@ -1,0 +1,187 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2c402aa8ef1cbe048a3fc3c608dfafa5, type: 3}
+  m_Name: Match_07_Mansion
+  m_EditorClassIdentifier: Knockbox.Game::Knockbox.Game.Maps.MapDefinition
+  stableId: 33d7a160a1ce5f6dbc30186df9ce60ad
+  displayName: 저택
+  preservedBaseline: 0
+  revision: 1
+  columns: 36
+  rows: 20
+  boundary: 0
+  spawn0: {x: -5.5, y: -9}
+  spawn1: {x: 5.5, y: -9}
+  boxes:
+  - id: floor
+    kind: 0
+    minX: -18
+    minY: -10
+    maxX: 18
+    maxY: -9
+    vertices: []
+  - id: wall_l
+    kind: 0
+    minX: -18
+    minY: -9
+    maxX: -17
+    maxY: 9
+    vertices: []
+  - id: wall_r
+    kind: 0
+    minX: 17
+    minY: -9
+    maxX: 18
+    maxY: 9
+    vertices: []
+  - id: ceiling
+    kind: 0
+    minX: -18
+    minY: 9
+    maxX: 18
+    maxY: 10
+    vertices: []
+  - id: upper_floor_l
+    kind: 0
+    minX: -17
+    minY: -3.5
+    maxX: -2
+    maxY: -2.5
+    vertices: []
+  - id: upper_floor_r
+    kind: 0
+    minX: 2
+    minY: -3.5
+    maxX: 17
+    maxY: -2.5
+    vertices: []
+  - id: stair
+    kind: 0
+    minX: -1
+    minY: -9
+    maxX: 1
+    maxY: -6
+    vertices: []
+  - id: lower_wall_l
+    kind: 0
+    minX: -9.5
+    minY: -6
+    maxX: -8.5
+    maxY: -3.5
+    vertices: []
+  - id: lower_wall_r
+    kind: 0
+    minX: 8.5
+    minY: -6
+    maxX: 9.5
+    maxY: -3.5
+    vertices: []
+  - id: upper_wall_l
+    kind: 0
+    minX: -7.5
+    minY: -2.5
+    maxX: -6.5
+    maxY: 0.5
+    vertices: []
+  - id: upper_wall_r
+    kind: 0
+    minX: 6.5
+    minY: -2.5
+    maxX: 7.5
+    maxY: 0.5
+    vertices: []
+  - id: attic_l
+    kind: 0
+    minX: -17
+    minY: 5
+    maxX: -11
+    maxY: 6
+    vertices: []
+  - id: attic_r
+    kind: 0
+    minX: 11
+    minY: 5
+    maxX: 17
+    maxY: 6
+    vertices: []
+  - id: chimney
+    kind: 0
+    minX: -1
+    minY: 5
+    maxX: 1
+    maxY: 9
+    vertices: []
+  physicalBoxes:
+  - id: crate_l
+    center: {x: -13, y: -8.4}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: crate_r
+    center: {x: 13, y: -8.4}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: crate_up_l
+    center: {x: -12, y: -1.9}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: crate_up_r
+    center: {x: 12, y: -1.9}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  ropes: []
+  theme: 2
+  mapTheme:
+    mode: 2
+    preset: 0
+    gradientTop: {r: 0.2275, g: 0.2, b: 0.149, a: 1}
+    gradientBottom: {r: 0.0667, g: 0.0588, b: 0.0392, a: 1}
+    terrain: {r: 0.8902, g: 0.8275, b: 0.6902, a: 1}
+    prop: {r: 0.5412, g: 0.4157, b: 0.2706, a: 1}
+    highlight: {r: 1, g: 0.9412, b: 0.8, a: 1}
+    separateMote: 1
+    mote: {r: 1, g: 0.851, b: 0.5412, a: 1}
+    gradientCurve: 1
+  light: {x: 0, y: 25}
+  ceiling: 1
+  shadow: 0.65
+  rewardMap: 0
+  steles: []
+  usage: 0
+  podiumBoxId: 

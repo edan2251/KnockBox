@@ -20,7 +20,8 @@ namespace Knockbox.Game.Online
         //   구조물 몸의 작은 정수를 1·2바이트로(값·체크섬 그대로), 파괴 상태를 정수 좌표·방사형 금·물리 조각으로 바꿨다.
         // 2026-11-26 9240 → 9816: 모든 지형 파괴로 조각 자리 24 → 40(테두리·바닥·결과 공간까지), 조각 색, 미룬 던지기 피해.
         // 2026-11-26 9816 → 9880: 보로노이 칸 손상(칸 256 × 2비트, 외곽 지형 포함). 칸을 쓰지 않는 경기의 상태 체크섬은 그대로.
-        public const int ByteCount = 9880;
+        // 2026-11-28 9880 → 9856: 가시·단방향 발판·튕김판 삭제로 선수 상태에서 세 칸(하강 틱·하강 발판·가시 면역)을 뺐다. 상태 체크섬은 고정값으로 그대로.
+        public const int ByteCount = 9856;
         public const int WordCount = ByteCount / sizeof(int);
         public fixed int Words[WordCount];
 

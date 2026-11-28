@@ -360,7 +360,7 @@ namespace Knockbox.Simulation
         {
             var velocity = delta / SimConfig.Dt;
             var contacts = default(MoveContacts);
-            TerrainCollision.Move(ref position, ref velocity, half, arena, config.Movement.SubstepMaxDistance, FighterState.NoBox, ref contacts);
+            TerrainCollision.Move(ref position, ref velocity, half, arena, config.Movement.SubstepMaxDistance, ref contacts);
         }
 
         /// <summary>구조물에 맞음(09 4절): 피해 clamp(round(속도 × 질량 × 0.15), 3, 18), 넉백 max(10, 속도 × 0.8), 경직은 공통 규칙. 가드·패링 적용.</summary>

@@ -23,9 +23,10 @@ namespace Knockbox.Simulation
         /// </summary>
         public const ushort LobbyCarryVersion = 10;
         public const ushort MatchCommandVersion = 11;
+        public const ushort RoomRotationVersion = 12;
         bool hasCommands;
         public bool UsesGeometryChecksum { get; private set; }
-        public ushort WrittenVersion => hasCommands ? MatchCommandVersion : Carry.Has ? LobbyCarryVersion : UsesGeometryChecksum ? PhysicsMapVersion : FormatVersion;
+        public ushort WrittenVersion => Rotation.UsesRoomDeck ? RoomRotationVersion : hasCommands ? MatchCommandVersion : Carry.Has ? LobbyCarryVersion : UsesGeometryChecksum ? PhysicsMapVersion : FormatVersion;
         const ushort WeaponsVersion = 7;
         const ushort ChargeVersion = 6;
         const ushort AimVersion = 5;
@@ -120,11 +121,14 @@ namespace Knockbox.Simulation
         /// <summary>검사 없이 기록의 시작 상태를 만든다(설정이 달라도 재생해 보는 디버그 재생용).</summary>
         public SimState BuildState(SimConfig config, ArenaDef[] arenas)
         {
+            int count = SimState.RotationCount(config, arenas);
+            if (Rotation.Count > 1 && Rotation.Count != count || Rotation.UsesRoomDeck &&
+                (Rotation.Count < 2 || Rotation.Slot < 0 || Rotation.Slot >= count || Rotation.Current >= count))
+                throw new InvalidOperationException("기록의 경기장 순서가 맵 목록과 일치하지 않습니다.");
             // 로비에서 시작한 온라인 기록(2026-11-16): 시작 상태는 설정·맵·시드로 다시 만든다(로비 맵의 낙하 자리).
             if (StartPhase == MatchPhase.Lobby)
             {
-                var lobby = SimState.CreateMatch(config, arenas, Seed, MatchPhase.Lobby);
-                lobby.Match.Rotation = Rotation;
+                var lobby = SimState.CreateLobby(config, arenas, Seed, Rotation);
                 Carry.Apply(config, arenas, ref lobby);
                 return lobby;
             }
@@ -209,6 +213,7 @@ namespace Knockbox.Simulation
                     Carry.Write(carry, 0);
                     w.Write(carry);
                 }
+                if (WrittenVersion == RoomRotationVersion) w.Write(hasCommands);
                 w.Write(p1.Count);
                 int size = hasCommands ? InputFrame.CommandSize : InputFrame.Size;
                 var buffer = new byte[size * 2];
@@ -229,7 +234,7 @@ namespace Knockbox.Simulation
             if (r.ReadUInt32() != Magic)
                 throw new InvalidDataException("입력 기록 파일이 아님");
             ushort version = r.ReadUInt16();
-            if (version != MatchCommandVersion && version != LobbyCarryVersion && version != PhysicsMapVersion && version != FormatVersion && version != WeaponsVersion && version != ChargeVersion && version != AimVersion && version != NoAimVersion)
+            if (version != RoomRotationVersion && version != MatchCommandVersion && version != LobbyCarryVersion && version != PhysicsMapVersion && version != FormatVersion && version != WeaponsVersion && version != ChargeVersion && version != AimVersion && version != NoAimVersion)
                 throw new InvalidDataException(version < NoAimVersion
                     ? $"CR-003(폼 전투) 전의 입력 기록(버전 {version})은 호환되지 않음"
                     : $"지원하지 않는 입력 기록 버전: {version}");
@@ -270,11 +275,13 @@ namespace Knockbox.Simulation
                     || rec.Carry.Has && rec.StartPhase != MatchPhase.Lobby)
                     throw new InvalidDataException("v10 입력 기록에는 로비 시작과 이어 간 P1 값이 있어야 함");
             }
+            if ((version == RoomRotationVersion) != rec.Rotation.UsesRoomDeck)
+                throw new InvalidDataException("기록 버전과 경기장 순서 형식이 일치하지 않습니다.");
+            bool commands = version == RoomRotationVersion ? r.ReadBoolean() : version >= MatchCommandVersion;
             int count = r.ReadInt32();
             if (count < 0)
                 throw new InvalidDataException($"잘못된 프레임 수: {count}");
             bool aim = version >= AimVersion;
-            bool commands = version >= MatchCommandVersion;
             int size = commands ? InputFrame.CommandSize : aim ? InputFrame.Size : InputFrame.LegacySize;
             for (int i = 0; i < count; i++)
             {

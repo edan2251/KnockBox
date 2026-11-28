@@ -11,7 +11,7 @@
 | SDK | Fusion 2.1.4 Stable Build 2500, 저장소의 `Assets/Photon`과 `.meta` 포함 |
 | 역할 | 방 생성 PC = Host/P1, 참가 PC = Client/P2, 최대 2인 |
 | 지역·기본 버전 | `kr`, `knockbox-fusion-1` |
-| 실제 접속 버전 | `knockbox-fusion-1-prediction1-snapshot9880-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1` (리워크 3단계 지형 상태: 2026-11-24 8708 → 9780, 2026-11-25 방사형 금·상태 줄이기로 9240, 2026-11-26 모든 지형 파괴로 9816, 같은 날 보로노이 칸 손상으로 9848 → 9880(외곽 포함 칸 256), [리워크 계획](CHARACTER_REWORK.md#3단계-구현2026-11-25-방사형-금물리-조각-2026-11-26-리뷰-반영--리뷰-대기)) |
+| 실제 접속 버전 | `knockbox-fusion-1-prediction1-snapshot9880-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1-rotation2` (리워크 3단계 지형 상태: 2026-11-24 8708 → 9780, 2026-11-25 방사형 금·상태 줄이기로 9240, 2026-11-26 모든 지형 파괴로 9816, 같은 날 보로노이 칸 손상으로 9848 → 9880(외곽 포함 칸 256), [리워크 계획](CHARACTER_REWORK.md#3단계-구현2026-11-25-방사형-금물리-조각-2026-11-26-리뷰-반영--리뷰-대기)) |
 | 틱·송신 설정 | 전투·SDK Client/Server·송신 모두 60Hz |
 | 입력 지연 | SDK 최소 입력 지연 0틱(2026-11-17, 이전 3틱), 자동 추가 지연 끔, 앱 지연 큐 중복 적용 없음 |
 | 접속 UI | 방 생성·8자리 코드 참가, 머리 위 닉네임 편집(새 빌드 기본 `wombat`, 빈 이름은 실제 슬롯의 P1/P2) |
@@ -35,7 +35,7 @@
 | 코드·종료 계약 | `FusionRoomCode.cs`, `ITransportLifetime.cs` | 경기 RNG를 쓰지 않는 코드 생성·정규화, 연결 종료 통보 |
 | 제어 메시지 전송 | `FusionTransport.cs`, `FusionPacketCodec.cs` | 시작 합의·heartbeat·체크섬·종료의 RPC 전송, 제한된 분할/재조립 |
 | 경기 연결·수명 | `Game/Online/OnlineMatch.cs`, `FusionPredictionSession.cs` | 준비된 설정/맵으로 시작, 입력·예측·확정 경로 연결, 기록 종료 |
-| 시작 조건 합의 | `LockstepSession.cs`, `OnlineMapManifest.cs` | 프로토콜 9·설정·맵 목록/전체 지형·시드, 연결 상태·확정 체크섬 |
+| 시작 조건 합의 | `LockstepSession.cs`, `OnlineMapManifest.cs` | 프로토콜 11·설정·맵 목록/전체 지형·시드, 연결 상태·확정 체크섬 |
 | SDK 입력 | `FusionPlayerInput.cs` 안의 `FusionPlayerInput`, `FusionInputCollector` | OnInput 수집, 카드 클릭 의도 유지, 오래된 라운드 입력 거절 |
 | 복원·전투 실행 | `FusionPredictionWorld.cs`, `FusionWorldSnapshot.cs` | 전체 SimState 스냅샷과 FixedUpdateNetwork 실행. Transform 동기화로 판정을 대신하지 않는다. |
 | 확정 입력·사건·리플레이 | `FusionConfirmedJournal.cs` | 순서/체크섬 검증 후 입력 기록과 카드/결과/일회성 사건 확정 |
@@ -71,7 +71,7 @@
 - **항복·명시적 퇴장:** `RequestMatchCommand → FrontendInputSource → FusionPlayerInput → SimWorld.Forfeit`. 확정된 입력 한 번으로 `MatchState.EndKind`, 최종 세트 점수·승자가 정해진다. 패자가 얻은 세트는 유지하고 승자는 현재 설정의 목표 세트 수가 된다. 원 채움은 화면 전용이며 KO 뒤 모놀리스를 건너뛰고 기존 결과 공간으로 간다. 항복은 연결을 유지해 양쪽 R 재대결이 가능하다.
 - **퇴장 전달:** 참가자는 자신의 Leave 입력이 확정된 기록을 받은 뒤, 방장은 상대가 그 기록을 받고 보낸 신뢰 채널 확인(`Rpc_DepartureAcknowledged`)을 받은 뒤 기존 연결 종료·메인 복귀를 실행한다. KO·결과 단계 어디서 처음 관측해도 원래 퇴장 KO 시작 틱을 비교하며, 확정 전·다른 틱의 응답은 무시한다. 마지막 정상 KO나 먼저 확정된 항복과 나가기가 겹치면 최종 결과 점수가 반영된 MatchEnd까지 기다리고 방장은 그 결과의 수신 확인 뒤 일반 퇴장한다. 명시적 퇴장이 확정됐을 때만 기권승·최종 점수를 기록한다. 남은 쪽 화면은 중앙의 `경기 종료 / 상대가 게임을 종료했습니다 / 돌아가기`만 보여주고 방 코드·점수는 표시하지 않는다(2026-11-21 사용자 후속 요청). 3.5초 뒤 메인 복귀 또는 돌아가기 버튼을 사용한다. 일반 Bye·`PeerLeft`·Timeout만으로 기권승을 만들지 않으며, 타임아웃 등은 기존 사유 안내를 표시한다. 로비 퇴장·이미 확정된 결과는 기권 계산에서 제외한다.
 - **종료 회귀 검사:** `MatchEndingTests`는 씬·NetworkRunner를 실행하지 않고 실제 입력 수집·확정 저널·OnlineMatch와 메모리 연결을 묶어 역할별 퇴장, 늦은 확인, 정상 KO 경합, 일시 지연/타임아웃, 일반 종료와 기권 구분, 로비 예외와 결과 보존을 검사한다. 실제 배포본의 두 PC·강제 종료·회선 차단 검수는 별도다.
-- **형식:** 확정 입력 묶음 v3·공통 세션 프로토콜 v10은 입력당 5바이트(기존 4바이트 + 종료 명령)를 쓴다. 종료 명령이 있는 새 리플레이만 v11로 저장한다. 기존 v8/v9/v10의 직렬화·기본 상태 체크섬은 유지한다. 스냅샷은 8708바이트이고 접속 버전 `-end1`로 이전 빌드와 분리한다. 2026-11-24 리워크 3단계의 `SimState.Terrain`으로 9780바이트가 되었고, 2026-11-25 방사형 금·구조물 몸 줄이기로 9240바이트, 2026-11-26 모든 지형 파괴(조각 자리 40)·미룬 던지기 피해로 9816바이트, 보로노이 칸 손상(256칸 × 2비트)으로 9880바이트가 되어 `snapshot9880`으로 이전 빌드(STOVE 배포본 포함)와 분리한다. 파괴가 꺼진 경기의 상태 체크섬은 그대로다. Mono는 10,000바이트 이상의 값 형식을 **함수 인자로 값 그대로** 넘기지 못하므로(반환·ref·in은 됨) 상태는 참조로만 넘긴다: `ISimStepper.State`는 ref 속성, 스냅숏은 Fusion `MakeRef` 참조 속성(`FusionPredictionWorld.Snapshot`), `FusionWorldSnapshot.Capture(in SimState)`. `SimulationRulesTests.LargeValueTypes_AreNeverPassedByValue`가 4,096바이트 이상의 값 인자를 막는다.
+- **형식:** 종료 명령을 도입한 당시의 확정 입력 묶음 v3·공통 세션 프로토콜 v10은 입력당 5바이트(기존 4바이트 + 종료 명령)를 쓴다. 당시에는 종료 명령이 있는 리플레이를 v11로 저장했다. 기존 v8/v9/v10의 직렬화·기본 상태 체크섬은 유지한다. 스냅샷은 8708바이트이고 접속 버전 `-end1`로 이전 빌드와 분리한다. 2026-11-24 리워크 3단계의 `SimState.Terrain`으로 9780바이트가 되었고, 2026-11-25 방사형 금·구조물 몸 줄이기로 9240바이트, 2026-11-26 모든 지형 파괴(조각 자리 40)·미룬 던지기 피해로 9816바이트, 보로노이 칸 손상(256칸 × 2비트)으로 9880바이트, 2026-11-28 가시·단방향 발판·튕김판 삭제(선수마다 세 칸 제거)로 9856바이트가 되어 `snapshot9856`으로 이전 빌드(STOVE 배포본 포함)와 분리한다. 파괴가 꺼진 경기의 상태 체크섬은 그대로다. Mono는 10,000바이트 이상의 값 형식을 **함수 인자로 값 그대로** 넘기지 못하므로(반환·ref·in은 됨) 상태는 참조로만 넘긴다: `ISimStepper.State`는 ref 속성, 스냅숏은 Fusion `MakeRef` 참조 속성(`FusionPredictionWorld.Snapshot`), `FusionWorldSnapshot.Capture(in SimState)`. `SimulationRulesTests.LargeValueTypes_AreNeverPassedByValue`가 4,096바이트 이상의 값 인자를 막는다.
 - **혼자 로비 이어 가기:** 첫 공유 틱의 `BeginPrediction`에서 합의한 온라인 설정을 같은 월드에 적용한다(`ConfigureSharedLobby`). 혼자 로비의 한 사람 준비 재대결 설정이 남으면 예측과 확정 기록이 재대결 시점에 달라지므로 양쪽 설정 체크섬도 검사한다.
 
 - 빌드는 앱 시작 때 `FusionConnection.WarmUpOnce`가 오프라인 Single 모드 Runner를 한 번 시작했다 끈다(첫 방 만들기·참가의 첫 실행 준비 정지를 앱 시작으로 옮김, 2026-11-18). 네트워크 접속은 하지 않으며 방 만들기·참가는 이 준비가 끝난 뒤 시작한다. 에디터·검사에서는 하지 않는다. 경기 중 상단 온라인 정보 줄의 글꼴도 앱 첫 OnGUI에서 미리 읽는다(`OnlineMatch.WarmGuiFont`).
@@ -89,6 +89,8 @@
 선택은 `CardClicked → FrontendController.Choose → MatchRunner.RequestCardSelection → FrontendInputSource → FusionInputCollector → MatchFlow.StepSetPick` 순서다. Main의 모놀리스 선택 무대(`CardPickStage`)도 `FrontendController.ChooseCard`로 같은 `Choose`에 들어가며, 확정 월드만 읽고 시뮬레이션에 쓰지 않는다. 선택 중 호버는 표시 전용 비신뢰 RPC(`FusionConnection.Rpc_CardHover`, 규칙은 `CardHoverRelay`)로만 상대에게 보내며 입력·확정 기록·체크섬·리플레이에 넣지 않는다. 이 RPC 때문에 접속 버전 문자열에 `-hover1`이 붙는다. 확정 입력 묶음 v2(로비 이어 가기)와 이어 간 P1이 공유 첫 틱부터 움직이는 규칙끼리만 접속하도록 `-carry2`도 붙는다. 카드 확정 대기(`PickHoldTicks`)를 144틱으로 늘린 설정(2026-11-14)끼리만 접속하도록 `-hold144`도 붙는다. 선택 단계·선택자·선택지·중복을 검사하고, 클릭 의도는 확정까지 유지하며 라운드 번호로 오래된 요청을 막는다. UI의 `BeginCardFeedback`은 즉시 피드백이고 실제 `PickedAt`·보유 상태와 다르다.
 
 결과 공간·로비(2026-11-16)의 준비·재대결은 별도 RPC가 아니라 입력의 `SimWorld.ReadyButton`(SwitchForm 비트)을 켜 둔 상태로 확정 입력에 싣는다. 결과 공간·로비 맵은 `PrepareMatchArenas`가 경기 맵 뒤에 붙이므로 `OnlineMapManifest`와 시작 합의에 함께 들어간다.
+
+방을 열 때 정식 경기장 전체를 고정하고 두 PC가 공유한 시드로 순서를 정한다. 재대결도 같은 순서를 이어간다. 결과 공간과 로비는 등장 순서에서 제외하지만 접속 전 검증값에는 두 공간의 이름·순서·지형도 들어간다. 새 순환은 v12 리플레이에 기록하며 과거 기록은 기존 순서와 재대결 규칙으로 재생한다. Fusion 스냅샷 크기는 9856바이트이며 `-rotation2` 접속 버전이 선택 규칙이 같은 빌드를 구분한다.
 
 - **로비:** 로비 맵이 있으면 `BeginMatch`가 `MatchPhase.Lobby`로 공유 월드를 시작하고 둘 다 준비하면 같은 틱에 1라운드로 간다. 방장은 상대를 기다리는 동안(WaitingPeer) `StartSoloLobby`의 로컬 월드에서 움직이며, 이 월드는 Fusion·기록과 무관하다. 시작 합의가 끝나도 방장은 이 월드를 다시 만들지 않는다(`MatchRunner.ContinueSoloLobbyOnline`, `MatchBegan` 없음). `FusionPredictionSession`이 `PendingLobbyStart` 동안 예측 모드에 들어가지 않아 혼자 로비가 공유 첫 틱(`StartTick`)까지 계속 돌고, 그 틱에 `BeginSharedLobby`가 P1을 `LobbyCarry`(위치·속도·방향)로 이어 공유 시작 상태를 만든다. 이 값은 `FusionConfirmedJournal` v2의 첫 묶음(first 0)에 실려 손님 확정 기록에 같은 시작 상태를 만들고, 입력 기록은 이어 간 값이 있을 때만 v10이다. 손님은 Host의 첫 공유 상태(`LatestServerTick ≥ StartTick`)를 받기 전에는 예측·표시하지 않고 P1을 숨긴다(`HideUntilPredicted`). 그 사이 방장 혼자 로비의 틱은 체크섬·경기 수에 넣지 않는다. 메모리 전송 검사 경로는 예전처럼 새 공유 로비로 시작한다. 공유 로비는 단계 틱이 0부터 다시 시작하므로 방장 화면은 `MatchRunner.LobbySceneContinued`로 로비 입장 연출(지형 솟음·조명·이어 간 P1 등장)을 다시 틀지 않는다(화면 전용).
 - **로비 → 첫 경기(2026-11-19):** 둘 다 준비하면 `MatchPhase.LobbyExit`(72틱, 조작·선수 정지)를 거쳐 1라운드로 간다. 확정 입력·예측·스냅숏 형식은 그대로이고 설정 해시와 접속 버전(`-exit72`)으로 그 전 빌드와 섞이지 않는다. 화면 전환은 두 PC가 각자 같은 단계 틱으로 한 번씩 그린다.

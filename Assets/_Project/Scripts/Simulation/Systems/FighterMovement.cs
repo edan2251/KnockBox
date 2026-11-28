@@ -56,8 +56,6 @@ namespace Knockbox.Simulation
                     moveX = 0;
                 f.WallJumpLockTicks--;
             }
-            if (f.DropThroughTicks > 0 && --f.DropThroughTicks == 0)
-                f.DropThroughBox = FighterState.NoBox;
 
             scratch.MoveX = moveX;
             scratch.MoveY = moveY;
@@ -92,7 +90,7 @@ namespace Knockbox.Simulation
             if (!f.InMovementState)
             {
                 IntegrateCombatState(ref f, config, moveX, moveY, jumpHeld, (pressed & InputButtons.Jump) != 0);
-                TerrainCollision.Move(ref f.Position, ref f.Velocity, config.HalfBody, arena, m.SubstepMaxDistance, f.DropThroughBox, ref scratch.Contacts);
+                TerrainCollision.Move(ref f.Position, ref f.Velocity, config.HalfBody, arena, m.SubstepMaxDistance, ref scratch.Contacts);
                 return;
             }
 
@@ -158,7 +156,7 @@ namespace Knockbox.Simulation
                     return;
             }
 
-            TerrainCollision.Move(ref f.Position, ref f.Velocity, config.HalfBody, arena, m.SubstepMaxDistance, f.DropThroughBox, ref scratch.Contacts);
+            TerrainCollision.Move(ref f.Position, ref f.Velocity, config.HalfBody, arena, m.SubstepMaxDistance, ref scratch.Contacts);
 
             if (dashing && --f.DashTicksLeft <= 0)
             {
@@ -213,7 +211,7 @@ namespace Knockbox.Simulation
                 f.JumpCutEligible = false;
                 scratch.Climbing = true;
             }
-            TerrainCollision.Move(ref f.Position, ref f.Velocity, config.HalfBody, arena, m.SubstepMaxDistance, f.DropThroughBox, ref scratch.Contacts);
+            TerrainCollision.Move(ref f.Position, ref f.Velocity, config.HalfBody, arena, m.SubstepMaxDistance, ref scratch.Contacts);
         }
 
         /// <summary>좌우 입력으로 maxSpeed까지 가속하거나 감속한다. 배율은 정점(1.2)과 공격 중 공중 조작(0.5)에 쓴다.</summary>
@@ -488,7 +486,7 @@ namespace Knockbox.Simulation
                 if (along.X > 0f) f.Facing = 1;
                 else if (along.X < 0f) f.Facing = -1;
             }
-            TerrainCollision.Move(ref f.Position, ref f.Velocity, config.HalfBody, arena, m.SubstepMaxDistance, f.DropThroughBox, ref scratch.Contacts);
+            TerrainCollision.Move(ref f.Position, ref f.Velocity, config.HalfBody, arena, m.SubstepMaxDistance, ref scratch.Contacts);
             return true;
         }
 
@@ -666,14 +664,12 @@ namespace Knockbox.Simulation
             }
         }
 
-        /// <summary>점프 버퍼가 있으면 우선순위대로 처리한다: 발판 하강 → 땅·코요테 점프 → 벽 점프 → 공중 점프.</summary>
+        /// <summary>점프 버퍼가 있으면 우선순위대로 처리한다: 땅·코요테 점프 → 벽 점프 → 공중 점프.</summary>
         static void ResolveJumpRequest(ref FighterState f, in MovementParams m, ArenaDef arena, int moveY, int index, int tick, SimEventBuffer events)
         {
             if (f.JumpBuffer <= 0)
                 return;
 
-            if (TryDropThrough(ref f, m, arena, moveY))
-                return;
             if (f.Grounded || f.TicksSinceGrounded <= m.CoyoteTicks)
             {
                 GroundJump(ref f, m, index, tick, events);
@@ -692,20 +688,6 @@ namespace Knockbox.Simulation
                 f.JumpCutEligible = true;
                 events.Add(new SimEvent(tick, SimEventType.AirJump, index, f.Position, new Vec2(0f, 1f), m.AirJumpSpeed));
             }
-        }
-
-        /// <summary>단방향 발판 위에서 아래 + 점프면 그 발판을 잠시 무시하고 떨어진다.</summary>
-        static bool TryDropThrough(ref FighterState f, in MovementParams m, ArenaDef arena, int moveY)
-        {
-            if (moveY >= 0 || !f.Grounded || f.GroundBox < 0 || arena.GetBox(f.GroundBox).Kind != TerrainKind.OneWay)
-                return false;
-            f.DropThroughBox = f.GroundBox;
-            f.DropThroughTicks = m.DropThroughTicks;
-            f.JumpBuffer = 0;
-            f.Grounded = false;
-            f.GroundBox = FighterState.NoBox;
-            f.TicksSinceGrounded = m.CoyoteTicks + 1;
-            return true;
         }
 
         static void GroundJump(ref FighterState f, in MovementParams m, int index, int tick, SimEventBuffer events)
@@ -794,23 +776,6 @@ namespace Knockbox.Simulation
                 dashing = false;
                 bounced = true;
             }
-            else if (contacts.Landed && contacts.LandedKind == TerrainKind.Bounce)
-            {
-                // 튕김 패드: 윗면에 닿으면 vy = 30, 공중 점프·대시 회복.
-                f.Velocity.Y = m.BouncePadSpeed;
-                f.AirJumpsLeft = m.AirJumps;
-                f.DashCharges = m.DashCharges;
-                f.JumpCutEligible = false;
-                f.DashTicksLeft = 0;
-                dashing = false;
-                bounced = true;
-                events.Add(new SimEvent(tick, SimEventType.PadBounce, index, f.Position, new Vec2(0f, 1f), m.BouncePadSpeed));
-            }
-            else if (contacts.Landed && contacts.LandedKind == TerrainKind.Spike && CanTouchSpikes(f))
-            {
-                SpikeHit(ref f, config, index, tick, events);
-                bounced = true;
-            }
             else if (f.IsLaunched)
             {
                 bounced = Rebound(ref f, contacts, config, index, tick, events);
@@ -827,18 +792,11 @@ namespace Knockbox.Simulation
             int ground = FighterState.NoBox;
             if (!bounced && f.Velocity.Y <= 0f)
             {
-                ground = TerrainCollision.ProbeGround(f.Position, half, arena, m.GroundProbeDistance, f.DropThroughBox);
+                ground = TerrainCollision.ProbeGround(f.Position, half, arena, m.GroundProbeDistance);
                 if (ground == FighterState.NoBox && f.OnProp > 0)
                     ground = FighterState.OnPropBox;
                 if (ground == FighterState.NoBox && StandsOn(f.Position, other.Position, config))
                     ground = FighterState.OnFighter;
-            }
-            // 면역이 끝난 뒤 가시 위에 서 있으면 다시 닿은 것이다.
-            if (ground >= 0 && arena.GetBox(ground).Kind == TerrainKind.Spike && CanTouchSpikes(f))
-            {
-                SpikeHit(ref f, config, index, tick, events);
-                ground = FighterState.NoBox;
-                bounced = true;
             }
             f.Grounded = ground != FighterState.NoBox;
             f.GroundBox = ground;
@@ -859,7 +817,7 @@ namespace Knockbox.Simulation
                 f.JumpCutEligible = false;
 
                 // 착지 직전에 누른 점프(버퍼)는 착지한 틱에 실행한다.
-                if (!scratch.WasGrounded && f.JumpBuffer > 0 && !dashing && (f.InMovementState || SlimeLocomotes(f, config)) && !TryDropThrough(ref f, m, arena, scratch.MoveY))
+                if (!scratch.WasGrounded && f.JumpBuffer > 0 && !dashing && (f.InMovementState || SlimeLocomotes(f, config)))
                     GroundJump(ref f, m, index, tick, events);
             }
             else
@@ -1081,32 +1039,6 @@ namespace Knockbox.Simulation
             events.Add(new SimEvent(tick, SimEventType.BounceRebound, index, point, normal, strongest));
             // 반사가 아니므로 땅 확인을 그대로 한다(바닥을 달리던 돌진이 벽에 멈추면 서 있다).
             return false;
-        }
-
-        /// <summary>면역 중이거나 붙잡기 중(둘이 함께 멈춰 있음)이면 가시에 닿지 않는다.</summary>
-        static bool CanTouchSpikes(in FighterState f) =>
-            f.SpikeImmunityTicks == 0 && f.Action != ActionState.Held && f.Action != ActionState.Holding;
-
-        /// <summary>
-        /// 가시: 데미지 15, vy = 20으로 튕겨 올림, 경직 20틱, 45틱 면역, 공중 점프·대시 회복(빠져나올 기회).
-        /// 이미 날아가는 경직 중이면 연속 명중 수는 그대로 둔다.
-        /// </summary>
-        static void SpikeHit(ref FighterState f, SimConfig config, int index, int tick, SimEventBuffer events)
-        {
-            ref readonly var c = ref config.Combat;
-            ref readonly var m = ref config.Movement;
-            int combo = f.IsLaunched ? f.ComboHits : 0;
-            f.Velocity = new Vec2(f.Velocity.X, c.SpikeBounceSpeed);
-            f.Health = SimMath.Max(0, f.Health - c.SpikeDamage);
-            f.StunTicks = c.SpikeHitstun;
-            FighterCombat.EnterStun(ref f, ActionState.Hitstun);
-            f.ComboHits = combo;
-            f.SpikeImmunityTicks = c.SpikeImmunityTicks;
-            f.AirJumpsLeft = m.AirJumps;
-            f.DashCharges = m.DashCharges;
-            f.Grounded = false;
-            f.GroundBox = FighterState.NoBox;
-            events.Add(new SimEvent(tick, SimEventType.Spike, index, new Vec2(f.Position.X, f.Position.Y - config.HalfBody), new Vec2(0f, 1f), c.SpikeDamage));
         }
 
         /// <summary>

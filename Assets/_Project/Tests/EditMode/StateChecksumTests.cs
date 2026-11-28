@@ -185,6 +185,9 @@ namespace Knockbox.Tests.EditMode
             "Fighter0.ParryTicks", "Fighter0.Form", "Fighter0.OwnedForms", "Fighter0.EnergyRegenDelay", "Fighter0.ActionPaid", "Fighter0.ShotPending", "Fighter0.ShotDirection.X", "Fighter0.ShotDirection.Y",
             "Fighter1.ParryTicks", "Fighter1.Form", "Fighter1.OwnedForms", "Fighter1.EnergyRegenDelay", "Fighter1.ActionPaid", "Fighter1.ShotPending", "Fighter1.ShotDirection.X", "Fighter1.ShotDirection.Y",
             "Match.FormChoice0", "Match.FormChoice1",
+            // 2026-11-28 가시·단방향 발판·튕김판 삭제(같은 이유로 고정값만 남김).
+            "Fighter0.DropThroughTicks", "Fighter0.DropThroughBox", "Fighter0.SpikeImmunityTicks",
+            "Fighter1.DropThroughTicks", "Fighter1.DropThroughBox", "Fighter1.SpikeImmunityTicks",
         };
 
         [TestCase(false, false, false)]

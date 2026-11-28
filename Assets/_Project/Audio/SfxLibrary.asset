@@ -23,8 +23,6 @@ MonoBehaviour:
   wallSplat: {fileID: 8300000, guid: af4258bbd70b7a2458ff34d61fc60fc4, type: 3}
   grab: {fileID: 8300000, guid: 3d897321d448b5744a2559198e513a9a, type: 3}
   throw: {fileID: 8300000, guid: 8c4d7188c7eb28c44a5e55e24d857900, type: 3}
-  spike: {fileID: 8300000, guid: 7af682dc2908dc549ae550d3e4770492, type: 3}
-  pad: {fileID: 8300000, guid: 8d39a7e9bde8998449ebba6cb85f711e, type: 3}
   countdown: {fileID: 8300000, guid: 517743af97f52f847989091a49ff0913, type: 3}
   ko: {fileID: 8300000, guid: e4c12c3c391ccdb45b9a4026a8a43ea6, type: 3}
   boundary: {fileID: 8300000, guid: 59a8b38091f0a2a429205c4df149235a, type: 3}

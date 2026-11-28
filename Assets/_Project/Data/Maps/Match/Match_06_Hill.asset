@@ -1,0 +1,119 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2c402aa8ef1cbe048a3fc3c608dfafa5, type: 3}
+  m_Name: Match_06_Hill
+  m_EditorClassIdentifier: Knockbox.Game::Knockbox.Game.Maps.MapDefinition
+  stableId: 499537e89e975e7197b607f2be41fc19
+  displayName: 언덕의 왕
+  preservedBaseline: 0
+  revision: 1
+  columns: 36
+  rows: 20
+  boundary: 0
+  spawn0: {x: -13, y: -9}
+  spawn1: {x: 13, y: -9}
+  boxes:
+  - id: floor
+    kind: 0
+    minX: -18
+    minY: -10
+    maxX: 18
+    maxY: -9
+    vertices: []
+  - id: wall_l
+    kind: 0
+    minX: -18
+    minY: -9
+    maxX: -17
+    maxY: 9
+    vertices: []
+  - id: wall_r
+    kind: 0
+    minX: 17
+    minY: -9
+    maxX: 18
+    maxY: 9
+    vertices: []
+  - id: ceiling
+    kind: 0
+    minX: -18
+    minY: 9
+    maxX: 18
+    maxY: 10
+    vertices: []
+  - id: hill
+    kind: 0
+    minX: -9
+    minY: -9
+    maxX: 9
+    maxY: -4
+    vertices:
+    - {x: -9, y: -9}
+    - {x: 9, y: -9}
+    - {x: 3, y: -4}
+    - {x: -3, y: -4}
+  - id: halo
+    kind: 0
+    minX: -1.5
+    minY: 0
+    maxX: 1.5
+    maxY: 1
+    vertices: []
+  - id: high_shelf_l
+    kind: 0
+    minX: -17
+    minY: -2
+    maxX: -13
+    maxY: -1
+    vertices: []
+  - id: high_shelf_r
+    kind: 0
+    minX: 13
+    minY: -2
+    maxX: 17
+    maxY: -1
+    vertices: []
+  - id: ceiling_tooth_l
+    kind: 0
+    minX: -9
+    minY: 6
+    maxX: -7
+    maxY: 9
+    vertices: []
+  - id: ceiling_tooth_r
+    kind: 0
+    minX: 7
+    minY: 6
+    maxX: 9
+    maxY: 9
+    vertices: []
+  physicalBoxes: []
+  ropes: []
+  theme: 2
+  mapTheme:
+    mode: 2
+    preset: 0
+    gradientTop: {r: 0.2314, g: 0.1412, b: 0.251, a: 1}
+    gradientBottom: {r: 0.0706, g: 0.0392, b: 0.0784, a: 1}
+    terrain: {r: 0.902, g: 0.7882, b: 0.8392, a: 1}
+    prop: {r: 0.6392, g: 0.3647, b: 0.4784, a: 1}
+    highlight: {r: 1, g: 0.8784, b: 0.9412, a: 1}
+    separateMote: 1
+    mote: {r: 1, g: 0.7216, b: 0.8549, a: 1}
+    gradientCurve: 1
+  light: {x: 0, y: 25}
+  ceiling: 1
+  shadow: 0.65
+  rewardMap: 0
+  steles: []
+  usage: 0
+  podiumBoxId: 

@@ -3,13 +3,17 @@ using Knockbox.Simulation;
 
 namespace Knockbox.Game.Online
 {
-    /// <summary>프로토콜 9의 경기 맵 목록 검증. 리플레이 v8의 과거 체크섬은 변경하지 않는다.</summary>
+    /// <summary>두 PC의 경기장 목록과 전체 지형을 비교한다. 검증값 계산은 프로토콜 9에서 도입한 방식이다.</summary>
     public static class OnlineMapManifest
     {
-        public static uint Compute(ArenaDef[] arenas)
+        public static uint Compute(ArenaDef[] arenas) => Compute(arenas, null);
+
+        public static uint Compute(ArenaDef[] arenas, SimConfig config)
         {
-            if(arenas==null||arenas.Length==0||arenas.Length>ArenaRotation.MaxArenas)
-                throw new ArgumentException("온라인 경기 맵은 1~"+ArenaRotation.MaxArenas+"개여야 합니다.",nameof(arenas));
+            // Main appends results and lobby after the playable rotation. Both still participate in the hash.
+            int rotationCount = arenas == null ? 0 : config == null ? arenas.Length : SimState.RotationCount(config, arenas);
+            if(rotationCount < 1)
+                throw new ArgumentException("온라인 경기에 사용할 경기장이 하나 이상 필요합니다.",nameof(arenas));
             var h=Hasher.Create();
             h.AddUInt(0x394D424B); // KBM9: do not alias the historical v8 map checksum.
             h.AddInt(arenas.Length);

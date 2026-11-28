@@ -355,7 +355,6 @@ namespace Knockbox.Presentation
                 case SimEventType.Jump:
                 case SimEventType.AirJump:
                 case SimEventType.WallJump:
-                case SimEventType.PadBounce:
                     scale = new Vector2(0.8f, 1.25f);
                     scaleVelocity = Vector2.zero;
                     holdImpulseFrame = true;
@@ -404,11 +403,6 @@ namespace Knockbox.Presentation
                     // 떨어진 조각을 부숨(2026-11-26): 피해 없이 진행 방향으로 살짝 눌리는 타격감.
                     shake = Mathf.Max(shake, 0.035f);
                     Impulse(e.Direction, 0.2f);
-                    break;
-                case SimEventType.Spike:
-                    Flash(3f / 60f);
-                    shake = Mathf.Max(shake, 0.06f);
-                    Impulse(new Vec2(0f, 1f), 0.25f);
                     break;
                 case SimEventType.Throw:
                     Impulse(e.Direction, 0.3f);

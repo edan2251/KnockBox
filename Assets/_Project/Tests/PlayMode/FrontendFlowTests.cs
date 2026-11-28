@@ -402,7 +402,7 @@ namespace Knockbox.Tests.PlayMode
         public IEnumerator AllElevenMaps_TransitionKeepsBoundaryConnected_AndReturnsEveryTerrainPiece()
         {
             var presenter=root.GetComponent<MatchPresenter>();var view=Arena;
-            foreach(string name in new[]{"Brawl","Box","Chimes","Gantry","Mobile","Pit","Ruins","PropLab","Scales","Totems","Towers"})
+            foreach(string name in new[]{"Brawl","PropLab"})
             {
                 var map=ArenaFiles.LoadByName(name);uint checksum=map.ComputeChecksum();
                 view.Build(map,presenter.CurrentTheme,presenter.Palette,presenter.Shapes,true);

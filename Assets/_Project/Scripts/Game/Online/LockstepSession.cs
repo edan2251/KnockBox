@@ -58,7 +58,7 @@ namespace Knockbox.Game.Online
     public sealed class LockstepSession : ILockstepInputs, IDisposable
     {
         public const uint Magic = 0x4C4E424B; // "KBNL"
-        public const byte ProtocolVersion = 10; // 등록 맵의 정렬된 ID/전체 지형 manifest와 시작 스냅샷을 공유하는 규격.
+        public const byte ProtocolVersion = 11; // 재대결에도 같은 경기장 순서를 이어가는 빌드끼리 시작한다.
         public const int MaxPlayers = 4;
         public const int ChecksumInterval = 30;
         public const double HeartbeatSeconds = 0.1;

@@ -11,10 +11,6 @@ namespace Knockbox.Presentation
     public sealed class ArenaView : MonoBehaviour
     {
         /// <summary>단방향 발판을 그리는 두께(시뮬레이션의 칸 위쪽 절반 0.5 중 윗부분). 그림자도 이 판으로 만든다.</summary>
-        public const float OneWayThickness = 0.24f;
-        const float BumpSpacing = 0.5f;
-        const float BumpSize = 0.34f;
-        const float SpikeWidth = 0.5f;
 
         ArenaDef current;
         [SerializeField] string currentTheme;
@@ -116,34 +112,10 @@ namespace Knockbox.Presentation
                     sr.transform.localScale=new Vector3(b.MaxX-b.MinX,b.MaxY-b.MinY,1);
                     sr.gameObject.AddComponent<ConvexTerrainSprite>().SetPolygon(b.Polygon);continue;
                 }
-                switch (b.Kind)
-                {
-                    case TerrainKind.Solid:
-                        Rect(shapes, theme.terrain, SortingLayers.Terrain, 0, b.MinX, b.MinY, b.MaxX, b.MaxY);
-                        break;
-                    case TerrainKind.OneWay:
-                        Rect(shapes, theme.terrain, SortingLayers.Terrain, 2, b.MinX, b.MaxY - OneWayThickness, b.MaxX, b.MaxY);
-                        break;
-                    case TerrainKind.Bounce:
-                        Rect(shapes, theme.terrain, SortingLayers.Terrain, 2, b.MinX, b.MinY, b.MaxX, b.MaxY - BumpSize * 0.5f);
-                        for (float x = b.MinX + BumpSpacing * 0.5f; x < b.MaxX; x += BumpSpacing)
-                        {
-                            var bump = ShapeLibrary.Create(buildParent, "Bump", shapes.Circle, SortingLayers.Terrain, 1, theme.Highlight(palette));
-                            bump.transform.localPosition = new Vector3(x, b.MaxY - BumpSize * 0.5f, 0f);
-                            ShapeLibrary.SetSize(bump, BumpSize, BumpSize);
-                        }
-                        break;
-                    case TerrainKind.Spike:
-                        for (float x = b.MinX; x < b.MaxX - 1e-3f; x += SpikeWidth)
-                        {
-                            var spike = ShapeLibrary.Create(buildParent, "Spike", shapes.Triangle, SortingLayers.Terrain, 2, palette.hit);
-                            spike.transform.localPosition = new Vector3(x + SpikeWidth * 0.5f, (b.MinY + b.MaxY) * 0.5f, 0f);
-                            ShapeLibrary.SetSize(spike, SpikeWidth, b.MaxY - b.MinY);
-                        }
-                        break;
-                }
+                if (b.Kind == TerrainKind.Solid)
+                    Rect(shapes, theme.terrain, SortingLayers.Terrain, 0, b.MinX, b.MinY, b.MaxX, b.MaxY);
             }
-            // 맵의 상자 정의 하나를 한 덩어리로 취급한다. 패드/가시 장식도 땅과 같이 이동한다.
+            // 맵의 상자 정의 하나를 한 덩어리로 취급한다.
             motionParts = groups.ToArray();
             motionPositions = new Vector3[motionParts.Length];
             for (int i = 0; i < motionParts.Length; i++)

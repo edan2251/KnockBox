@@ -47,7 +47,7 @@ namespace Knockbox.Tests.EditMode
         static InputFrame Punch(int tick)=>new InputFrame(0,0,tick%24==0?InputButtons.Attack:InputButtons.None,1);
         sealed class PunchInput:IInputSource { public InputFrame Poll(int tick)=>Punch(tick); }
 
-        [TestCase(1)] [TestCase(2)] [TestCase(3)] [TestCase(8)]
+        [TestCase(1)] [TestCase(2)] [TestCase(3)] [TestCase(8)] [TestCase(9)] [TestCase(30)]
         public void RegisteredPool_IsOrdinalAndNeverRepeatsAcrossShuffleCycles(int count)
         {
             var definitions=Enumerable.Range(0,count).Select(i=>Definition("map_"+i)).ToArray();
@@ -67,18 +67,135 @@ namespace Knockbox.Tests.EditMode
             }
         }
 
+        [TestCase(2)] [TestCase(3)] [TestCase(5)] [TestCase(8)] [TestCase(10)] [TestCase(100)] [TestCase(1000)]
+        public void RoomDeckUsesEveryArenaAndSpacesRepeatsAcrossCycles(int count)
+        {
+            for (uint seed = 0; seed < 12; seed++)
+            {
+                var rotation = ArenaRotation.Create(seed, count);
+                var cache = new ArenaRotation.DeckCache();
+                var lastRound = Enumerable.Repeat(-count, count).ToArray();
+                for (int cycle = 0; cycle < 5; cycle++)
+                {
+                    var seen = new HashSet<int>();
+                    for (int slot = 0; slot < count; slot++)
+                    {
+                        int map = rotation.Current, round = cycle * count + slot;
+                        Assert.That(map, Is.InRange(0, count - 1));
+                        Assert.IsTrue(seen.Add(map), "같은 바퀴에서 중복");
+                        Assert.Greater(round - lastRound[map], Math.Max(1, count / 3), "같은 경기장이 너무 빨리 다시 나옴");
+                        lastRound[map] = round;
+                        rotation.Advance(cache);
+                    }
+                }
+            }
+        }
+
+        [TestCase(false)] [TestCase(true)]
+        public void RematchesAndRollbacksContinueTheSameRoomDeck(bool resultsSpace)
+        {
+            const int count = 13;
+            var config = CardCollectionRules.Apply(QuickConfig(), resultsSpace: resultsSpace);
+            var arenas = Enumerable.Range(0, count + (resultsSpace ? 1 : 0)).Select(i => Geometry("arena" + i)).ToArray();
+            var world = new SimWorld(config, arenas, SimState.CreateMatch(config, arenas, 87, MatchPhase.Countdown));
+            var expected = world.State.Match.Rotation;
+            FusionWorldSnapshot firstTransition = default;
+            uint firstChecksum = 0;
+            for (int round = 1; round < count * 2; round++)
+            {
+                bool rematch = round % 3 == 0;
+                world.State.Match.SetPhase(rematch ? MatchPhase.MatchEnd : MatchPhase.RoundTransition);
+                world.State.Match.PhaseTick = Math.Max(world.FreeSpaceUnlockTick, config.Match.MatchEndMinTicks);
+                var ready = rematch ? new InputFrame(0, 0, resultsSpace ? SimWorld.ReadyButton : InputButtons.Attack) : default;
+                var snapshot = FusionWorldSnapshot.Capture(world.State);
+                world.Step(ready, ready);
+                expected.Advance();
+                Assert.AreEqual(expected, world.State.Match.Rotation);
+                Assert.AreEqual(arenas[expected.Current].Name, world.Arena.Name);
+                uint checksum = world.ComputeChecksum();
+                if (round == 1) { firstTransition = snapshot; firstChecksum = checksum; }
+                world.State = snapshot.Restore();
+                world.Step(ready, ready);
+                Assert.AreEqual(checksum, world.ComputeChecksum());
+            }
+            world.State = firstTransition.Restore(); // 다음 바퀴의 순서표를 쓰던 월드에서 첫 바퀴로 롤백한다.
+            world.Step(default, default);
+            Assert.AreEqual(firstChecksum, world.ComputeChecksum());
+        }
+
+        [TestCase(false, false)] [TestCase(false, true)] [TestCase(true, false)] [TestCase(true, true)]
+        public void CurrentAndPackedReplaysKeepTheirRotationAndInputEncoding(bool oldFormat, bool command)
+        {
+            var config = CardCollectionRules.Apply(QuickConfig(), lobbySpace: true);
+            int count = oldFormat ? 3 : 35;
+            var arenas = Enumerable.Range(0, count + 1).Select(i => Geometry("map" + i)).ToArray();
+            var rotation = oldFormat ? new ArenaRotation { Seed = 77, Count = 3, Order = 0x102 } : ArenaRotation.Create(77, count);
+            var rec = InputRecording.Begin(config, arenas, rotation, 77, default, default, MatchPhase.Lobby, "test");
+            var world = new SimWorld(config, arenas, rec.CreateInitialState(config, arenas));
+            var input = new InputFrame(1, 0, InputButtons.None, 0, command ? MatchCommand.Leave : MatchCommand.None);
+            rec.Append(input, default);
+            world.Step(input, default);
+            rec.Finish(world.ComputeChecksum());
+            var bytes = rec.ToBytes();
+            var loaded = InputRecording.FromBytes(bytes);
+            Assert.AreEqual(oldFormat ? (command ? InputRecording.MatchCommandVersion : InputRecording.FormatVersion) : InputRecording.RoomRotationVersion, loaded.WrittenVersion);
+            Assert.AreEqual(input.Command, loaded.GetP1(0).Command);
+            Assert.AreEqual(rotation, loaded.Rotation);
+            CollectionAssert.AreEqual(bytes, loaded.ToBytes());
+            Assert.AreEqual(rec.FinalChecksum, loaded.Replay(config, arenas));
+            if (oldFormat)
+            {
+                var rng = new SimRng(1234);
+                loaded.Rotation.AdvanceForRematch(ref rng, false);
+                Assert.IsFalse(loaded.Rotation.UsesRoomDeck);
+                Assert.Zero(loaded.Rotation.Slot);
+                Assert.AreEqual(rng.State, loaded.Rotation.Seed);
+            }
+        }
+
         [Test]
-        public void CatalogValidationRejectsEmptyDuplicateAndOverflow_WithoutTruncation()
+        public void OneArenaLobbyReplayPreservesExplicitPackedRotation()
+        {
+            var config = CardCollectionRules.Apply(QuickConfig(), lobbySpace: true);
+            var arenas = new[] { Geometry("one"), Geometry("lobby") };
+            var stored = new ArenaRotation { Seed = 57, Count = 1 };
+            var rec = InputRecording.Begin(config, arenas, stored, 57, default, default, MatchPhase.Lobby, "test");
+            var loaded = InputRecording.FromBytes(rec.ToBytes());
+            Assert.AreEqual(stored, loaded.CreateInitialState(config, arenas).Match.Rotation);
+            Assert.AreEqual(default(ArenaRotation), SimState.CreateMatch(config, arenas, 57, MatchPhase.Lobby).Match.Rotation);
+        }
+
+        [Test]
+        public void CatalogValidationRejectsEmptyAndDuplicate_AndKeepsAllRegisteredArenas()
         {
             var c=Catalog();Assert.Throws<InvalidOperationException>(()=>c.CreateRotation());
             var one=Definition("one");c.Register(one);c.Register(one);Assert.AreEqual(1,c.Maps.Count);
             Assert.Throws<InvalidOperationException>(()=>c.Register(Definition("one")));
             Assert.Throws<InvalidOperationException>(()=>c.Register(Definition("invalid,id")));
-            for(int i=1;i<ArenaRotation.MaxArenas;i++)c.Register(Definition("map_"+i));
-            Assert.Throws<InvalidOperationException>(()=>c.Register(Definition("ninth")));
-            Assert.AreEqual(ArenaRotation.MaxArenas,c.CreateRotation().Length);
-            ((List<MapDefinition>)c.Maps).Add(Definition("ninth"));
-            Assert.Throws<InvalidOperationException>(()=>c.CreateRotation(),"Inspector 우회 입력도 거절");
+            for(int i=1;i<100;i++)c.Register(Definition("map_"+i));
+            Assert.AreEqual(100,c.CreateRotation().Length);
+            ((List<MapDefinition>)c.Maps).Add(one);
+            Assert.Throws<InvalidOperationException>(()=>c.CreateRotation(),"Inspector로 넣은 중복도 거절");
+        }
+
+        [Test]
+        public void FullRegisteredRotationAlsoChecksBothAppendedSpacesOnline()
+        {
+            var config = CardCollectionRules.Apply(QuickConfig(), resultsSpace: true, lobbySpace: true);
+            var arenas = Enumerable.Range(0, 100).Select(i => Geometry("match" + i))
+                .Concat(new[] { Geometry("results"), Geometry("lobby") }).ToArray();
+            uint manifest = OnlineMapManifest.Compute(arenas, config);
+            var previous = arenas.Skip(2).ToArray();
+            Assert.AreEqual(OnlineMapManifest.Compute(previous), OnlineMapManifest.Compute(previous, config));
+            foreach (int index in new[] { arenas.Length - 2, arenas.Length - 1 })
+            {
+                var changed = (ArenaDef[])arenas.Clone();
+                changed[index] = Geometry("other");
+                Assert.AreNotEqual(manifest, OnlineMapManifest.Compute(changed, config));
+            }
+            Assert.AreNotEqual(manifest, OnlineMapManifest.Compute(arenas.Skip(1).ToArray(), config));
+            Assert.Throws<ArgumentException>(() => OnlineMapManifest.Compute(new[] { Geometry("results"), Geometry("lobby") }, config));
+            Assert.Throws<ArgumentException>(() => OnlineMapManifest.Compute(Array.Empty<ArenaDef>()));
         }
 
         [Test]
@@ -97,7 +214,7 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(InputRecording.ComputeArenaChecksum(first),InputRecording.ComputeArenaChecksum(second));
             Assert.AreNotEqual(OnlineMapManifest.Compute(first),OnlineMapManifest.Compute(second));
             Assert.AreEqual(legacy,InputRecording.ComputeArenaChecksum(a));
-            Assert.AreEqual(8,InputRecording.FormatVersion);Assert.AreEqual(10,LockstepSession.ProtocolVersion);
+            Assert.AreEqual(8,InputRecording.FormatVersion);Assert.AreEqual(11,LockstepSession.ProtocolVersion);
         }
 
         [TestCase(false)] [TestCase(true)]
@@ -148,7 +265,7 @@ namespace Knockbox.Tests.EditMode
         }
 
         [Test]
-        public void RegisteredRoundChanges_SaveRestoreAndV8RecordingStayIdentical()
+        public void RegisteredRoundChanges_SaveRestoreAndRecordingStayIdentical()
         {
             var arenas=Catalog(Definition("c"),Definition("a"),Definition("b")).CreateRotation();
             var config=QuickConfig();var initial=SimState.CreateMatch(config,arenas,77,MatchPhase.Countdown);
@@ -175,10 +292,10 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(loaded.FinalChecksum,replay.ComputeChecksum());
         }
 
-        [Test]
-        public void OppositeRegistrationOrder_OnlineInputsAgreeThroughRoundChanges()
+        [TestCase(3)] [TestCase(13)]
+        public void OppositeRegistrationOrder_OnlineInputsAgreeThroughRoundChanges(int count)
         {
-            var definitions=new[]{Definition("c"),Definition("a"),Definition("b")};
+            var definitions=Enumerable.Range(0,count).Select(i=>Definition("online_"+i)).ToArray();
             var arenas0=Catalog(definitions).CreateRotation();var arenas1=Catalog(definitions.Reverse().ToArray()).CreateRotation();
             var config=QuickConfig(true);MemoryTransport.Pair(out var ta,out var tb);
             using var host=new LockstepSession(ta,true,config.ComputeChecksum(),OnlineMapManifest.Compute(arenas0),73,3);

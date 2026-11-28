@@ -18,7 +18,7 @@ namespace Knockbox.Tests.EditMode
             return CardCollectionRules.Apply(new SimConfig(BrawlParams.Movement(MovementParams.Default), BrawlParams.Match(MatchParams.Default), combat, RuleSet.Brawl));
         }
 
-        static readonly string[] Maps = { "Chimes", "Gantry", "Mobile", "Ruins", "Scales", "Totems" };
+        static readonly string[] Maps = { "Brawl", "PropLab" };
 
         static SimWorld Match(SimConfig config, uint seed = 3)
         {
@@ -270,13 +270,14 @@ namespace Knockbox.Tests.EditMode
                     Pick(w, 0);
             }
             Assert.AreEqual(MatchPhase.MatchEnd, w.State.Match.Phase);
-            var order = w.State.Match.Rotation.Order;
+            var nextArena = w.State.Match.Rotation;
+            nextArena.Advance();
             Rematch(w);
             var r = w.State;
             Assert.AreEqual(MatchPhase.Countdown, r.Match.Phase);
             Assert.AreEqual(0, r.Match.Picks0 + r.Match.Picks1 + r.Match.SetScore0 + r.Match.SetScore1 + r.Match.Score0 + r.Match.Score1);
             Assert.AreEqual(0, r.Fighter1.Augments.Count, "카드 초기화");
-            Assert.AreNotEqual(order, r.Match.Rotation.Order, "맵 순환을 새로 섞음");
+            Assert.AreEqual(nextArena, r.Match.Rotation, "재대결은 같은 방의 다음 경기장으로 이어짐");
         }
     }
 }

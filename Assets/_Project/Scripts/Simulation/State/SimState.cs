@@ -86,9 +86,10 @@ namespace Knockbox.Simulation
         public static SimState CreateMatch(SimConfig config, ArenaDef[] arenas, uint seed, MatchPhase startPhase)
         {
             int count = RotationCount(config, arenas);
-            var rotation = ArenaRotation.Create(seed, count);
+            var rotation = config.Rules.LegacyMatch && count <= ArenaRotation.PackedLimit
+                ? ArenaRotation.CreatePacked(seed, count) : ArenaRotation.Create(seed, count);
             if (startPhase == MatchPhase.Lobby)
-                return CreateLobby(config, arenas, seed, rotation, count);
+                return CreateLobby(config, arenas, seed, count > 1 ? rotation : default);
             var state = CreateRound(config, arenas[rotation.Current], seed, startPhase);
             // 맵 하나면 순환 상태를 비워 둔다(CreateRound와 같은 상태).
             if (count > 1)
@@ -100,13 +101,12 @@ namespace Knockbox.Simulation
         /// 로비에서 시작하는 경기(2026-11-16 게임 흐름 CP3): 경기 상태는 CreateMatch와 같고, 단계만 Lobby이며 두 선수는 로비 맵의
         /// 자기 시작 위치 위에서 떨어질 준비를 한다. 구조물은 로비 맵 기준(로비 맵에는 물리 상자가 없다). 기록 재생도 이 함수로 다시 만든다.
         /// </summary>
-        static SimState CreateLobby(SimConfig config, ArenaDef[] arenas, uint seed, in ArenaRotation rotation, int count)
+        internal static SimState CreateLobby(SimConfig config, ArenaDef[] arenas, uint seed, in ArenaRotation rotation)
         {
             if (!config.Match.LobbySpace) throw new InvalidOperationException("로비 단계는 로비 설정(MatchParams.LobbySpace)에서만 시작합니다.");
             var lobby = arenas[LobbyArenaIndex(config, arenas)];
             var state = CreateRound(config, arenas[rotation.Current], seed, MatchPhase.Lobby);
-            if (count > 1)
-                state.Match.Rotation = rotation;
+            state.Match.Rotation = rotation;
             PropPhysics.Init(ref state.Props, lobby, config);
             state.Terrain = TerrainDestruction.Init(lobby);
             PlaceForDrop(config, lobby, ref state.Fighter0, 0, 1, 0);
@@ -238,13 +238,12 @@ namespace Knockbox.Simulation
                 AirJumpsLeft = m.AirJumps,
                 DashCharges = m.DashCharges,
                 TicksSinceWall = FighterState.TimerCap,
-                DropThroughBox = FighterState.NoBox,
                 Health = config.Combat.MaxHealth,
                 AttackId = FighterState.NoAttack,
                 TicksSinceGuardPress = FighterState.TimerCap,
                 Energy = config.Combat.Energy.Max,
             };
-            f.GroundBox = TerrainCollision.ProbeGround(center, config.HalfBody, arena, m.GroundProbeDistance, FighterState.NoBox);
+            f.GroundBox = TerrainCollision.ProbeGround(center, config.HalfBody, arena, m.GroundProbeDistance);
             f.Grounded = f.GroundBox != FighterState.NoBox;
             f.TicksSinceGrounded = f.Grounded ? 0 : FighterState.TimerCap;
             f.Action = f.Grounded ? ActionState.Idle : ActionState.Airborne;

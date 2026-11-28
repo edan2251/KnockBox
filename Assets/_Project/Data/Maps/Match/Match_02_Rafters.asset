@@ -1,0 +1,368 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2c402aa8ef1cbe048a3fc3c608dfafa5, type: 3}
+  m_Name: Match_02_Rafters
+  m_EditorClassIdentifier: Knockbox.Game::Knockbox.Game.Maps.MapDefinition
+  stableId: 3214534c77f853fe885f6392a89cefcc
+  displayName: 대들보
+  preservedBaseline: 0
+  revision: 1
+  columns: 36
+  rows: 20
+  boundary: 0
+  spawn0: {x: -13, y: -9}
+  spawn1: {x: 13, y: -9}
+  boxes:
+  - id: floor
+    kind: 0
+    minX: -18
+    minY: -10
+    maxX: 18
+    maxY: -9
+    vertices: []
+  - id: wall_l
+    kind: 0
+    minX: -18
+    minY: -9
+    maxX: -17
+    maxY: 9
+    vertices: []
+  - id: wall_r
+    kind: 0
+    minX: 17
+    minY: -9
+    maxX: 18
+    maxY: 9
+    vertices: []
+  - id: ceiling
+    kind: 0
+    minX: -18
+    minY: 9
+    maxX: 18
+    maxY: 10
+    vertices: []
+  - id: cover_l
+    kind: 0
+    minX: -9.5
+    minY: -9
+    maxX: -7.5
+    maxY: -7.5
+    vertices: []
+  - id: cover_r
+    kind: 0
+    minX: 7.5
+    minY: -9
+    maxX: 9.5
+    maxY: -7.5
+    vertices: []
+  - id: wall_step_l
+    kind: 0
+    minX: -17
+    minY: -4
+    maxX: -12
+    maxY: -3
+    vertices: []
+  - id: wall_step_r
+    kind: 0
+    minX: 12
+    minY: -4
+    maxX: 17
+    maxY: -3
+    vertices: []
+  physicalBoxes:
+  - id: beam_c
+    center: {x: 0, y: 0.2}
+    size: {x: 6.5, y: 0.6}
+    mass: 3
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: beam_c_hook_a
+    center: {x: -2.75, y: 2.8}
+    size: {x: 0.65, y: 0.65}
+    mass: 0.65
+    playerPassThrough: 0
+    connector: 1
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: beam_c_hook_b
+    center: {x: 2.75, y: 2.8}
+    size: {x: 0.65, y: 0.65}
+    mass: 0.65
+    playerPassThrough: 0
+    connector: 1
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: beam_l
+    center: {x: -8.5, y: 3.6}
+    size: {x: 5, y: 0.6}
+    mass: 3
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: beam_l_hook_a
+    center: {x: -10.5, y: 5.8}
+    size: {x: 0.65, y: 0.65}
+    mass: 0.65
+    playerPassThrough: 0
+    connector: 1
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: beam_l_hook_b
+    center: {x: -6.5, y: 5.8}
+    size: {x: 0.65, y: 0.65}
+    mass: 0.65
+    playerPassThrough: 0
+    connector: 1
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: beam_r
+    center: {x: 8.5, y: 3.6}
+    size: {x: 5, y: 0.6}
+    mass: 3
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: beam_r_hook_a
+    center: {x: 6.5, y: 5.8}
+    size: {x: 0.65, y: 0.65}
+    mass: 0.65
+    playerPassThrough: 0
+    connector: 1
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: beam_r_hook_b
+    center: {x: 10.5, y: 5.8}
+    size: {x: 0.65, y: 0.65}
+    mass: 0.65
+    playerPassThrough: 0
+    connector: 1
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  ropes:
+  - id: beam_c_top_a
+    boxId: beam_c_hook_a
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: -2.75, y: 9}
+    localAnchor: {x: 0, y: 0.325}
+    length: 5.895
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: beam_c_down_a
+    boxId: beam_c
+    graph: 1
+    sourceBoxId: beam_c_hook_a
+    sourceLocalAnchor: {x: 0, y: -0.325}
+    anchor: {x: -2.75, y: 2.475}
+    localAnchor: {x: -2.75, y: 0.3}
+    length: 1.995
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: beam_c_top_b
+    boxId: beam_c_hook_b
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: 2.75, y: 9}
+    localAnchor: {x: 0, y: 0.325}
+    length: 5.895
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: beam_c_down_b
+    boxId: beam_c
+    graph: 1
+    sourceBoxId: beam_c_hook_b
+    sourceLocalAnchor: {x: 0, y: -0.325}
+    anchor: {x: 2.75, y: 2.475}
+    localAnchor: {x: 2.75, y: 0.3}
+    length: 1.995
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: beam_l_top_a
+    boxId: beam_l_hook_a
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: -10.5, y: 9}
+    localAnchor: {x: 0, y: 0.325}
+    length: 2.895
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: beam_l_down_a
+    boxId: beam_l
+    graph: 1
+    sourceBoxId: beam_l_hook_a
+    sourceLocalAnchor: {x: 0, y: -0.325}
+    anchor: {x: -10.5, y: 5.475}
+    localAnchor: {x: -2, y: 0.3}
+    length: 1.595
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: beam_l_top_b
+    boxId: beam_l_hook_b
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: -6.5, y: 9}
+    localAnchor: {x: 0, y: 0.325}
+    length: 2.895
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: beam_l_down_b
+    boxId: beam_l
+    graph: 1
+    sourceBoxId: beam_l_hook_b
+    sourceLocalAnchor: {x: 0, y: -0.325}
+    anchor: {x: -6.5, y: 5.475}
+    localAnchor: {x: 2, y: 0.3}
+    length: 1.595
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: beam_r_top_a
+    boxId: beam_r_hook_a
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: 6.5, y: 9}
+    localAnchor: {x: 0, y: 0.325}
+    length: 2.895
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: beam_r_down_a
+    boxId: beam_r
+    graph: 1
+    sourceBoxId: beam_r_hook_a
+    sourceLocalAnchor: {x: 0, y: -0.325}
+    anchor: {x: 6.5, y: 5.475}
+    localAnchor: {x: -2, y: 0.3}
+    length: 1.595
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: beam_r_top_b
+    boxId: beam_r_hook_b
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: 10.5, y: 9}
+    localAnchor: {x: 0, y: 0.325}
+    length: 2.895
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: beam_r_down_b
+    boxId: beam_r
+    graph: 1
+    sourceBoxId: beam_r_hook_b
+    sourceLocalAnchor: {x: 0, y: -0.325}
+    anchor: {x: 10.5, y: 5.475}
+    localAnchor: {x: 2, y: 0.3}
+    length: 1.595
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  theme: 2
+  mapTheme:
+    mode: 2
+    preset: 0
+    gradientTop: {r: 0.2275, g: 0.1647, b: 0.1333, a: 1}
+    gradientBottom: {r: 0.0706, g: 0.0471, b: 0.0392, a: 1}
+    terrain: {r: 0.8824, g: 0.7608, b: 0.6039, a: 1}
+    prop: {r: 0.6902, g: 0.4784, b: 0.3098, a: 1}
+    highlight: {r: 1, g: 0.8902, b: 0.7216, a: 1}
+    separateMote: 1
+    mote: {r: 1, g: 0.8118, b: 0.5412, a: 1}
+    gradientCurve: 0.9
+  light: {x: 0, y: 25}
+  ceiling: 1
+  shadow: 0.65
+  rewardMap: 0
+  steles: []
+  usage: 0
+  podiumBoxId: 

@@ -67,8 +67,6 @@ namespace Knockbox.Simulation
 
             if (f.ContactCooldown > 0)
                 f.ContactCooldown--;
-            if (f.SpikeImmunityTicks > 0)
-                f.SpikeImmunityTicks--;
             if (f.BoundaryImmunityTicks > 0)
                 f.BoundaryImmunityTicks--;
             if (f.BoxDamageTicks > 0 && --f.BoxDamageTicks == 0)
@@ -861,7 +859,7 @@ namespace Knockbox.Simulation
                 var velocity = (target - position) * (1f / SimConfig.Dt);
                 MoveContacts contacts = default;
                 TerrainCollision.Move(ref test, ref velocity, config.HalfBody, arena,
-                    config.Movement.SubstepMaxDistance, FighterState.NoBox, ref contacts);
+                    config.Movement.SubstepMaxDistance, ref contacts);
                 if ((test - target).LengthSquared > .000025f || TerrainCollision.OverlapsSolid(target, config.HalfBody, arena))
                     return false;
             }
@@ -968,6 +966,20 @@ namespace Knockbox.Simulation
         /// 리워크(2026-11-26): 던져진 비행이 끝났으면(던져짐 상태를 벗어남: 벽꽝·경직·착지 뒤) 미뤄 둔 던지기 피해를 준다.
         /// 선수 이동·전투 판정 뒤, KO 확인 전에 부른다.
         /// </summary>
+        /// <summary>
+        /// 남은 붙잡힘 풀기(2026-11-28): 잡은 쪽이 상대가 아닌 것(던진 조각·구조물)에 맞아 붙잡기가 끝났는데 잡힌 쪽만 Held로 남으면
+        /// 라운드 끝까지 움직이지 못했다(잡힌 쪽은 스스로 풀리는 시간이 없다). 틱 끝에 상대가 잡고 있지 않으면 피해·속도 없이 놓아준다.
+        /// 잡은 쪽만 남는 경우(Holding)는 최대 유지 시간에 스스로 풀린다.
+        /// </summary>
+        public static void ReleaseOrphanHold(ref FighterState held, in FighterState other, int index, int tick, SimEventBuffer events)
+        {
+            if (held.Action != ActionState.Held || other.Action == ActionState.Holding)
+                return;
+            held.Velocity = Vec2.Zero;
+            held.RestartAction(ActionState.Airborne);
+            events.Add(new SimEvent(tick, SimEventType.GrabRelease, index, held.Position, Vec2.Zero, 0f));
+        }
+
         public static void SettleThrowDamage(ref FighterState f, int index, int tick, SimEventBuffer events)
         {
             if (f.PendingThrowDamage == 0 || f.Action == ActionState.Thrown)

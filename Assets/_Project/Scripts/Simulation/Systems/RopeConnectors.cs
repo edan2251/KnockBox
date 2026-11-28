@@ -109,7 +109,6 @@ namespace Knockbox.Simulation
             {
                 if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸.
                 ref readonly var box = ref arena.GetBox(i);
-                if (!box.BlocksAllSides) continue;
                 float t;
                 if (!box.IsPolygon) t = Projectiles.SegmentBox(start, delta, box.MinX, box.MinY, box.MaxX, box.MaxY);
                 else

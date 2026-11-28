@@ -1,0 +1,269 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2c402aa8ef1cbe048a3fc3c608dfafa5, type: 3}
+  m_Name: Match_04_RopeBridge
+  m_EditorClassIdentifier: Knockbox.Game::Knockbox.Game.Maps.MapDefinition
+  stableId: 7805580e455a5d27b706d869595e43bc
+  displayName: 출렁다리
+  preservedBaseline: 0
+  revision: 1
+  columns: 36
+  rows: 20
+  boundary: 1
+  spawn0: {x: -11, y: -4}
+  spawn1: {x: 11, y: -4}
+  boxes:
+  - id: cliff_l
+    kind: 0
+    minX: -16
+    minY: -8
+    maxX: -7
+    maxY: -4
+    vertices: []
+  - id: cliff_r
+    kind: 0
+    minX: 7
+    minY: -8
+    maxX: 16
+    maxY: -4
+    vertices: []
+  - id: ledge_l
+    kind: 0
+    minX: -13
+    minY: 1
+    maxX: -9
+    maxY: 2
+    vertices: []
+  - id: ledge_r
+    kind: 0
+    minX: 9
+    minY: 1
+    maxX: 13
+    maxY: 2
+    vertices: []
+  - id: sky_block
+    kind: 0
+    minX: -2
+    minY: 4
+    maxX: 2
+    maxY: 5
+    vertices: []
+  physicalBoxes:
+  - id: plank_0
+    center: {x: -5.1, y: -4.2}
+    size: {x: 2.4, y: 0.4}
+    mass: 1.2
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: plank_1
+    center: {x: -2.55, y: -4.2}
+    size: {x: 2.4, y: 0.4}
+    mass: 1.2
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: plank_2
+    center: {x: 0, y: -4.2}
+    size: {x: 2.4, y: 0.4}
+    mass: 1.2
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: plank_3
+    center: {x: 2.55, y: -4.2}
+    size: {x: 2.4, y: 0.4}
+    mass: 1.2
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: plank_4
+    center: {x: 5.1, y: -4.2}
+    size: {x: 2.4, y: 0.4}
+    mass: 1.2
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: bridge_hook_l
+    center: {x: -6.65, y: -4.2}
+    size: {x: 0.5, y: 0.5}
+    mass: 0.5
+    playerPassThrough: 0
+    connector: 1
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: bridge_hook_r
+    center: {x: 6.65, y: -4.2}
+    size: {x: 0.5, y: 0.5}
+    mass: 0.5
+    playerPassThrough: 0
+    connector: 1
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  ropes:
+  - id: anchor_l
+    boxId: bridge_hook_l
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: -7, y: -4.05}
+    localAnchor: {x: -0.25, y: 0}
+    length: 0.2003
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: anchor_r
+    boxId: bridge_hook_r
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: 7, y: -4.05}
+    localAnchor: {x: 0.25, y: 0}
+    length: 0.2003
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: hook_l
+    boxId: plank_0
+    graph: 1
+    sourceBoxId: bridge_hook_l
+    sourceLocalAnchor: {x: 0.25, y: 0}
+    anchor: {x: -6.4, y: -4.2}
+    localAnchor: {x: -1.2, y: 0}
+    length: 0.12
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: hook_r
+    boxId: plank_4
+    graph: 1
+    sourceBoxId: bridge_hook_r
+    sourceLocalAnchor: {x: -0.25, y: 0}
+    anchor: {x: 6.4, y: -4.2}
+    localAnchor: {x: 1.2, y: 0}
+    length: 0.12
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: link_0
+    boxId: plank_1
+    graph: 1
+    sourceBoxId: plank_0
+    sourceLocalAnchor: {x: 1.2, y: 0}
+    anchor: {x: -3.9, y: -4.2}
+    localAnchor: {x: -1.2, y: 0}
+    length: 0.17
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: link_1
+    boxId: plank_2
+    graph: 1
+    sourceBoxId: plank_1
+    sourceLocalAnchor: {x: 1.2, y: 0}
+    anchor: {x: -1.35, y: -4.2}
+    localAnchor: {x: -1.2, y: 0}
+    length: 0.17
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: link_2
+    boxId: plank_3
+    graph: 1
+    sourceBoxId: plank_2
+    sourceLocalAnchor: {x: 1.2, y: 0}
+    anchor: {x: 1.2, y: -4.2}
+    localAnchor: {x: -1.2, y: 0}
+    length: 0.17
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: link_3
+    boxId: plank_4
+    graph: 1
+    sourceBoxId: plank_3
+    sourceLocalAnchor: {x: 1.2, y: 0}
+    anchor: {x: 3.75, y: -4.2}
+    localAnchor: {x: -1.2, y: 0}
+    length: 0.17
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  theme: 2
+  mapTheme:
+    mode: 2
+    preset: 0
+    gradientTop: {r: 0.3725, g: 0.5608, b: 0.6902, a: 1}
+    gradientBottom: {r: 0.0863, g: 0.1569, b: 0.2275, a: 1}
+    terrain: {r: 0.9176, g: 0.8627, b: 0.7608, a: 1}
+    prop: {r: 0.6078, g: 0.4196, b: 0.2627, a: 1}
+    highlight: {r: 1, g: 0.9725, b: 0.902, a: 1}
+    separateMote: 1
+    mote: {r: 0.9176, g: 0.9647, b: 1, a: 1}
+    gradientCurve: 1.2
+  light: {x: 0, y: 25}
+  ceiling: 0
+  shadow: 0.65
+  rewardMap: 0
+  steles: []
+  usage: 0
+  podiumBoxId: 

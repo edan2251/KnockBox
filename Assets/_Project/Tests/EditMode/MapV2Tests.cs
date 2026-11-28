@@ -12,7 +12,8 @@ namespace Knockbox.Tests.EditMode
     /// </summary>
     public class MapV2Tests
     {
-        public static readonly string[] NewMaps = { "Chimes", "Gantry", "Mobile", "Ruins", "Scales", "Totems" };
+        /// <summary>구조물(짝 파일 props)이 있는 맵. 2026-11-28 맵 v2 여섯 개(단방향 발판 포함)를 지우고 PropLab만 남았다.</summary>
+        public static readonly string[] NewMaps = { "PropLab" };
         const int MatchTicks = 7200;
         /// <summary>1단계 구조물이 흔들린다고 보는 최대 각도(원칙 9의 설계 검사, S-117). CP14에서 실제 진폭으로 다시 확인.</summary>
         const float SwingDegrees = 30f;
@@ -20,58 +21,9 @@ namespace Knockbox.Tests.EditMode
         static SimConfig Config() =>
             new SimConfig(MovementParams.Default, MatchParams.Default);
 
-        static ArenaMeta Meta(string name) =>
-            ArenaMeta.Parse(File.ReadAllText(Path.Combine(ArenaFiles.Folder, name + ".json")), name + ".json");
-
-        static ArenaDef[] LoadAll()
-        {
-            var arenas = new ArenaDef[NewMaps.Length];
-            for (int i = 0; i < NewMaps.Length; i++)
-                arenas[i] = ArenaFiles.LoadByName(NewMaps[i]);
-            return arenas;
-        }
-
         static bool Near(float a, float b) => System.Math.Abs(a - b) < 1e-4f;
 
         // CP13-1 ------------------------------------------------------------------
-
-        /// <summary>파서 검증(크기·테두리·시작 위치·문자·좌우 대칭)을 통과하고, 지형·구조물·시작 위치가 좌우로 짝을 이룬다.</summary>
-        [TestCaseSource(nameof(NewMaps))]
-        public void NewMap_ParsesAsMirroredBoundaryMap(string name)
-        {
-            var arena = ArenaFiles.LoadByName(name);
-            Assert.AreEqual(36, arena.Columns);
-            Assert.AreEqual(20, arena.Rows);
-            Assert.IsTrue(arena.HasBoundary, "테두리 벽 대신 경계 튕김");
-            Assert.Greater(arena.PropCount, 0);
-            Assert.AreEqual(-arena.SpawnFoot0.X, arena.SpawnFoot1.X, 1e-5f);
-            Assert.AreEqual(arena.SpawnFoot0.Y, arena.SpawnFoot1.Y, 1e-5f);
-            for (int i = 0; i < arena.BoxCount; i++)
-            {
-                var b = arena.GetBox(i);
-                Assert.Less(System.Math.Abs(b.MinX), arena.BoundaryHalfWidth + 1e-4f, $"{name}: 경계 밖 지형 {b}");
-                bool mirrored = false;
-                for (int j = 0; j < arena.BoxCount && !mirrored; j++)
-                {
-                    var m = arena.GetBox(j);
-                    mirrored = m.Kind == b.Kind && Near(m.MinX, -b.MaxX) && Near(m.MaxX, -b.MinX) && Near(m.MinY, b.MinY) && Near(m.MaxY, b.MaxY);
-                }
-                Assert.IsTrue(mirrored, $"{name}: 좌우 짝이 없는 상자 {b}");
-            }
-            for (int i = 0; i < arena.PropCount; i++)
-            {
-                var p = arena.GetProp(i);
-                bool mirrored = false;
-                for (int j = 0; j < arena.PropCount && !mirrored; j++)
-                {
-                    var m = arena.GetProp(j);
-                    mirrored = m.Kind == p.Kind && Near(m.Center.X, -p.Center.X) && Near(m.Center.Y, p.Center.Y)
-                               && Near(m.HalfSize.X, p.HalfSize.X) && Near(m.HalfSize.Y, p.HalfSize.Y) && m.HasAnchor == p.HasAnchor
-                               && (!p.HasAnchor || (Near(m.Anchor.X, -p.Anchor.X) && Near(m.Anchor.Y, p.Anchor.Y)));
-                }
-                Assert.IsTrue(mirrored, $"{name}: 좌우 짝이 없는 구조물 {p}");
-            }
-        }
 
         struct Cluster
         {
@@ -157,151 +109,6 @@ namespace Knockbox.Tests.EditMode
             return new List<Cluster>(map.Values);
         }
 
-        /// <summary>
-        /// CP13-1: 밝은 고정 지형 8% 이하(테두리 제외), 물체 면적 10~16%, 묶음 14~22개, 4층 이상에 고르게(높이 3유닛 띠 6개 중 4개 이상,
-        /// 한 띠에 40% 이하, S-116), 구조물 묶음 60% 이상, 가운데 중심 구조물, 가시는 바닥 전체를 덮지 않음. 면적의 기준은 경계 안쪽(34 × 18).
-        /// </summary>
-        [TestCaseSource(nameof(NewMaps))]
-        public void NewMap_MeetsRoundsMeasurements(string name)
-        {
-            var arena = ArenaFiles.LoadByName(name);
-            float area = 4f * arena.BoundaryHalfWidth * arena.BoundaryHalfHeight;
-            float terrain = 0f, props = 0f, spikeWidth = 0f;
-            for (int i = 0; i < arena.PropBoxStart; i++)
-            {
-                var b = arena.GetBox(i);
-                terrain += (b.MaxX - b.MinX) * (b.MaxY - b.MinY);
-                if (b.Kind == TerrainKind.Spike)
-                    spikeWidth += b.MaxX - b.MinX;
-            }
-            for (int i = 0; i < arena.PropCount; i++)
-            {
-                var p = arena.GetProp(i);
-                props += 4f * p.HalfSize.X * p.HalfSize.Y;
-            }
-            var clusters = Clusters(arena);
-            var bands = new int[6];
-            int structures = 0;
-            float center = 0f;
-            foreach (var c in clusters)
-            {
-                bands[System.Math.Min(5, System.Math.Max(0, (int)System.Math.Floor((c.CenterY + arena.BoundaryHalfHeight) / 3f)))]++;
-                if (c.HasProp)
-                    structures++;
-                if (c.HasProp && System.Math.Abs(c.CenterX) < 0.01f)
-                    center = System.Math.Max(center, c.Area);
-            }
-            int layers = 0, fullest = 0;
-            foreach (int b in bands)
-            {
-                if (b > 0)
-                    layers++;
-                fullest = System.Math.Max(fullest, b);
-            }
-            string report = $"[Knockbox][CP13-1] {name}: 고정 지형 {terrain / area:P1}, 물체 {(terrain + props) / area:P1}, 묶음 {clusters.Count}"
-                            + $"(구조물 {structures}, {(float)structures / clusters.Count:P0}), 띠 [{string.Join(",", bands)}], 중심 구조물 {center:F1}, 가시 {spikeWidth}";
-            TestContext.WriteLine(report);
-            UnityEngine.Debug.Log(report);
-            Assert.LessOrEqual(terrain / area, 0.08f, report);
-            Assert.That((terrain + props) / area, Is.InRange(0.10f, 0.16f), report);
-            Assert.That(clusters.Count, Is.InRange(14, 22), report);
-            Assert.GreaterOrEqual(layers, 4, report);
-            Assert.LessOrEqual(fullest, clusters.Count * 0.4f, report);
-            Assert.GreaterOrEqual((float)structures / clusters.Count, 0.6f, report);
-            Assert.Greater(center, 0f, "가운데 중심 구조물");
-            Assert.Less(spikeWidth, arena.BoundaryHalfWidth, "가시가 바닥 전체를 덮지 않음");
-        }
-
-        /// <summary>
-        /// 원칙 9: 1단계에서 움직이기 시작하는 블록(매달린 블록, 회전 블록)은 ±30°로 흔들리거나(매달린 블록) 한 바퀴 돌아도(회전 블록)
-        /// 서로, 그리고 다른 구조물(아직 움직이지 않는 임시 물체)과 겹치지 않는다. 블록은 외접원으로 본다.
-        /// </summary>
-        [TestCaseSource(nameof(NewMaps))]
-        public void StageOneMovers_HaveSwingClearance(string name)
-        {
-            var arena = ArenaFiles.LoadByName(name);
-            var envelopes = new List<(int prop, List<(float x, float y, float r)> circles)>();
-            for (int i = 0; i < arena.PropCount; i++)
-            {
-                var p = arena.GetProp(i);
-                if (PropDef.Stage(p.Kind) != 1)
-                    continue;
-                float r = (float)System.Math.Sqrt(p.HalfSize.X * p.HalfSize.X + p.HalfSize.Y * p.HalfSize.Y);
-                var circles = new List<(float, float, float)>();
-                if (p.Kind == PropKind.Spinner)
-                {
-                    circles.Add((p.Anchor.X, p.Anchor.Y, r + (float)System.Math.Sqrt((p.Center - p.Anchor).LengthSquared)));
-                }
-                else
-                {
-                    var d = p.Center - p.Anchor;
-                    for (float deg = -SwingDegrees; deg <= SwingDegrees + 1e-3f; deg += 5f)
-                    {
-                        double t = deg * System.Math.PI / 180.0;
-                        float c = (float)System.Math.Cos(t), s = (float)System.Math.Sin(t);
-                        circles.Add((p.Anchor.X + d.X * c - d.Y * s, p.Anchor.Y + d.X * s + d.Y * c, r));
-                    }
-                }
-                envelopes.Add((i, circles));
-            }
-            Assert.Greater(envelopes.Count, 0, $"{name}: 1단계 구조물 없음");
-            for (int a = 0; a < envelopes.Count; a++)
-            {
-                for (int b = a + 1; b < envelopes.Count; b++)
-                {
-                    foreach (var p in envelopes[a].circles)
-                    foreach (var q in envelopes[b].circles)
-                    {
-                        float dx = p.x - q.x, dy = p.y - q.y;
-                        Assert.GreaterOrEqual(dx * dx + dy * dy, (p.r + q.r) * (p.r + q.r),
-                            $"{name}: {arena.GetProp(envelopes[a].prop)} ↔ {arena.GetProp(envelopes[b].prop)}");
-                    }
-                }
-                for (int o = 0; o < arena.PropCount; o++)
-                {
-                    var other = arena.GetProp(o);
-                    if (PropDef.Stage(other.Kind) == 1)
-                        continue;
-                    foreach (var p in envelopes[a].circles)
-                    {
-                        float nx = System.Math.Min(System.Math.Max(p.x, other.MinX), other.MaxX);
-                        float ny = System.Math.Min(System.Math.Max(p.y, other.MinY), other.MaxY);
-                        float dx = p.x - nx, dy = p.y - ny;
-                        Assert.GreaterOrEqual(dx * dx + dy * dy, p.r * p.r, $"{name}: {arena.GetProp(envelopes[a].prop)} ↔ {other}");
-                    }
-                }
-            }
-        }
-
-        /// <summary>맵 구성: 맵마다 구조물 2종 이상, 6개 전체에서 모든 종류, 쌓인 상자 기둥은 3개 이상의 맵, 테마당 2개, 모두 순환.</summary>
-        [Test]
-        public void AllMaps_CoverEveryKind_TwoPerTheme()
-        {
-            var perTheme = new int[3];
-            var all = new HashSet<PropKind>();
-            int pillarMaps = 0;
-            foreach (string name in NewMaps)
-            {
-                var meta = Meta(name);
-                Assert.IsTrue(meta.Rotation, name);
-                Assert.IsTrue(meta.HasLight, name);
-                perTheme[meta.Theme]++;
-                var kinds = new HashSet<PropKind>();
-                foreach (var p in meta.Props)
-                    kinds.Add(p.Kind);
-                Assert.GreaterOrEqual(kinds.Count, 2, $"{name}: 구조물 종류 {string.Join(",", kinds)}");
-                all.UnionWith(kinds);
-                if (kinds.Contains(PropKind.BoxPillar))
-                    pillarMaps++;
-                TestContext.WriteLine($"[Knockbox][CP13-1] {name}: 테마 {(char)('A' + meta.Theme)}, 구조물 {meta.Props.Length}개, 종류 {string.Join(", ", kinds)}");
-            }
-            CollectionAssert.AreEqual(new[] { 2, 2, 2 }, perTheme);
-            Assert.AreEqual(PropDef.KindCount, all.Count, "모든 종류가 한 번 이상");
-            Assert.GreaterOrEqual(pillarMaps, 3, "쌓인 상자 기둥은 3개 이상의 맵");
-            foreach (string name in new[] { "Box", "Towers", "Pit" })
-                Assert.IsFalse(Meta(name).Rotation, name);
-        }
-
         [Test]
         public void PairFile_RejectsBadValues()
         {
@@ -331,38 +138,6 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(meta.Props[4].Group, meta.Props[5].Group, "연결 구조는 한 묶음");
             Assert.AreEqual(4, meta.Props[5].AnchorProp);
             Assert.AreEqual(5.5f, meta.Props[5].Anchor.Y, 1e-5f, "앞 부품 아래 가운데에 이어짐");
-        }
-
-        /// <summary>기둥 꼭대기 상자 위에 설 수 있다(CP13~15는 임시 물체, CP16부터 강체 상자).</summary>
-        [Test]
-        public void PillarTop_IsStandable()
-        {
-            var config = Config();
-            var arena = ArenaFiles.LoadByName("Totems");
-            int pillarTop = -1;
-            for (int i = 0; i < arena.PropCount; i++)
-            {
-                var p = arena.GetProp(i);
-                if (p.Kind == PropKind.BoxPillar && p.Group == 0)
-                    pillarTop = i;
-            }
-            var box = arena.GetProp(pillarTop);
-            var world = TestWorlds.CreateAt(new Vec2(box.Center.X, box.MaxY + 2f), new Vec2(12f, 0f), config, arena);
-            for (int t = 0; t < 90; t++)
-                world.Step(default, default);
-            var f = world.State.Fighter0;
-            int body = -1;
-            for (int b = 0; b < arena.DynamicPropCount; b++)
-            {
-                if (arena.DynamicProp(b) == pillarTop)
-                    body = b;
-            }
-            // CP16부터 기둥 상자도 강체: 꼭대기 상자 위에 선다(구조물 위 접지). 깨어난 기둥은 조금(0.1 이하) 내려앉는다.
-            Assert.GreaterOrEqual(body, 0, "기둥 상자는 강체(3단계)");
-            Assert.IsTrue(f.Grounded, "기둥 꼭대기 상자 위에 선다");
-            Assert.AreEqual(FighterState.OnPropBox, f.GroundBox);
-            Assert.AreEqual(body + 1, f.OnProp);
-            Assert.AreEqual(box.MaxY + config.HalfBody, f.Position.Y, 0.1f);
         }
 
         // CP12-2 (맵 교체, CP13에서 그대로 유지) ------------------------------------------

@@ -27,8 +27,8 @@ namespace Knockbox.Tests.EditMode
         }
 
         static ArenaDef[] Maps(bool results = true) => results
-            ? new[] { ArenaFiles.LoadByName("Brawl"), ArenaFiles.LoadByName("Ruins"), ResultsArena, LobbyArena }
-            : new[] { ArenaFiles.LoadByName("Brawl"), ArenaFiles.LoadByName("Ruins"), LobbyArena };
+            ? new[] { ArenaFiles.LoadByName("Brawl"), ArenaFiles.LoadByName("PropLab"), ResultsArena, LobbyArena }
+            : new[] { ArenaFiles.LoadByName("Brawl"), ArenaFiles.LoadByName("PropLab"), LobbyArena };
 
         static InputFrame Ready => new InputFrame(0, 0, SimWorld.ReadyButton);
 
@@ -160,9 +160,9 @@ namespace Knockbox.Tests.EditMode
             var bytes = client.Finish().ToBytes();
             CollectionAssert.AreEqual(host.Finish().ToBytes(), bytes);
             var replay = InputRecording.FromBytes(bytes);
-            Assert.AreEqual(InputRecording.LobbyCarryVersion, replay.WrittenVersion);
+            Assert.AreEqual(InputRecording.RoomRotationVersion, replay.WrittenVersion);
             Assert.AreEqual(carry, replay.Carry);
-            Assert.AreEqual(replay.FinalChecksum, replay.Replay(config, maps), "v10 기록은 이어 간 시작 상태로 재생된다");
+            Assert.AreEqual(replay.FinalChecksum, replay.Replay(config, maps), "방 순서와 이어 간 시작 상태로 재생된다");
         }
 
         /// <summary>
@@ -198,7 +198,7 @@ namespace Knockbox.Tests.EditMode
         }
 
         [Test]
-        public void LobbyJoin_WithoutCarry_KeepsOldStartAndRecordingVersion()
+        public void LobbyJoin_WithoutCarry_KeepsStartAndRecordsRoomRotation()
         {
             var config = Config(); var maps = Maps();
             var initial = SimState.CreateMatch(config, maps, 21u, MatchPhase.Lobby);
@@ -209,7 +209,7 @@ namespace Knockbox.Tests.EditMode
             client.AcceptBatch(host.CreateBatch(0, 4));
             Assert.AreEqual(host.World.ComputeChecksum(), client.World.ComputeChecksum());
             var replay = InputRecording.FromBytes(client.Finish().ToBytes());
-            Assert.AreNotEqual(InputRecording.LobbyCarryVersion, replay.WrittenVersion, "이어 가지 않으면 기존 형식(v8/v9) 그대로");
+            Assert.AreEqual(InputRecording.RoomRotationVersion, replay.WrittenVersion);
             Assert.IsFalse(replay.Carry.Has);
             Assert.AreEqual(replay.FinalChecksum, replay.Replay(config, maps));
         }

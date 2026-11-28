@@ -13,6 +13,15 @@ MonoBehaviour:
   m_Name: GameMaps
   m_EditorClassIdentifier: Knockbox.Game::Knockbox.Game.Maps.MapCatalog
   maps:
-  - {fileID: 11400000, guid: 7ae76ec49df51404ab034de576774d51, type: 2}
   - {fileID: 11400000, guid: e921939546810684da9a4d8dd927e939, type: 2}
   - {fileID: 11400000, guid: 31e669e28add03d4bb6399870ee8494d, type: 2}
+  - {fileID: 11400000, guid: baa2fd1811b694b4eaec582134e0bdbf, type: 2}
+  - {fileID: 11400000, guid: a28f10d9c1d7d114abac80716a6c1a96, type: 2}
+  - {fileID: 11400000, guid: a642f28db3fce8944b82b596e88189da, type: 2}
+  - {fileID: 11400000, guid: 5f65a8b2830c3da4bb1fd2a0f075c278, type: 2}
+  - {fileID: 11400000, guid: 57882e6aa1d767543ba9da7ab0fe48de, type: 2}
+  - {fileID: 11400000, guid: a8441477e9cb4a44da5156422eabb975, type: 2}
+  - {fileID: 11400000, guid: 71c4fd1eb0ca4574096319740b2a292d, type: 2}
+  - {fileID: 11400000, guid: 6e72e252008094742b7f0cfdeb646bfa, type: 2}
+  - {fileID: 11400000, guid: 821911f7fbdf2c24d9512a26be7d43ea, type: 2}
+  - {fileID: 11400000, guid: 6ddb873f46a6cce4588e43ef9c147f31, type: 2}

@@ -1,0 +1,176 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2c402aa8ef1cbe048a3fc3c608dfafa5, type: 3}
+  m_Name: Match_08_WreckingBall
+  m_EditorClassIdentifier: Knockbox.Game::Knockbox.Game.Maps.MapDefinition
+  stableId: 759b9c29c8d456409369727fc6a31d36
+  displayName: 철구
+  preservedBaseline: 0
+  revision: 1
+  columns: 36
+  rows: 20
+  boundary: 0
+  spawn0: {x: -12, y: -9}
+  spawn1: {x: 12, y: -9}
+  boxes:
+  - id: floor
+    kind: 0
+    minX: -18
+    minY: -10
+    maxX: 18
+    maxY: -9
+    vertices: []
+  - id: wall_l
+    kind: 0
+    minX: -18
+    minY: -9
+    maxX: -17
+    maxY: 9
+    vertices: []
+  - id: wall_r
+    kind: 0
+    minX: 17
+    minY: -9
+    maxX: 18
+    maxY: 9
+    vertices: []
+  - id: ceiling
+    kind: 0
+    minX: -18
+    minY: 9
+    maxX: 18
+    maxY: 10
+    vertices: []
+  - id: side_ledge_l
+    kind: 0
+    minX: -14
+    minY: -5
+    maxX: -10
+    maxY: -4
+    vertices: []
+  - id: side_ledge_r
+    kind: 0
+    minX: 10
+    minY: -5
+    maxX: 14
+    maxY: -4
+    vertices: []
+  - id: wall_shelf_l
+    kind: 0
+    minX: -17
+    minY: 1
+    maxX: -14
+    maxY: 2
+    vertices: []
+  - id: wall_shelf_r
+    kind: 0
+    minX: 14
+    minY: 1
+    maxX: 17
+    maxY: 2
+    vertices: []
+  physicalBoxes:
+  - id: ball
+    center: {x: 0, y: -2}
+    size: {x: 2, y: 2}
+    mass: 6
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: weight_l
+    center: {x: -8, y: 1}
+    size: {x: 1, y: 1}
+    mass: 1.5
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: weight_r
+    center: {x: 8, y: 1}
+    size: {x: 1, y: 1}
+    mass: 1.5
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  ropes:
+  - id: ball_rope
+    boxId: ball
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: 0, y: 9}
+    localAnchor: {x: 0, y: 1}
+    length: 10
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: weight_rope_l
+    boxId: weight_l
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: -8, y: 9}
+    localAnchor: {x: 0, y: 0.5}
+    length: 7.5
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: weight_rope_r
+    boxId: weight_r
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: 8, y: 9}
+    localAnchor: {x: 0, y: 0.5}
+    length: 7.5
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  theme: 2
+  mapTheme:
+    mode: 2
+    preset: 0
+    gradientTop: {r: 0.1647, g: 0.1765, b: 0.2, a: 1}
+    gradientBottom: {r: 0.0431, g: 0.0471, b: 0.0588, a: 1}
+    terrain: {r: 0.7882, g: 0.8, b: 0.8314, a: 1}
+    prop: {r: 0.4196, g: 0.4471, b: 0.502, a: 1}
+    highlight: {r: 0.9333, g: 0.949, b: 1, a: 1}
+    separateMote: 1
+    mote: {r: 0.7843, g: 0.8157, b: 0.9098, a: 1}
+    gradientCurve: 1
+  light: {x: 0, y: 25}
+  ceiling: 1
+  shadow: 0.65
+  rewardMap: 0
+  steles: []
+  usage: 0
+  podiumBoxId: 

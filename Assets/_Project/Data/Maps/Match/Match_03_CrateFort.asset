@@ -1,0 +1,259 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2c402aa8ef1cbe048a3fc3c608dfafa5, type: 3}
+  m_Name: Match_03_CrateFort
+  m_EditorClassIdentifier: Knockbox.Game::Knockbox.Game.Maps.MapDefinition
+  stableId: cb4f83825d0f594fbf06dd3fa0a360d7
+  displayName: 상자 요새
+  preservedBaseline: 0
+  revision: 1
+  columns: 36
+  rows: 20
+  boundary: 0
+  spawn0: {x: -9.5, y: -9}
+  spawn1: {x: 9.5, y: -9}
+  boxes:
+  - id: floor
+    kind: 0
+    minX: -18
+    minY: -10
+    maxX: 18
+    maxY: -9
+    vertices: []
+  - id: wall_l
+    kind: 0
+    minX: -18
+    minY: -9
+    maxX: -17
+    maxY: 9
+    vertices: []
+  - id: wall_r
+    kind: 0
+    minX: 17
+    minY: -9
+    maxX: 18
+    maxY: 9
+    vertices: []
+  - id: ceiling
+    kind: 0
+    minX: -18
+    minY: 9
+    maxX: 18
+    maxY: 10
+    vertices: []
+  - id: catwalk
+    kind: 0
+    minX: -5
+    minY: 1
+    maxX: 5
+    maxY: 2
+    vertices: []
+  - id: high_shelf_l
+    kind: 0
+    minX: -17
+    minY: -1
+    maxX: -14
+    maxY: 0
+    vertices: []
+  - id: high_shelf_r
+    kind: 0
+    minX: 14
+    minY: -1
+    maxX: 17
+    maxY: 0
+    vertices: []
+  physicalBoxes:
+  - id: fort_l_in_0
+    center: {x: -8, y: -8.4}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: fort_l_in_1
+    center: {x: -8, y: -7.2}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: fort_l_in_2
+    center: {x: -8, y: -6}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: fort_l_out_0
+    center: {x: -11, y: -8.4}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: fort_l_out_1
+    center: {x: -11, y: -7.2}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: fort_l_out_2
+    center: {x: -11, y: -6}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: fort_l_roof
+    center: {x: -9.5, y: -5.25}
+    size: {x: 4.6, y: 0.3}
+    mass: 1.2
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: fort_r_in_0
+    center: {x: 8, y: -8.4}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: fort_r_in_1
+    center: {x: 8, y: -7.2}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: fort_r_in_2
+    center: {x: 8, y: -6}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: fort_r_out_0
+    center: {x: 11, y: -8.4}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: fort_r_out_1
+    center: {x: 11, y: -7.2}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: fort_r_out_2
+    center: {x: 11, y: -6}
+    size: {x: 1.2, y: 1.2}
+    mass: 1.44
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: fort_r_roof
+    center: {x: 9.5, y: -5.25}
+    size: {x: 4.6, y: 0.3}
+    mass: 1.2
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: center_crate
+    center: {x: 0, y: -8}
+    size: {x: 2, y: 2}
+    mass: 4
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  ropes: []
+  theme: 2
+  mapTheme:
+    mode: 2
+    preset: 0
+    gradientTop: {r: 0.1843, g: 0.2314, b: 0.1647, a: 1}
+    gradientBottom: {r: 0.051, g: 0.0706, b: 0.0471, a: 1}
+    terrain: {r: 0.8118, g: 0.8314, b: 0.6588, a: 1}
+    prop: {r: 0.6588, g: 0.4549, b: 0.2471, a: 1}
+    highlight: {r: 0.9569, g: 1, b: 0.8157, a: 1}
+    separateMote: 1
+    mote: {r: 0.8863, g: 0.9412, b: 0.6275, a: 1}
+    gradientCurve: 1
+  light: {x: 0, y: 25}
+  ceiling: 1
+  shadow: 0.65
+  rewardMap: 0
+  steles: []
+  usage: 0
+  podiumBoxId: 

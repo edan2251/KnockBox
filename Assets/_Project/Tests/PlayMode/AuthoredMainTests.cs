@@ -155,6 +155,30 @@ namespace Knockbox.Tests.PlayMode
         {for(int i=0;i<650&&runner.World.State.Match.Phase!=phase;i++)runner.StepOnce();Assert.AreEqual(phase,runner.World.State.Match.Phase);}
 
         [UnityTest]
+        public IEnumerator ActualMain_PracticeUsesEveryRegisteredArenaOncePerCycle()
+        {
+            yield return Load();
+            runner.GetComponent<OnlineLobby>().StartPractice();
+            Idle();
+            var registered = runner.MapCatalog.Maps.Select(map => map.MatchName).ToArray();
+            Assert.IsNotEmpty(registered);
+            string previous = null;
+            for (int cycle = 0; cycle < 2; cycle++)
+            {
+                var played = new string[registered.Length];
+                for (int round = 0; round < played.Length; round++)
+                {
+                    string map = runner.World.Arena.Name;
+                    if (played.Length > 1) Assert.AreNotEqual(previous, map);
+                    previous = played[round] = map;
+                    runner.World.State.Match.SetPhase(MatchPhase.RoundTransition);
+                    runner.StepOnce();
+                }
+                CollectionAssert.AreEquivalent(registered, played);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator ActualMain_BindsSavedUI_LobbyPracticeAndCardAcquisitionReuseObjects()
         {
             yield return Load();using var pointer=PlayModeSceneScope.SuspendPointerInput();

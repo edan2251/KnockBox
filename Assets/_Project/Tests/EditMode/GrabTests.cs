@@ -177,5 +177,28 @@ namespace Knockbox.Tests.EditMode
             Assert.Greater(grabs, 0, "잡기가 나와야 대칭 검증 의미가 있음");
             Assert.Greater(throws, 0);
         }
+
+        /// <summary>
+        /// 2026-11-28(경기 맵 우물에서 봇 대결로 찾음): 잡은 쪽이 상대가 아닌 것(던진 조각)에 맞아 경직에 들어가면
+        /// 잡힌 쪽이 Held로 영원히 남았다. 이제 그 틱 끝에 피해 없이 풀려나 곧바로 움직인다.
+        /// </summary>
+        [Test]
+        public void HeldFighter_IsReleased_WhenTheHolderIsKnockedOutOfTheHoldByAnythingElse()
+        {
+            var w = World();
+            ref var s = ref w.State;
+            s.Fighter1.RestartAction(ActionState.Hitstun);
+            s.Fighter1.StunTicks = 20;
+            s.Fighter0.RestartAction(ActionState.Held);
+            s.Fighter0.Velocity = Vec2.Zero;
+            int health = s.Fighter0.Health;
+            w.Step(default, default);
+            Assert.AreNotEqual(ActionState.Held, w.State.Fighter0.Action, "잡은 쪽이 없으면 붙잡힘이 풀린다");
+            Assert.IsTrue(Has(w, SimEventType.GrabRelease, 0));
+            Assert.AreEqual(health, w.State.Fighter0.Health, "피해 없음");
+            for (int i = 0; i < 10; i++)
+                w.Step(new InputFrame(1, 0, InputButtons.None), default);
+            Assert.Greater(w.State.Fighter0.Velocity.X, 0f, "곧바로 다시 움직인다");
+        }
     }
 }

@@ -669,13 +669,8 @@ namespace Knockbox.Simulation
                 {
                     if (arena.IsRemoved(k)) continue; // 리워크 3단계: 없어진 파괴 칸.
                     ref readonly var box = ref arena.GetBox(k);
-                    if (box.Kind == TerrainKind.Spike)
-                        continue;
                     if (b.Position.X + ex + speculative < box.MinX || b.Position.X - ex - speculative > box.MaxX
                         || b.Position.Y + ey + speculative < box.MinY || b.Position.Y - ey - speculative > box.MaxY)
-                        continue;
-                    // 단방향 발판은 위에서 내려올 때만 막는다.
-                    if (box.Kind == TerrainKind.OneWay && b.Position.Y - ey < box.MaxY - 0.25f)
                         continue;
                     if(box.IsPolygon){CollidePolygon(i,b,half,k,box.Polygon,speculative,scratch);continue;}
                     var boxBody = new PropBody

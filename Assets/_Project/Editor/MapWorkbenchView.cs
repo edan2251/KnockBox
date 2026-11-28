@@ -18,7 +18,8 @@ namespace Knockbox.EditorTools
         static readonly string[] ToolNames = { "선택 · 이동", "사각 지형", "물리 상자", "긴 기둥", "연결 상자", "로프 연결", "두 점 절단", "조명 위치" };
         static readonly string[] UsageNames = { "경기", "모놀리스", "로비", "결과" };
         static readonly MapUsage[] LightPresets = { MapUsage.Lobby, MapUsage.Match, MapUsage.Reward, MapUsage.Results };
-        static readonly int[] LibraryTabs = { -1, (int)MapUsage.Match, (int)MapUsage.Lobby, (int)MapUsage.Reward, (int)MapUsage.Results };
+        const int AllWorkMaps = -1, ProtectedOriginals = -2;
+        static readonly int[] LibraryTabs = { AllWorkMaps, (int)MapUsage.Match, (int)MapUsage.Lobby, (int)MapUsage.Reward, (int)MapUsage.Results, ProtectedOriginals };
         static readonly Color Background = Gray(23);
         static readonly Color Panel = Gray(30);
         static readonly Color Surface = Gray(45);
@@ -48,7 +49,7 @@ namespace Knockbox.EditorTools
         Tool tool;
         Sheet sheet;
         Dialog dialog;
-        GUIStyle heading, text, small, strong, button, primaryButton, field;
+        GUIStyle heading, text, small, wrappedSmall, strong, button, primaryButton, field;
         string query = "", localMessage = "", previousTrialError, statusAtError;
         readonly string[] values = new string[5];
         Transform inspected;
@@ -60,10 +61,13 @@ namespace Knockbox.EditorTools
         string deletePath, deleteGuid, deleteReason, libraryNotice;
         MapDefinition lightingMap;
         readonly HashSet<MapDefinition> scoreTemplates = new HashSet<MapDefinition>();
+        readonly HashSet<MapDefinition> protectedMaps = new HashSet<MapDefinition>();
+        readonly HashSet<MapDefinition> libraryRegistered = new HashSet<MapDefinition>();
         readonly HashSet<string> sceneReferences = new HashSet<string>(StringComparer.Ordinal);
         MapDefinition rehearsalLobby, rehearsalArena;
         Vector2 lobbyScroll, arenaScroll;
-        int selectedUsage = -1, suppressedFrame = -1;
+        int selectedUsage = AllWorkMaps, suppressedFrame = -1;
+        bool showRegistered = true;
 
         public MapWorkbenchView(Vector2? previewSize = null) { this.previewSize = previewSize; }
 
@@ -71,7 +75,8 @@ namespace Knockbox.EditorTools
         float Height => previewSize?.y ?? Screen.height;
         bool Compact => Width < 800;
         bool Mobile => Width < 680;
-        float TopHeight => Mobile ? MobileTop : Top;
+        bool WrapActions => Width < 480;
+        float TopHeight => WrapActions ? MobileTop + 36 : Compact ? MobileTop : Top;
         float FooterHeight => Mathf.Min(Bottom, Mathf.Max(0, Height - TopHeight));
         float BodyHeight => Mathf.Max(0, Height - TopHeight - FooterHeight);
         float LeftWidth => Mathf.Min(184, Width * .2f);
@@ -260,13 +265,22 @@ namespace Knockbox.EditorTools
             Fill(new Rect(0, 0, Width, TopHeight), Background);
             Fill(new Rect(0, TopHeight - 1, Width, 1), Divider);
             var map = session.Authoring.definition;
+            ReadMaps(session);
             bool protectedMap = map != null && MapAuthoringOperations.ProtectedReason(map) != null;
+            bool registered = session.IsRegistered(map);
+            bool needsSave = session.Dirty || pendingFields;
             float margin = Width < 360 ? 4 : 8;
-            int count = allowRehearsal ? 5 : 4;
-            float gaps = (count - 1) * 4;
-            float w = Mobile ? (Width - margin * 2 - gaps) / count : 84;
-            float actionsLeft = Width - margin - count * w - gaps;
-            float y = Mobile ? 48 : 10;
+            int count = allowRehearsal ? 6 : 5;
+            int columns = WrapActions ? 3 : count;
+            float gaps = (columns - 1) * 4;
+            float w = Compact ? (Width - margin * 2 - gaps) / columns : 84;
+            float actionsLeft = Compact ? margin : Width - margin - count * w - gaps;
+            int index = 0;
+            Rect NextAction()
+            {
+                int slot = index++;
+                return new Rect(actionsLeft + slot % columns * (w + 4), (Compact ? 48 : 10) + slot / columns * 36, w, 32);
+            }
             float titleLeft = 16;
             if (Compact)
             {
@@ -276,46 +290,68 @@ namespace Knockbox.EditorTools
                     ToggleSheet(Sheet.Properties);
                 titleLeft = margin + 136;
             }
-            float titleWidth = (Mobile ? Width - margin : actionsLeft - 12) - titleLeft;
+            float titleWidth = (Compact ? Width - margin : actionsLeft - 12) - titleLeft;
             if (titleWidth > 30)
             {
                 Label(new Rect(titleLeft, 3, titleWidth, 25), map != null ? (string.IsNullOrWhiteSpace(session.Title) ? map.name : session.Title) : "맵 작업실", heading);
                 string state = session.SaveFailed ? "저장 실패 · 아래 안내 확인" : session.Dirty || pendingFields ? "저장 전" : session.SavedLabel;
-                if (protectedMap) state = "원본 보호  ·  " + state;
+                if (protectedMap) state = "보호 원본  ·  " + state;
                 string usage = map != null ? UsageNames[(int)session.Usage] + "  /  " : "";
                 Label(new Rect(titleLeft, 27, titleWidth, 18), map != null ? usage + state : "맵을 여세요", small);
             }
-            var r = new Rect(actionsLeft, y, w, 32);
-            if (Button(r, "맵 열기"))
+            if (Button(NextAction(), "맵 열기")) OpenLibrary(AllWorkMaps);
+            var registrationRect = NextAction();
+            if (registered || (map != null && session.Usage == MapUsage.Match && !scoreTemplates.Contains(map)))
             {
-                dialog = Dialog.Maps;
-                query = "";
-                libraryNotice = "";
-                selectedUsage = -1;
-                libraryScroll = Vector2.zero;
-                maps = null;
-                GUI.FocusControl(null);
+                if (Button(registrationRect, RegistrationLabel(registered, needsSave, protectedMap)))
+                    localMessage = ChangeRegistration(session, map, !registered);
             }
-            r.x += w + 4;
-            if (Button(r, "사본 저장", active: map != null) && ApplyFields(session))
+            else if (Button(registrationRect, "경기 목록")) OpenLibrary((int)MapUsage.Match);
+            if (Button(NextAction(), "사본 저장", active: map != null) && ApplyFields(session))
             {
                 localMessage = "";
                 if (session.SaveAs()) maps = null;
                 else if (session.SaveFailed) ShowSaveError(session);
             }
-            r.x += w + 4;
-            bool needsSave = session.Dirty || pendingFields;
             bool canSave = map != null && needsSave && !protectedMap;
-            if (Button(r, "저장", active: canSave)) Save(session);
-            r.x += w + 4;
-            if (allowRehearsal)
-            {
-                if (Button(r, "리허설", active: map != null)) OpenRehearsal(session);
-                r.x += w + 4;
-            }
+            if (Button(NextAction(), "저장", active: canSave)) Save(session);
+            if (allowRehearsal && Button(NextAction(), "리허설", active: map != null)) OpenRehearsal(session);
             string testLabel = !needsSave ? "시험" : protectedMap ? "사본으로 시험" : "저장 후 시험";
-            if (needsSave && r.width < 76) testLabel = protectedMap ? "사본·시험" : "저장·시험";
-            if (Button(r, testLabel, active: map != null, primary: true) && PrepareTrial(session)) requestTest?.Invoke();
+            if (needsSave && w < 76) testLabel = protectedMap ? "사본·시험" : "저장·시험";
+            if (Button(NextAction(), testLabel, active: map != null, primary: true) && PrepareTrial(session)) requestTest?.Invoke();
+        }
+
+        static string RegistrationLabel(bool registered, bool needsSave, bool protectedMap) =>
+            registered ? "등록 해제" : !needsSave ? "맵 등록" : protectedMap ? "사본 등록" : "저장 후 등록";
+
+        string ChangeRegistration(MapWorkbenchSession session, MapDefinition map, bool register)
+        {
+            localMessage = "";
+            if (register && map == session.Authoring.definition)
+            {
+                if (session.Usage != MapUsage.Match) return "경기장 용도로 저장한 맵을 등록할 수 있습니다.";
+                if (!ApplyFields(session)) return string.IsNullOrEmpty(localMessage) ? session.Status : localMessage;
+                if (session.Dirty)
+                {
+                    bool saved = MapAuthoringOperations.ProtectedReason(map) == null ? session.Save() : session.SaveAs();
+                    if (!saved) return session.Status;
+                    map = session.Authoring.definition;
+                }
+            }
+            session.SetRegistration(map, register);
+            maps = null;
+            return session.Status;
+        }
+
+        void OpenLibrary(int tab)
+        {
+            dialog = Dialog.Maps;
+            selectedUsage = tab;
+            showRegistered = true;
+            query = libraryNotice = "";
+            libraryScroll = Vector2.zero;
+            maps = null;
+            GUI.FocusControl(null);
         }
 
         bool PrepareTrial(MapWorkbenchSession session)
@@ -730,7 +766,7 @@ namespace Knockbox.EditorTools
             string title = dialog switch
             {
                 Dialog.Maps => "맵 열기",
-                Dialog.DeleteMap => "맵 삭제",
+                Dialog.DeleteMap => deleteReason == null ? "맵 삭제" : "맵 사용 정보",
                 Dialog.Rehearsal => "로비부터 리허설",
                 Dialog.NewMap => "새 맵 만들기",
                 Dialog.MapSettings => "맵 설정",
@@ -763,19 +799,41 @@ namespace Knockbox.EditorTools
         void ReadMaps(MapWorkbenchSession session)
         {
             if (maps != null) return;
+            ReadRegistrations(session);
             maps = AssetDatabase.FindAssets("t:MapDefinition", new[] { "Assets" })
                     .Select(guid => AssetDatabase.LoadAssetAtPath<MapDefinition>(AssetDatabase.GUIDToAssetPath(guid)))
                     .Where(map => map != null)
-                    .OrderByDescending(map => session.Authoring.catalog != null && session.Authoring.catalog.Maps.Contains(map))
+                    .OrderByDescending(map => libraryRegistered.Contains(map))
                     .ThenBy(DisplayName, StringComparer.OrdinalIgnoreCase).ToList();
             scoreTemplates.Clear();
+            protectedMaps.Clear();
             foreach (var map in maps)
+            {
                 if (map.ResultGlyphs != null) scoreTemplates.Add(map.ResultGlyphs);
+                if (MapAuthoringOperations.ProtectedReason(map) != null) protectedMaps.Add(map);
+            }
             sceneReferences.Clear();
             sceneReferences.UnionWith(AssetDatabase.GetDependencies(new[] { MapAuthoringOperations.MainPath, MapAuthoringOperations.ScenePath }, false));
         }
 
         bool IsStage(MapDefinition map, MapUsage usage) => map != null && map.Usage == usage && !scoreTemplates.Contains(map);
+
+        void ReadRegistrations(MapWorkbenchSession session)
+        {
+            libraryRegistered.Clear();
+            if (session.Authoring.catalog != null) libraryRegistered.UnionWith(session.Authoring.catalog.Maps);
+        }
+
+        bool InLibraryTab(MapDefinition map)
+        {
+            if (map == null) return false;
+            bool original = protectedMaps.Contains(map);
+            if (selectedUsage == ProtectedOriginals) return original;
+            if (selectedUsage == AllWorkMaps) return !original;
+            if (selectedUsage == (int)MapUsage.Match && showRegistered) return libraryRegistered.Contains(map);
+            if (!IsStage(map, (MapUsage)selectedUsage)) return false;
+            return !original && (selectedUsage != (int)MapUsage.Match || !libraryRegistered.Contains(map));
+        }
 
         void OpenRehearsal(MapWorkbenchSession session)
         {
@@ -830,22 +888,46 @@ namespace Knockbox.EditorTools
         void DrawLibrary(MapWorkbenchSession session, float w, float h, Action frameAll)
         {
             ReadMaps(session);
+            ReadRegistrations(session);
             if (Button(new Rect(w - 154, 8, 76, 30), "새 맵")) { OpenForm(Dialog.NewMap, session); return; }
             var search = new Rect(68, 52, w - 84, 30);
             Label(new Rect(16, 52, 48, 30), "이름 검색", small);
             string next = TextField(search, "workbench-search", query, 64);
             if (next != query) { query = next; libraryScroll = Vector2.zero; }
-            float tabWidth = (w - 48) / 5;
+            int columns = w < 420 ? 3 : LibraryTabs.Length;
+            float tabWidth = (w - 32 - (columns - 1) * 4) / columns;
             for (int i = 0; i < LibraryTabs.Length; i++)
             {
                 int usage = LibraryTabs[i];
-                if (Button(new Rect(16 + i * (tabWidth + 4), 94, tabWidth, 28), usage < 0 ? "전체" : UsageNames[usage], selected: selectedUsage == usage))
-                { selectedUsage = usage; libraryScroll = Vector2.zero; }
+                string tab = usage == ProtectedOriginals ? "보호 원본" : usage == AllWorkMaps ? "작업 맵" : UsageNames[usage];
+                if (Button(new Rect(16 + i % columns * (tabWidth + 4), 94 + i / columns * 32, tabWidth, 28), tab, selected: selectedUsage == usage))
+                { selectedUsage = usage; libraryScroll = Vector2.zero; libraryNotice = ""; }
             }
-            var visible = maps.Where(map => map != null && (selectedUsage < 0 || IsStage(map, (MapUsage)selectedUsage))
+            float listTop = 98 + (LibraryTabs.Length / columns) * 32;
+            if (selectedUsage == (int)MapUsage.Match)
+            {
+                float filterWidth = Mathf.Min(90, (w - 44) * .3f);
+                if (Button(new Rect(16, listTop, filterWidth, 28), "등록됨", selected: showRegistered))
+                { showRegistered = true; libraryScroll = Vector2.zero; libraryNotice = ""; }
+                if (Button(new Rect(20 + filterWidth, listTop, filterWidth, 28), "미등록", selected: !showRegistered))
+                { showRegistered = false; libraryScroll = Vector2.zero; libraryNotice = ""; }
+                float countX = 32 + filterWidth * 2;
+                Label(new Rect(countX, listTop, w - countX - 16, 28),
+                    "등록 " + (session.Authoring.catalog?.Maps.Count ?? 0) + "개", small);
+                listTop += 36;
+            }
+            else if (selectedUsage == ProtectedOriginals)
+            {
+                const string help = "기본 경기장과 검사용 맵의 원본입니다. 편집한 배치는 사본 저장으로 보관하세요.";
+                float height = Mathf.Max(26, wrappedSmall.CalcHeight(new GUIContent(help), w - 32));
+                Label(new Rect(16, listTop, w - 32, height), help, wrappedSmall);
+                listTop += height + 4;
+            }
+            var visible = maps.Where(map => InLibraryTab(map)
                 && (DisplayName(map).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 || map.name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
-            bool hasNotice = !string.IsNullOrEmpty(libraryNotice);
-            var area = new Rect(16, 136, w - 32, Mathf.Max(1, h - (hasNotice ? 184 : 152)));
+            float noticeHeight = string.IsNullOrEmpty(libraryNotice) ? 0
+                : Mathf.Clamp(wrappedSmall.CalcHeight(new GUIContent(libraryNotice), w - 32) + 8, 30, 64);
+            var area = new Rect(16, listTop, w - 32, Mathf.Max(1, h - listTop - noticeHeight - 12));
             float rowWidth = area.width - 18;
             libraryScroll = GUI.BeginScrollView(area, libraryScroll, new Rect(0, 0, rowWidth, Mathf.Max(32, visible.Count * 40)));
             if (visible.Count == 0) Label(new Rect(4, 0, rowWidth, 32), "일치하는 맵이 없습니다.", text);
@@ -854,24 +936,43 @@ namespace Knockbox.EditorTools
             for (int i = first; i < end; i++)
             {
                 var map = visible[i];
-                const float actionWidth = 52;
-                var row = new Rect(0, i * 40, rowWidth - actionWidth - 4, 36);
-                var remove = new Rect(row.xMax + 4, row.y, actionWidth, row.height);
                 string path = AssetDatabase.GetAssetPath(map);
                 string title = scoreTemplates.Contains(map) ? DisplayName(map) + " · 점수 글자 틀" : DisplayName(map);
-                bool inUse = sceneReferences.Contains(path) || scoreTemplates.Contains(map) || session.Authoring.catalog != null && session.Authoring.catalog.Maps.Contains(map);
-                string action = MapAuthoringOperations.ProtectedReason(map) != null ? "원본 보호" : inUse ? "사용 중" : "삭제";
-                if (Button(remove, action, controlName: "workbench-delete-" + path))
+                bool original = protectedMaps.Contains(map);
+                bool registered = libraryRegistered.Contains(map);
+                float right = rowWidth;
+                Rect RightAction(float width)
                 {
-                    deleteCandidate = map;
-                    deletePath = path;
-                    deleteGuid = AssetDatabase.AssetPathToGUID(deletePath);
-                    deleteReason = session.MapDeletionBlockReason(map);
-                    dialog = Dialog.DeleteMap;
-                    messageScroll = Vector2.zero;
-                    GUI.FocusControl(null);
-                    break;
+                    var rect = new Rect(right - width, i * 40, width, 36);
+                    right = rect.x - 4;
+                    return rect;
                 }
+                if (original || !registered)
+                {
+                    string action = original ? "보호 이유" : sceneReferences.Contains(path) || scoreTemplates.Contains(map) ? "사용처" : "삭제";
+                    if (Button(RightAction(58), action, controlName: "workbench-delete-" + path))
+                    {
+                        deleteCandidate = map;
+                        deletePath = path;
+                        deleteGuid = AssetDatabase.AssetPathToGUID(path);
+                        deleteReason = session.MapDeletionBlockReason(map);
+                        dialog = Dialog.DeleteMap;
+                        messageScroll = Vector2.zero;
+                        GUI.FocusControl(null);
+                        break;
+                    }
+                }
+                if (registered || IsStage(map, MapUsage.Match))
+                {
+                    bool needsSave = map == session.Authoring.definition && (session.Dirty || pendingFields);
+                    string control = (registered ? "workbench-unregister-" : "workbench-register-") + path;
+                    if (Button(RightAction(78), RegistrationLabel(registered, needsSave, original), controlName: control))
+                    {
+                        libraryNotice = ChangeRegistration(session, map, !registered);
+                        break;
+                    }
+                }
+                var row = new Rect(0, i * 40, right, 36);
                 if (!Button(row, title, selected: map == session.Authoring.definition)) continue;
                 if (ApplyFields(session) && session.Load(map))
                 {
@@ -885,7 +986,7 @@ namespace Knockbox.EditorTools
                 break;
             }
             GUI.EndScrollView();
-            if (hasNotice) Label(new Rect(16, h - 44, w - 32, 32), libraryNotice, small);
+            if (noticeHeight > 0) Label(new Rect(16, h - noticeHeight - 8, w - 32, noticeHeight), libraryNotice, wrappedSmall);
         }
 
         void DrawMapDeletion(MapWorkbenchSession session, float w, float h)
@@ -938,6 +1039,7 @@ namespace Knockbox.EditorTools
             strong = Style(bold, 14, PrimaryText);
             text = Style(regular, 14, SecondaryText);
             small = Style(regular, 12, MutedText);
+            wrappedSmall = new GUIStyle(small) { wordWrap = true };
             button = Style(bold, 13, PrimaryText, TextAnchor.MiddleCenter);
             primaryButton = Style(bold, 13, OnPrimaryAction, TextAnchor.MiddleCenter);
             field = Style(regular, 14, PrimaryText);

@@ -968,12 +968,6 @@ namespace Knockbox.Simulation
         /// <summary>공격 중 공중 조작 배율. 지상에서는 입력 가속 없이 감속만 한다.</summary>
         public float AttackAirControlMultiplier;
 
-        // 가시(04-arena.md 3절): 닿으면 데미지, 위로 튕김, 경직, 면역 동안은 바닥처럼 선다.
-        public int SpikeDamage;
-        public float SpikeBounceSpeed;
-        public int SpikeHitstun;
-        public int SpikeImmunityTicks;
-
         // 경계 튕김(03-combat.md 3절, CR-002): 화면 경계에 닿으면 피해, 반사, 경직, 히트스탑, 면역.
         public int BoundaryBaseDamage;
         public float BoundaryDamagePerSpeed;
@@ -1052,11 +1046,6 @@ namespace Knockbox.Simulation
 
             AttackAirControlMultiplier = 0.5f,
 
-            SpikeDamage = 15,
-            SpikeBounceSpeed = 20f,
-            SpikeHitstun = 20,
-            SpikeImmunityTicks = 45,
-
             BoundaryBaseDamage = 3,
             BoundaryDamagePerSpeed = 0.25f,
             BoundaryMinDamage = 3,
@@ -1112,10 +1101,11 @@ namespace Knockbox.Simulation
             v.Value(nameof(ClashSpeed), ClashSpeed);
             v.Value(nameof(RecoilTicks), RecoilTicks);
             v.Value(nameof(AttackAirControlMultiplier), AttackAirControlMultiplier);
-            v.Value(nameof(SpikeDamage), SpikeDamage);
-            v.Value(nameof(SpikeBounceSpeed), SpikeBounceSpeed);
-            v.Value(nameof(SpikeHitstun), SpikeHitstun);
-            v.Value(nameof(SpikeImmunityTicks), SpikeImmunityTicks);
+            // 기록 호환용 고정값(2026-11-28 가시·단방향 발판·튕김판 삭제, 정리 2단계에서 제거)
+            v.Value("SpikeDamage", 15);
+            v.Value("SpikeBounceSpeed", 20f);
+            v.Value("SpikeHitstun", 20);
+            v.Value("SpikeImmunityTicks", 45);
             v.Value(nameof(BoundaryBaseDamage), BoundaryBaseDamage);
             v.Value(nameof(BoundaryDamagePerSpeed), BoundaryDamagePerSpeed);
             v.Value(nameof(BoundaryMinDamage), BoundaryMinDamage);

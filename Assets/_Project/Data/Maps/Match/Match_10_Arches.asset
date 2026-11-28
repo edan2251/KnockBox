@@ -1,0 +1,148 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2c402aa8ef1cbe048a3fc3c608dfafa5, type: 3}
+  m_Name: Match_10_Arches
+  m_EditorClassIdentifier: Knockbox.Game::Knockbox.Game.Maps.MapDefinition
+  stableId: 11bd37291ed0590393476df71bf201f6
+  displayName: 아치 회랑
+  preservedBaseline: 0
+  revision: 1
+  columns: 36
+  rows: 20
+  boundary: 0
+  spawn0: {x: -13.5, y: -9}
+  spawn1: {x: 13.5, y: -9}
+  boxes:
+  - id: floor
+    kind: 0
+    minX: -18
+    minY: -10
+    maxX: 18
+    maxY: -9
+    vertices: []
+  - id: wall_l
+    kind: 0
+    minX: -18
+    minY: -9
+    maxX: -17
+    maxY: 9
+    vertices: []
+  - id: wall_r
+    kind: 0
+    minX: 17
+    minY: -9
+    maxX: 18
+    maxY: 9
+    vertices: []
+  - id: ceiling
+    kind: 0
+    minX: -18
+    minY: 9
+    maxX: 18
+    maxY: 10
+    vertices: []
+  - id: arch_center
+    kind: 0
+    minX: -4
+    minY: 3
+    maxX: 4
+    maxY: 9
+    vertices:
+    - {x: -4, y: 5}
+    - {x: -2, y: 3}
+    - {x: 2, y: 3}
+    - {x: 4, y: 5}
+    - {x: 4, y: 9}
+    - {x: -4, y: 9}
+  - id: arch_side_l
+    kind: 0
+    minX: -13
+    minY: 5
+    maxX: -7
+    maxY: 9
+    vertices:
+    - {x: -13, y: 6.5}
+    - {x: -11.5, y: 5}
+    - {x: -8.5, y: 5}
+    - {x: -7, y: 6.5}
+    - {x: -7, y: 9}
+    - {x: -13, y: 9}
+  - id: arch_side_r
+    kind: 0
+    minX: 7
+    minY: 5
+    maxX: 13
+    maxY: 9
+    vertices:
+    - {x: 13, y: 9}
+    - {x: 7, y: 9}
+    - {x: 7, y: 6.5}
+    - {x: 8.5, y: 5}
+    - {x: 11.5, y: 5}
+    - {x: 13, y: 6.5}
+  - id: pier_l
+    kind: 0
+    minX: -11
+    minY: -9
+    maxX: -7
+    maxY: -6
+    vertices:
+    - {x: -11, y: -9}
+    - {x: -7, y: -9}
+    - {x: -8, y: -6}
+    - {x: -10, y: -6}
+  - id: pier_r
+    kind: 0
+    minX: 7
+    minY: -9
+    maxX: 11
+    maxY: -6
+    vertices:
+    - {x: 10, y: -6}
+    - {x: 8, y: -6}
+    - {x: 7, y: -9}
+    - {x: 11, y: -9}
+  - id: ledge_l
+    kind: 0
+    minX: -17
+    minY: -1
+    maxX: -13
+    maxY: 0
+    vertices: []
+  - id: ledge_r
+    kind: 0
+    minX: 13
+    minY: -1
+    maxX: 17
+    maxY: 0
+    vertices: []
+  physicalBoxes: []
+  ropes: []
+  theme: 2
+  mapTheme:
+    mode: 2
+    preset: 0
+    gradientTop: {r: 0.1725, g: 0.1647, b: 0.2431, a: 1}
+    gradientBottom: {r: 0.0471, g: 0.0431, b: 0.0784, a: 1}
+    terrain: {r: 0.8392, g: 0.8157, b: 0.9098, a: 1}
+    prop: {r: 0.4784, g: 0.4353, b: 0.6902, a: 1}
+    highlight: {r: 0.9412, g: 0.9255, b: 1, a: 1}
+    separateMote: 1
+    mote: {r: 0.7843, g: 0.7529, b: 1, a: 1}
+    gradientCurve: 1
+  light: {x: 0, y: 25}
+  ceiling: 1
+  shadow: 0.65
+  rewardMap: 0
+  steles: []
+  usage: 0
+  podiumBoxId: 

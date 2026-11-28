@@ -380,8 +380,6 @@ namespace Knockbox.Simulation
             for (int i = 0; i < arena.BoxCount; i++)
             {
                 ref readonly var box = ref arena.GetBox(i);
-                if (box.Kind == TerrainKind.OneWay && (delta.Y >= 0f || from.Y - radius < box.MaxY - TerrainCollision.Epsilon))
-                    continue;
                 float t = SweepBox(from, delta, box.MinX - radius, box.MinY - radius,
                     box.MaxX + radius, box.MaxY + radius, out var n);
                 Nearest(t, n, ref best, ref normal);

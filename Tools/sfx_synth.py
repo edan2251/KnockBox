@@ -162,13 +162,6 @@ def throw(rng):
     return mix((1.0, swoosh), (0.25, tone))
 
 
-def spike(rng):
-    sting = bells(rng, 0.3, [(2310.0, 1.0), (3170.0, 0.7), (4630.0, 0.4)], 0.05)
-    crunch = noise_burst(rng, 0.25, 0.04, 0.5)
-    ouch = sweep(0.25, 520.0, 260.0, rng, noise=0.1, attack=0.002, decay=0.06, shape="square")
-    return mix((0.6, sting), (0.5, crunch), (0.35, ouch))
-
-
 def boundary(rng):
     """경계 튕김(CR-002): 짧은 전기 소리. 빠르게 흔들리는 사각파 윙 + 지지직 잡음 + 높은 따끔함."""
     n = int(0.28 * RATE)
@@ -191,18 +184,6 @@ def snap(rng):
     crack = noise_burst(rng, 0.09, 0.012, 0.95)
     twang = sweep(0.16, 900.0, 320.0, rng, attack=0.001, decay=0.04, shape="square")
     return mix((0.8, crack), (0.35, twang))
-
-
-def pad(rng):
-    n = int(0.32 * RATE)
-    phase, out = 0.0, []
-    for i in range(n):
-        t = i / RATE
-        k = i / (n - 1)
-        freq = 180.0 * (3.4 ** k) * (1.0 + 0.06 * math.sin(2.0 * math.pi * 18.0 * t))  # 보잉: 올라가며 떨림
-        phase += 2.0 * math.pi * freq / RATE
-        out.append(math.sin(phase) * envelope(t, 0.004, 0.12))
-    return out
 
 
 def countdown(rng):
@@ -228,8 +209,6 @@ SOUNDS = {
     "wallSplat": (wall_splat, 109),
     "grab": (grab, 110),
     "throw": (throw, 111),
-    "spike": (spike, 112),
-    "pad": (pad, 113),
     "countdown": (countdown, 114),
     "ko": (ko, 115),
     "boundary": (boundary, 116),

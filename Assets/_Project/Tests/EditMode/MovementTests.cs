@@ -359,60 +359,8 @@ namespace Knockbox.Tests.EditMode
 
         // CP2-9 ---------------------------------------------------------------
 
-        /// <summary>가운데(x -8..8) 단방향 발판, 윗면 y = -5(바닥에서 3 위).</summary>
-        static ArenaDef PlatformArena() => Build("Platform", (c, r) => r == 14 && c >= 8 && c <= 23 ? '=' : '\0');
-
-        [Test]
-        public void OneWay_PassFromBelowLandFromAboveDropWithDownJump()
-        {
-            var arena = PlatformArena();
-            float onTop = -5f + 0.45f;
-
-            var below = TestWorlds.CreateAt(new Vec2(0f, -7.55f), FarAway, null, arena);
-            for (int t = 0; t < 90; t++)
-                below.Step(t < 40 ? Btn(J) : default, default);
-            Assert.IsTrue(P1(below).Grounded, "아래에서 통과해 올라가 착지해야 함");
-            Assert.AreEqual(onTop, P1(below).Position.Y, Tolerance);
-
-            var above = TestWorlds.CreateAt(new Vec2(0f, 2f), FarAway, null, arena);
-            for (int t = 0; t < 60; t++)
-                above.Step(default, default);
-            Assert.IsTrue(P1(above).Grounded);
-            Assert.AreEqual(onTop, P1(above).Position.Y, Tolerance, "위에서 내려오면 발판에 착지");
-            Assert.AreEqual(TerrainKind.OneWay, arena.GetBox(P1(above).GroundBox).Kind);
-
-            for (int t = 0; t < 20; t++)
-                above.Step(In(0, -1), default);
-            Assert.AreEqual(onTop, P1(above).Position.Y, Tolerance, "아래만 누르면 내려가지 않음");
-
-            Assert.IsFalse(Step(above, In(0, -1, J), SimEventType.Jump), "아래 + 점프는 점프가 아니라 하강");
-            for (int t = 0; t < 60; t++)
-                above.Step(default, default);
-            Assert.IsTrue(P1(above).Grounded);
-            Assert.AreEqual(-7.55f, P1(above).Position.Y, Tolerance, "바닥까지 떨어져야 함");
-        }
 
         // CP2-10 --------------------------------------------------------------
-
-        [Test]
-        public void BouncePad_LaunchesAndRecovers()
-        {
-            var arena = Build("Pad", (c, r) => r == 16 && c >= 14 && c <= 17 ? 'B' : '\0');
-            var w = TestWorlds.CreateAt(new Vec2(0f, 0f), FarAway, DashConfig(), arena);
-            Assert.IsTrue(Step(w, Btn(J), SimEventType.AirJump));
-            Assert.IsTrue(Step(w, In(0, -1, D), SimEventType.Dash), "아래로 대시");
-            Assert.AreEqual(0, P1(w).AirJumpsLeft);
-            Assert.AreEqual(0, P1(w).DashCharges);
-
-            bool bounced = false;
-            for (int t = 0; t < 120 && !bounced; t++)
-                bounced = Step(w, default, SimEventType.PadBounce);
-            Assert.IsTrue(bounced, "튕김 패드에 닿지 않음");
-            Assert.AreEqual(w.Config.Movement.BouncePadSpeed, P1(w).Velocity.Y, Tolerance);
-            Assert.AreEqual(w.Config.Movement.AirJumps, P1(w).AirJumpsLeft);
-            Assert.AreEqual(w.Config.Movement.DashCharges, P1(w).DashCharges);
-            Assert.IsFalse(P1(w).Grounded);
-        }
 
         /// <summary>왼쪽에서 달려가다 x ≥ jumpAt에서 점프. 기둥(-1..1, 높이 3)을 넘었는지.</summary>
         static bool ClearsPillar(float jumpAt, int holdTicks)

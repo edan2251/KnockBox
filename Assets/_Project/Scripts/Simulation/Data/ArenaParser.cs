@@ -81,9 +81,6 @@ namespace Knockbox.Simulation
                     switch (ch)
                     {
                         case '#':
-                        case '=':
-                        case 'B':
-                        case '^':
                         case '.':
                             break;
                         case '1':
@@ -136,9 +133,6 @@ namespace Knockbox.Simulation
             }
             var boxes = new List<ArenaBox>();
             MergeFullCells(grid, size, '#', TerrainKind.Solid, boxes);
-            MergeHalfCells(grid, size, '=', TerrainKind.OneWay, top: true, boxes);
-            MergeHalfCells(grid, size, 'B', TerrainKind.Bounce, top: false, boxes);
-            MergeHalfCells(grid, size, '^', TerrainKind.Spike, top: false, boxes);
             return new ArenaDef(name, columns, rows, boundary, boxes.ToArray(), spawn0, spawn1);
         }
 

@@ -1022,18 +1022,6 @@ namespace Knockbox.Game
                     dust.Burst(new Vector2(e.Position.X - e.Direction.X * half, e.Position.Y), 3, 1.2f, e.Direction.X);
                     sfxPlayer.Play(Sfx.Jump);
                     break;
-                case SimEventType.PadBounce:
-                    dust.Burst(feet, 3, 1.5f, 0f);
-                    fx.RingBurst(feet, palette.energySoft, 0.3f, 1.4f, 0.18f);
-                    sfxPlayer.Play(Sfx.Pad);
-                    break;
-                case SimEventType.Spike:
-                    // 가시: 위험색 파편이 위로, 고리, 흔들림.
-                    fx.Shards(V(e.Position), Vector2.up, 70f, 7, palette.hit, 9f, 0.18f, 0.4f);
-                    fx.RingBurst(V(e.Position), palette.hit, 0.3f, 1.6f, 0.18f);
-                    AddTrauma(0.3f);
-                    sfxPlayer.Play(Sfx.Spike);
-                    break;
                 case SimEventType.Dash:
                     dust.Burst(new Vector2(e.Position.X, e.Position.Y - half), 2, 1.6f, -e.Direction.X);
                     sfxPlayer.Play(Sfx.Dash);

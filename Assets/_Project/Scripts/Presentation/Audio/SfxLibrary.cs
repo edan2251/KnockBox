@@ -20,8 +20,6 @@ namespace Knockbox.Presentation
         public AudioClip wallSplat;
         public AudioClip grab;
         public AudioClip @throw;
-        public AudioClip spike;
-        public AudioClip pad;
         public AudioClip countdown;
         public AudioClip ko;
         public AudioClip boundary;
@@ -42,8 +40,6 @@ namespace Knockbox.Presentation
                 case Sfx.WallSplat: return wallSplat;
                 case Sfx.Grab: return grab;
                 case Sfx.Throw: return @throw;
-                case Sfx.Spike: return spike;
-                case Sfx.Pad: return pad;
                 case Sfx.Countdown: return countdown;
                 case Sfx.KO: return ko;
                 case Sfx.Boundary: return boundary;

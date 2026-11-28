@@ -5,7 +5,6 @@ namespace Knockbox.Simulation
     {
         public bool Landed;
         public int LandedBox;
-        public TerrainKind LandedKind;
         /// <summary>착지 직전의 아래 방향 속력.</summary>
         public float ImpactSpeed;
         public bool HitCeiling;
@@ -36,9 +35,9 @@ namespace Knockbox.Simulation
         public const float WalkableNormalY=.7070f;
         static bool Slice(in ArenaBox b,Vec2 p,float half,bool vertical,out float low,out float high,out Vec2 lower,out Vec2 upper)
             =>b.Polygon.Slice(p,new Vec2(half,half),vertical,out low,out high,out lower,out upper);
-        static void FollowSlope(ref Vec2 p,Vec2 previous,float half,ArenaDef arena,float step,int ignore)
+        static void FollowSlope(ref Vec2 p,Vec2 previous,float half,ArenaDef arena,float step)
         {
-            if(!arena.HasConvexTerrain||ProbeGround(previous,half,arena,.06f,ignore)<0)return;
+            if(!arena.HasConvexTerrain||ProbeGround(previous,half,arena,.06f)<0)return;
             float best=float.NegativeInfinity;
             for(int k=0;k<arena.BoxCount;k++)
             {
@@ -52,9 +51,8 @@ namespace Knockbox.Simulation
             if(!OverlapsSolid(candidate,half,arena))p=candidate;
         }
 
-        public static void Move(ref Vec2 position, ref Vec2 velocity, float half, ArenaDef arena, float substepMax, int ignoreOneWayBox, ref MoveContacts contacts)
+        public static void Move(ref Vec2 position, ref Vec2 velocity, float half, ArenaDef arena, float substepMax, ref MoveContacts contacts)
         {
-            float startBottom = position.Y - half;
             float dx = velocity.X * SimConfig.Dt;
             float dy = velocity.Y * SimConfig.Dt;
             float largest = SimMath.Max(SimMath.Abs(dx), SimMath.Abs(dy));
@@ -72,7 +70,7 @@ namespace Knockbox.Simulation
                     float fromX = position.X;
                     var previous=position;
                     position.X += sx;
-                    if(sy<=0)FollowSlope(ref position,previous,half,arena,sx,ignoreOneWayBox);
+                    if(sy<=0)FollowSlope(ref position,previous,half,arena,sx);
                     if (ResolveX(ref position, sx > 0f ? 1 : -1, half, arena, fromX))
                     {
                         contacts.HitWall = sx > 0f ? 1 : -1;
@@ -84,7 +82,7 @@ namespace Knockbox.Simulation
                 if (sy < 0f)
                 {
                     position.Y += sy;
-                    if (ResolveDown(ref position, half, arena, startBottom, ignoreOneWayBox, out int box))
+                    if (ResolveDown(ref position, half, arena, out int box))
                     {
                         var terrain=arena.GetBox(box);
                         if(terrain.IsPolygon&&Slice(terrain,position,half,true,out _,out _,out _,out var n)&&n.Y<WalkableNormalY)
@@ -95,7 +93,6 @@ namespace Knockbox.Simulation
                         }
                         contacts.Landed = true;
                         contacts.LandedBox = box;
-                        contacts.LandedKind = arena.GetBox(box).Kind;
                         contacts.ImpactSpeed = fallSpeed;
                         velocity.Y = 0f;
                         sy = 0f;
@@ -160,7 +157,7 @@ namespace Knockbox.Simulation
             {
                 if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
-                if (!b.BlocksAllSides || !Overlaps(position, half, b))
+                if (!Overlaps(position, half, b))
                     continue;
                 float left=b.MinX-half,right=b.MaxX+half;
                 if(b.IsPolygon&&!Slice(b,position,half,false,out left,out right,out _,out _))continue;
@@ -178,11 +175,8 @@ namespace Knockbox.Simulation
             return hit;
         }
 
-        /// <summary>
-        /// 아래로 움직이다 착지했는지. 단방향 발판은 틱 시작 때 발이 윗면보다 위에 있었고
-        /// 무시 중인 발판이 아닐 때만 막는다.
-        /// </summary>
-        static bool ResolveDown(ref Vec2 position, float half, ArenaDef arena, float startBottom, int ignoreOneWayBox, out int landedBox)
+        /// <summary>아래로 움직이다 착지했는지.</summary>
+        static bool ResolveDown(ref Vec2 position, float half, ArenaDef arena, out int landedBox)
         {
             landedBox = FighterState.NoBox;
             float top = 0f;
@@ -191,8 +185,6 @@ namespace Knockbox.Simulation
                 if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
                 if (!Overlaps(position, half, b))
-                    continue;
-                if (b.Kind == TerrainKind.OneWay && (i == ignoreOneWayBox || startBottom < b.MaxY - Epsilon))
                     continue;
                 float surface=b.MaxY;
                 if(b.IsPolygon){if(!Slice(b,position,half,true,out _,out float ceiling,out _,out _))continue;surface=ceiling-half;}
@@ -208,14 +200,14 @@ namespace Knockbox.Simulation
             return true;
         }
 
-        /// <summary>몸 상자가 막는 지형(단방향 발판 제외)과 겹치는가.</summary>
+        /// <summary>몸 상자가 지형과 겹치는가.</summary>
         public static bool OverlapsSolid(Vec2 position, float half, ArenaDef arena)
         {
             for (int i = 0; i < arena.BoxCount; i++)
             {
                 if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
-                if (b.BlocksAllSides && Overlaps(position, half, b))
+                if (Overlaps(position, half, b))
                     return true;
             }
             return false;
@@ -233,7 +225,7 @@ namespace Knockbox.Simulation
             {
                 if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
-                if (!b.BlocksAllSides || !Overlaps(position, half, b))continue;
+                if (!Overlaps(position, half, b))continue;
                 float surface=b.MinY;
                 if(b.IsPolygon){if(!Slice(b,position,half,true,out float low,out _,out _,out _))continue;surface=low+half;}
                 if(surface<=aboveY)continue;
@@ -272,7 +264,7 @@ namespace Knockbox.Simulation
             {
                 if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
-                if (!b.BlocksAllSides || !Overlaps(position, half, b))
+                if (!Overlaps(position, half, b))
                     continue;
                 float surface=b.MinY;
                 if(b.IsPolygon){if(!Slice(b,position,half,true,out float low,out _,out _,out _))continue;surface=low+half;}
@@ -285,7 +277,7 @@ namespace Knockbox.Simulation
         }
 
         /// <summary>발 바로 아래(probe 이내)의 지형 상자. 없으면 NoBox. 여럿이면 가장 높은 것.</summary>
-        public static int ProbeGround(Vec2 position, float half, ArenaDef arena, float probe, int ignoreOneWayBox)
+        public static int ProbeGround(Vec2 position, float half, ArenaDef arena, float probe)
         {
             float bottom = position.Y - half;
             int found = FighterState.NoBox;
@@ -301,8 +293,6 @@ namespace Knockbox.Simulation
                 {if(!Slice(b,position,half,true,out _,out float high,out _,out var n)||n.Y<WalkableNormalY)continue;surface=high-half;}
                 float gap = bottom - surface;
                 if (gap < -Epsilon || gap > probe)
-                    continue;
-                if (b.Kind == TerrainKind.OneWay && i == ignoreOneWayBox)
                     continue;
                 if (found == FighterState.NoBox || surface > top)
                 {

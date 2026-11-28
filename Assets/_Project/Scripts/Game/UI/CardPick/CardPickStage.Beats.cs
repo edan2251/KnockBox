@@ -153,7 +153,7 @@ namespace Knockbox.Game.UI
                 // 흡수 끝: 패자가 번쩍이며 기운을 받아 늘어났다 돌아온다.
                 fighter.Flash(.15f);
                 fighter.FlashOutline(.3f);
-                fighter.OnEvent(new SimEvent { Type = SimEventType.PadBounce });
+                fighter.OnEvent(new SimEvent { Type = SimEventType.Jump });
                 if (sfx != null) sfx.Play(Sfx.Countdown, .45f, 1.8f);
             }
         }

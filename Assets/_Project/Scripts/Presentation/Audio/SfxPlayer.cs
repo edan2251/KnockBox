@@ -15,8 +15,6 @@ namespace Knockbox.Presentation
         WallSplat,
         Grab,
         Throw,
-        Spike,
-        Pad,
         Countdown,
         KO,
         Boundary,

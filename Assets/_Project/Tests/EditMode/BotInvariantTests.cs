@@ -27,7 +27,7 @@ namespace Knockbox.Tests.EditMode
         public void StackedFighter_RisingFromBelow_IsNotPushedIntoCeiling()
         {
             var config = Config(true);
-            var arena = ArenaFiles.LoadByName("Box");
+            var arena = TestWorlds.Box;
             float half = config.HalfBody;
             float size = config.Movement.BodySize;
             float ceiling = arena.HalfHeight - 1f;
@@ -51,7 +51,7 @@ namespace Knockbox.Tests.EditMode
         [Test]
         public void ResolveX_DoesNotPushOutOfBoxEnteredVertically()
         {
-            var arena = ArenaFiles.LoadByName("Box");
+            var arena = TestWorlds.Box;
             const float half = 0.45f;
             float ceiling = arena.HalfHeight - 1f;
             // 천장 상자(가로 32)에 위로 0.2 파고든 상태에서 오른쪽으로 0.1 움직였다.
@@ -87,7 +87,7 @@ namespace Knockbox.Tests.EditMode
         static void RunMatch(bool grab, string map, uint seed, ref Violations v)
         {
             var config = Config(grab);
-            var arena = ArenaFiles.LoadByName(map);
+            var arena = map == "Box" ? TestWorlds.Box : ArenaFiles.LoadByName(map);
             var world = TestWorlds.Create(MatchPhase.Countdown, seed, config, arena);
             var p1 = new BrawlBot(() => world, 0, 300u + seed * 17u);
             var p2 = new BrawlBot(() => world, 1, 700u + seed * 31u);
@@ -144,28 +144,11 @@ namespace Knockbox.Tests.EditMode
                 v.Add($"{where} t{t}: P{index + 1} 히트스탑 {f.HitstopTicks}");
         }
 
-        /// <summary>CP10-1: QA에서 순간이동이 재현된 경기(Pit · 잡기 켬 · 시드 4)를 몸 폼 봇으로 끝까지(원래 재현은 모드 A 폼 봇).</summary>
-        [Test]
-        public void QaReproductionMatch_NoOutOfBounds()
-        {
-            var v = new Violations();
-            RunMatch(true, "Pit", 4, ref v);
-            Assert.AreEqual(0, v.Count, v.First);
-        }
-
         /// <summary>CP10-2: 잡기 2 × 맵 3 × 시드 6 × 2분. CP12: 맵 v2 6개(잡기 켬). 2026-11-11부터 몸 폼 봇.</summary>
         [TestCase(false, "Box")]
-        [TestCase(false, "Towers")]
-        [TestCase(false, "Pit")]
         [TestCase(true, "Box")]
-        [TestCase(true, "Towers")]
-        [TestCase(true, "Pit")]
-        [TestCase(true, "Chimes")]
-        [TestCase(true, "Gantry")]
-        [TestCase(true, "Mobile")]
-        [TestCase(true, "Ruins")]
-        [TestCase(true, "Scales")]
-        [TestCase(true, "Totems")]
+        [TestCase(true, "Brawl")]
+        [TestCase(true, "PropLab")]
         public void BotMatches_HaveNoInvariantViolations(bool grab, string map)
         {
             var v = new Violations();

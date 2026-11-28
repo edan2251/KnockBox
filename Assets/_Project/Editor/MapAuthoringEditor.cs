@@ -291,8 +291,38 @@ namespace Knockbox.EditorTools
             if(HasUnsavedPlacement(a))throw new InvalidOperationException("배치를 먼저 저장한 뒤 등록해주세요.");
             if(a.definition.IsRewardMap)throw new InvalidOperationException("보상 맵은 경기 맵 목록에 등록하지 않습니다.");
             if(a.definition.IsSpaceMap)throw new InvalidOperationException("로비·결과 공간 맵은 경기 맵 목록에 등록하지 않습니다. Main의 MatchRunner에 연결하세요.");
-            Undo.RecordObject(a.catalog,"맵 등록");a.catalog.Register(a.definition);
-            EditorUtility.SetDirty(a.catalog);AssetDatabase.SaveAssetIfDirty(a.catalog);
+            SetRegistration(a.catalog, a.definition, true);
+        }
+
+        internal static void SetRegistration(MapCatalog catalog, MapDefinition map, bool register)
+        {
+            if (catalog == null) throw new InvalidOperationException("제작기에 정식 경기 목록을 연결하세요.");
+            if (map == null) throw new InvalidOperationException("경기 맵을 선택하세요.");
+            if (catalog.Maps.Contains(map) == register) return;
+            if (register && AssetDatabase.FindAssets("t:MapDefinition", new[] { "Assets" })
+                .Any(id => AssetDatabase.LoadAssetAtPath<MapDefinition>(AssetDatabase.GUIDToAssetPath(id))?.ResultGlyphs == map))
+                throw new InvalidOperationException("결과 화면의 점수 글자 틀은 경기장으로 등록할 수 없습니다.");
+            string path = AssetDatabase.GetAssetPath(catalog);
+            bool hasFile = !string.IsNullOrEmpty(path);
+            if (hasFile && (!AssetDatabase.IsOpenForEdit(catalog) || !File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0))
+                throw new IOException("정식 경기 목록 파일에 쓸 수 없습니다. 파일의 쓰기 권한을 확인하세요.");
+
+            if (!Application.isPlaying) Undo.RecordObject(catalog, register ? "경기 맵 등록" : "경기 맵 등록 해제");
+            string before = hasFile ? EditorJsonUtility.ToJson(catalog) : null;
+            if (register) catalog.Register(map);
+            else catalog.Unregister(map);
+            if (!hasFile) return;
+            try
+            {
+                EditorUtility.SetDirty(catalog);
+                AssetDatabase.SaveAssetIfDirty(catalog);
+                if (EditorUtility.IsDirty(catalog)) throw new IOException("정식 경기 목록을 저장하지 못했습니다.");
+            }
+            catch
+            {
+                EditorJsonUtility.FromJsonOverwrite(before, catalog);
+                throw;
+            }
         }
         public static MapBoxHandle AddBox(MapAuthoring a, Vector2 center=default)
         {
@@ -523,7 +553,7 @@ namespace Knockbox.EditorTools
                     if(GUILayout.Button("저장한 맵을 GameMaps에 등록"))Run(()=>MapAuthoringOperations.Register(a),"게임 맵 목록에 등록했습니다.");
                 using(new EditorGUI.DisabledScope(a.catalog==null))if(GUILayout.Button("등록 목록 열기"))Selection.activeObject=a.catalog;
                 if(a.catalog!=null)foreach(var map in a.catalog.Maps)if(map!=null)EditorGUILayout.ObjectField(map.DisplayName,map,typeof(MapDefinition),false);
-                EditorGUILayout.HelpBox("최대 8개. 두 맵 이상이면 직전 라운드와 다른 맵을 고릅니다. 목록은 다음 경기부터 적용합니다.",MessageType.None);
+                EditorGUILayout.HelpBox("등록된 경기장을 한 번씩 섞어 사용합니다. 같은 방에서는 재대결도 남은 순서를 이어갑니다.",MessageType.None);
             }
             UsageSection(a,loaded);
             RewardSection(a,loaded);
@@ -744,7 +774,7 @@ namespace Knockbox.EditorTools
         public override void OnInspectorGUI()
         {
             serializedObject.Update();EditorGUILayout.PropertyField(serializedObject.FindProperty("maps"),new GUIContent("등록된 맵"),true);serializedObject.ApplyModifiedProperties();
-            EditorGUILayout.HelpBox("등록 목록은 다음 경기부터 적용하며 내부 ID 순서로 고정합니다. 1개면 같은 맵, 2~8개면 직전 라운드와 다른 맵을 고릅니다. 같은 지형의 다른 사본은 화면이 같아 보일 수 있습니다. 8개 초과는 아직 지원하지 않습니다.",MessageType.Info);
+            EditorGUILayout.HelpBox("새 방이나 연습을 시작할 때 등록된 경기장을 한 번씩 섞어 사용합니다. 재대결은 남은 순서를 이어갑니다. 같은 지형의 다른 사본은 별개의 맵으로 셉니다.",MessageType.Info);
             foreach(var error in ((MapCatalog)target).Validate())EditorGUILayout.HelpBox(error,MessageType.Error);
         }
     }

@@ -221,6 +221,45 @@ namespace Knockbox.Tests.EditMode
         }
 
         [Test]
+        public void RegistrationPersistsOnlyTheCatalogAndKeepsAnUnrelatedDraft()
+        {
+            var original = AssetDatabase.LoadAssetAtPath<MapDefinition>(MapAuthoringOperations.Folder + "/BrawlOriginal.asset");
+            var glyphs = AssetDatabase.LoadAssetAtPath<MapDefinition>(MapAuthoringOperations.Folder + "/Results/Results_Glyphs.asset");
+            var catalog = ScriptableObject.CreateInstance<MapCatalog>();
+            catalog.Register(original);
+            string catalogPath = folder + "/Catalog.asset";
+            AssetDatabase.CreateAsset(catalog, catalogPath);
+            authoring.catalog = catalog;
+            var candidate = Object.Instantiate(map);
+            candidate.MakeEditableCopy("candidate", "후보 경기장");
+            string candidatePath = folder + "/Candidate.asset";
+            AssetDatabase.CreateAsset(candidate, candidatePath);
+            string guid = AssetDatabase.AssetPathToGUID(candidatePath);
+            string savedMap = System.IO.File.ReadAllText(candidatePath);
+            session.AddTerrain(new Vector2(3, 2));
+            var selectionBefore = session.Selected;
+            Assert.IsTrue(session.SetRegistration(candidate, true), session.Status);
+            Assert.IsTrue(session.SetRegistration(candidate, true), session.Status);
+            Assert.AreEqual(2, catalog.Maps.Count);
+            StringAssert.Contains(guid, System.IO.File.ReadAllText(catalogPath));
+            Assert.IsNotEmpty(session.MapDeletionBlockReason(candidate));
+            Assert.IsTrue(session.SetRegistration(original, false), session.Status);
+            Assert.IsFalse(session.SetRegistration(candidate, false));
+            StringAssert.Contains("마지막 경기 맵", session.Status);
+            Assert.IsFalse(session.SetRegistration(glyphs, true));
+            StringAssert.Contains("점수 글자 틀", session.Status);
+            Assert.IsTrue(session.SetRegistration(original, true), session.Status);
+            Assert.IsTrue(session.SetRegistration(candidate, false), session.Status);
+            Assert.IsFalse(session.IsRegistered(candidate));
+            StringAssert.DoesNotContain(guid, System.IO.File.ReadAllText(catalogPath));
+            Assert.IsNull(session.MapDeletionBlockReason(candidate));
+            Assert.AreEqual(savedMap, System.IO.File.ReadAllText(candidatePath));
+            Assert.AreSame(map, authoring.definition);
+            Assert.AreSame(selectionBefore, session.Selected);
+            Assert.IsTrue(session.Dirty && session.CanUndo);
+        }
+
+        [Test]
         public void TrashRequiresTheConfirmedFileEvenAfterRenameOrReplacement()
         {
             string other = folder + "/Other.asset";

@@ -172,7 +172,7 @@ namespace Knockbox.Game.Maps
                 var b=boxes[i];
                 if(string.IsNullOrEmpty(b.id)||!ids.Add(b.id))errors.Add("도형 내부 ID가 없거나 중복됩니다. 순서: "+i);
                 if(!Finite(b.minX)||!Finite(b.minY)||!Finite(b.maxX)||!Finite(b.maxY)||b.maxX<=b.minX||b.maxY<=b.minY)errors.Add("도형 위치 또는 크기가 잘못됐습니다. 순서: "+i);
-                if(!Enum.IsDefined(typeof(TerrainKind),b.kind)||b.kind==TerrainKind.Prop)errors.Add("고정 지형의 종류가 잘못됐습니다. 순서: "+i);
+                if(b.kind!=TerrainKind.Solid)errors.Add("고정 지형의 종류가 잘못됐습니다(일반 지형만 지원). 순서: "+i);
                 if(b.IsPolygon)
                 {
                     if(b.kind!=TerrainKind.Solid)errors.Add("절단은 고정 일반 지형만 지원합니다. 순서: "+i);
@@ -200,7 +200,7 @@ namespace Knockbox.Game.Maps
                     ||bounds.minY< -rows*.5f+inset || bounds.maxY>top)
                     errors.Add("물리 상자가 경기장 밖에 있습니다. 순서: "+i);
                 foreach(var ground in boxes)
-                    if(ground.kind!=TerrainKind.OneWay && Overlaps(bounds,ground))
+                    if(Overlaps(bounds,ground))
                     {errors.Add("물리 상자가 고정 지형과 겹칩니다. 순서: "+i);break;}
                 // 결과 공간 점수 숫자(2026-11-20)는 같은 점수 자리의 다른 숫자와 겹쳐 둔다(결과 공간에 들어올 때 점수와 맞는 하나만 남는다).
                 for(int j=0;j<i;j++)if(Overlaps(bounds,physicalBoxes[j].Bounds)
@@ -270,7 +270,7 @@ namespace Knockbox.Game.Maps
                 int start=errors.Count;
                 if(!Finite(s.x)||!Finite(s.y)||Mathf.Abs(s.x)+h>columns*.5f||s.y< -rows*.5f||s.y+bodySize>rows*.5f)errors.Add("P"+(p+1)+" 시작 위치가 경기장 밖입니다.");
                 foreach(var b in boxes)
-                    if(b.kind!=TerrainKind.OneWay && Overlaps(new MapBox{minX=s.x-h,maxX=s.x+h,minY=s.y,maxY=s.y+bodySize},b))
+                    if(Overlaps(new MapBox{minX=s.x-h,maxX=s.x+h,minY=s.y,maxY=s.y+bodySize},b))
                     { errors.Add("P"+(p+1)+" 시작 위치가 지형과 겹칩니다: "+b.id);break; }
                 var body=new MapBox{minX=s.x-h,maxX=s.x+h,minY=s.y,maxY=s.y+bodySize};
                 for(int i=0;i<PhysicalBoxCount;i++)if(!physicalBoxes[i].playerPassThrough && Overlaps(body,physicalBoxes[i].Bounds))
@@ -322,7 +322,7 @@ namespace Knockbox.Game.Maps
                 float y=Mathf.Max(s.y,Mathf.Min(s.y+CardCollectionRules.ResultsDropHeight,top));
                 var start=new MapBox{minX=s.x-h,maxX=s.x+h,minY=y,maxY=y+bodySize};
                 foreach(var b in boxes)
-                    if(b.kind!=TerrainKind.OneWay&&Overlaps(start,b)){errors.Add(SpotLabel(p)+" 위가 지형("+b.id+")에 막혀 떨어질 수 없습니다. 자리 위쪽을 비워 주세요.");break;}
+                    if(Overlaps(start,b)){errors.Add(SpotLabel(p)+" 위가 지형("+b.id+")에 막혀 떨어질 수 없습니다. 자리 위쪽을 비워 주세요.");break;}
                 Locate(errors,first,p==0?"@P1":"@P2",locate);
             }
             if(Usage==MapUsage.Results&&!string.IsNullOrEmpty(podiumBoxId))
@@ -357,9 +357,9 @@ namespace Knockbox.Game.Maps
                 if(box.maxY-box.minY<RewardMinHeight)errors.Add(who+": 높이가 "+RewardMinHeight+"보다 낮아 그림 영역이 부족합니다.");
                 if(box.maxX-box.minX<RewardMinWidth)errors.Add(who+": 폭이 "+RewardMinWidth+"보다 좁아 글자가 너무 작아집니다.");
                 bool grounded=false;
-                foreach(var b in boxes)if(b.kind!=TerrainKind.OneWay&&Mathf.Abs(b.maxY-box.minY)<.05f&&b.minX<box.maxX&&b.maxX>box.minX){grounded=true;break;}
+                foreach(var b in boxes)if(Mathf.Abs(b.maxY-box.minY)<.05f&&b.minX<box.maxX&&b.maxX>box.minX){grounded=true;break;}
                 if(!grounded)errors.Add(who+": 아랫변이 바닥(고정 지형) 위에 닿아야 합니다.");
-                foreach(var b in boxes)if(b.kind!=TerrainKind.OneWay&&Overlaps(box,b)){errors.Add(who+": 지형과 겹칩니다: "+b.id);break;}
+                foreach(var b in boxes)if(Overlaps(box,b)){errors.Add(who+": 지형과 겹칩니다: "+b.id);break;}
                 foreach(var other in shapes)if(Overlaps(box,other)){errors.Add(who+": 다른 비석과 겹칩니다.");break;}
                 var stand=new MapBox{minX=loserStand.x-bodySize*.5f,maxX=loserStand.x+bodySize*.5f,minY=loserStand.y,maxY=loserStand.y+bodySize};
                 if(Overlaps(stand,box))errors.Add(who+": 패자 자리와 겹칩니다.");

@@ -103,10 +103,7 @@ namespace Knockbox.Simulation
                 SimState.StartNewMatch(ref s, Config, arenas[s.Match.Rotation.Current]);
                 return;
             }
-            if (Config.Rules.LegacyMatch || s.Match.Rotation.Count <= 1)
-                s.Match.Rotation.Advance();
-            else
-                s.Match.Rotation = ArenaRotation.Create(s.Rng.NextUInt(), s.Match.Rotation.Count);
+            s.Match.Rotation.AdvanceForRematch(ref s.Rng, Config.Rules.LegacyMatch, arenaDeck);
             SimState.StartNewMatch(ref s, Config, arenas[s.Match.Rotation.Current]);
         }
 

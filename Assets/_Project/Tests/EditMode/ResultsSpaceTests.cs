@@ -184,7 +184,7 @@ namespace Knockbox.Tests.EditMode
         public void Rematch_PicksFromMatchMapsOnly_NeverTheResultsMap()
         {
             var config = Config(online: true);
-            var arenas = new[] { ArenaFiles.LoadByName("Brawl"), ArenaFiles.LoadByName("Ruins"), ArenaFiles.LoadByName("Towers"), ResultsArena };
+            var arenas = new[] { ArenaFiles.LoadByName("Brawl"), ArenaFiles.LoadByName("PropLab"), TestWorlds.Box, ResultsArena };
             var w = new SimWorld(config, arenas, SimState.CreateMatch(config, arenas, 11u, MatchPhase.Countdown));
             Assert.AreEqual(3, w.State.Match.Rotation.Count, "결과 공간 맵은 순환에 들어가지 않는다");
             for (int match = 0; match < 12; match++)

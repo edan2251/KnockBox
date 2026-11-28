@@ -33,16 +33,16 @@ namespace Knockbox.Tests.EditMode
         [Test] public void CharacterFallsOntoActualSlope_AndPassesMissingCorner()
         {
             var arena=Arena(Chamfer());float half=.36f;var p=new Vec2(3,7);var v=new Vec2(0,-60);bool landed=false;
-            for(int i=0;i<12;i++){var c=default(MoveContacts);TerrainCollision.Move(ref p,ref v,half,arena,.2f,-1,ref c);landed|=c.Landed;}
-            Assert.IsTrue(landed);Assert.AreEqual(1.72f,p.Y,.002f);Assert.AreEqual(1,TerrainCollision.ProbeGround(p,half,arena,.06f,-1));
+            for(int i=0;i<12;i++){var c=default(MoveContacts);TerrainCollision.Move(ref p,ref v,half,arena,.2f,ref c);landed|=c.Landed;}
+            Assert.IsTrue(landed);Assert.AreEqual(1.72f,p.Y,.002f);Assert.AreEqual(1,TerrainCollision.ProbeGround(p,half,arena,.06f));
             Assert.IsFalse(TerrainCollision.OverlapsSolid(new Vec2(3,3),half,arena),"removed corner");
             Assert.IsTrue(TerrainCollision.OverlapsSolid(new Vec2(2,1),half,arena),"retained slope interior");
             p=new Vec2(6,-2);v=new Vec2(-60,0);var wall=default(MoveContacts);
-            TerrainCollision.Move(ref p,ref v,half,arena,.2f,-1,ref wall);
-            TerrainCollision.Move(ref p,ref v,half,arena,.2f,-1,ref wall);
+            TerrainCollision.Move(ref p,ref v,half,arena,.2f,ref wall);
+            TerrainCollision.Move(ref p,ref v,half,arena,.2f,ref wall);
             Assert.AreEqual(4.36f,p.X,.001f);Assert.AreEqual(-1,wall.HitWall);
-            p=new Vec2(3,-7);v=new Vec2(0,120);var ceiling=default(MoveContacts);TerrainCollision.Move(ref p,ref v,half,arena,.2f,-1,ref ceiling);
-            TerrainCollision.Move(ref p,ref v,half,arena,.2f,-1,ref ceiling);
+            p=new Vec2(3,-7);v=new Vec2(0,120);var ceiling=default(MoveContacts);TerrainCollision.Move(ref p,ref v,half,arena,.2f,ref ceiling);
+            TerrainCollision.Move(ref p,ref v,half,arena,.2f,ref ceiling);
             Assert.IsTrue(ceiling.HitCeiling);Assert.AreEqual(-4.36f,p.Y,.001f);
         }
         [Test] public void WalkingUpAndDownSlopeMaintainsActualSupport()
@@ -50,11 +50,11 @@ namespace Knockbox.Tests.EditMode
             var a=Arena(Ramp());var p=new Vec2(-7,-7.64f);float highest=p.Y;
             for(int t=0;t<125;t++)
             {
-                var v=new Vec2(4,-3);var c=default(MoveContacts);TerrainCollision.Move(ref p,ref v,.36f,a,.2f,-1,ref c);
+                var v=new Vec2(4,-3);var c=default(MoveContacts);TerrainCollision.Move(ref p,ref v,.36f,a,.2f,ref c);
                 Assert.IsFalse(TerrainCollision.OverlapsSolid(p,.355f,a),"overlap tick "+t);highest=Math.Max(highest,p.Y);
             }
             Assert.Greater(p.X,.9f);Assert.Greater(highest,-.5f);
-            for(int t=0;t<125;t++){var v=new Vec2(-4,-3);var c=default(MoveContacts);TerrainCollision.Move(ref p,ref v,.36f,a,.2f,-1,ref c);}
+            for(int t=0;t<125;t++){var v=new Vec2(-4,-3);var c=default(MoveContacts);TerrainCollision.Move(ref p,ref v,.36f,a,.2f,ref c);}
             Assert.Less(p.X,-6.5f);Assert.AreEqual(-7.64f,p.Y,.01f);
         }
         [Test] public void BoxMeetsSlopeNormalAndRollsOff_WithoutArtificialAttachment()

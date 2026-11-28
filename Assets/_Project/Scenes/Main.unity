@@ -7520,33 +7520,15 @@ MonoBehaviour:
       GrabEnabled: 1
     LegacyMatch: 1
   arenaFiles:
-  - {fileID: 4900000, guid: 6e5e55105e542c54b86d1392e896a49d, type: 3}
   - {fileID: 4900000, guid: 6c5740c39d2e442409dc20c2f44bd768, type: 3}
-  - {fileID: 4900000, guid: 29ca9a804527acb4f83267716be334d8, type: 3}
-  - {fileID: 4900000, guid: 26af8534970a06744a72da340347afcb, type: 3}
-  - {fileID: 4900000, guid: d6b5f9c730c835b44aca73043f313ba1, type: 3}
-  - {fileID: 4900000, guid: e0fd09015d77ddc4da74104009896ba1, type: 3}
   - {fileID: 4900000, guid: 1f682f5d1ce12e844a01d8fa72bdf3e2, type: 3}
-  - {fileID: 4900000, guid: bb73a8cd34778fc489704736dce4d8a7, type: 3}
-  - {fileID: 4900000, guid: d4b79192862af5b448cdd96bb545acf0, type: 3}
-  - {fileID: 4900000, guid: b68e98480f3f42e49b7d565afffb89d9, type: 3}
-  - {fileID: 4900000, guid: e5ff03fb447f936449090f4eadd7167d, type: 3}
   mapCatalog: {fileID: 11400000, guid: 9452a485e7bf811449cb194cc19907e8, type: 2}
   selectedMap: {fileID: 11400000, guid: 7ae76ec49df51404ab034de576774d51, type: 2}
   resultsMap: {fileID: 11400000, guid: 5826ac2964dea0e458d6835d42af4a74, type: 2}
   lobbyMap: {fileID: 11400000, guid: ffc22e55c351296429e63a0f88953144, type: 2}
   arenaMetaFiles:
-  - {fileID: 4900000, guid: 8f99199c325d8424194432d6969f31f1, type: 3}
   - {fileID: 4900000, guid: eeee09e928189414cb0dbb98862ffa78, type: 3}
-  - {fileID: 4900000, guid: f43044767217c1743a4792f38929794a, type: 3}
-  - {fileID: 4900000, guid: a4a1aedd3aaff394fb4c70aa8a742b23, type: 3}
-  - {fileID: 4900000, guid: 4b389fb2e0521344fb9e3715cf78b6d4, type: 3}
-  - {fileID: 4900000, guid: 3e0f9add114180045ba3f0a75cb95dba, type: 3}
   - {fileID: 4900000, guid: 1a03bef421f3ec6429e904a078a97d47, type: 3}
-  - {fileID: 4900000, guid: 63fca386a5f29ea4d869d9e835790e6b, type: 3}
-  - {fileID: 4900000, guid: 0d4480af658a52a4b82977c338338b87, type: 3}
-  - {fileID: 4900000, guid: 4d394aaed9d814447b94240bbed226e9, type: 3}
-  - {fileID: 4900000, guid: 2e11041fdf7ce5b4589bdb088d5b5568, type: 3}
   arenaName: Brawl
   seed: 1
   randomizeSeed: 1

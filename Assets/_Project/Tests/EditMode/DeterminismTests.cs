@@ -101,7 +101,7 @@ namespace Knockbox.Tests.EditMode
             movement.MaxRunSpeed += 1f;
             var other = new SimConfig(movement, MatchParams.Default);
             Assert.Throws<System.InvalidOperationException>(() => recording.Replay(other, arena));
-            Assert.Throws<System.InvalidOperationException>(() => recording.Replay(config, Knockbox.Game.ArenaFiles.LoadByName("Pit")));
+            Assert.Throws<System.InvalidOperationException>(() => recording.Replay(config, Knockbox.Game.ArenaFiles.LoadByName("Brawl")));
             Assert.DoesNotThrow(() => recording.Replay(config, arena));
         }
 

@@ -190,7 +190,7 @@ namespace Knockbox.Tests.PlayMode
 
         void ObserveControl(string name, Vector2 center) => controls[name] = center;
 
-        void AttachGuiDriver()
+        void AttachGuiDriver(int width = 960)
         {
             // Unity Test Runner owns Game view focus. Send native IMGUI events to an isolated window
             // hosting the same Draw delegate, so groups, scroll views, focus and mouse capture run normally.
@@ -200,7 +200,7 @@ namespace Knockbox.Tests.PlayMode
             inputWindow.titleContent = new GUIContent("맵 작업실 입력 검사");
             inputWindow.draw = draw;
             inputWindow.ShowUtility();
-            inputWindow.position = new Rect(48, 64, 960, 680);
+            inputWindow.position = new Rect(48, 64, width, 680);
             var focusPosition = Field<Action<Vector2>>(view, "FocusPosition");
             view = Activator.CreateInstance(view.GetType(), new object[] { inputWindow.position.size });
             view.GetType().GetField("FocusPosition", InstanceMembers).SetValue(view, focusPosition);
@@ -221,10 +221,19 @@ namespace Knockbox.Tests.PlayMode
 
         IEnumerator ClickControl(string name)
         {
+            controls.Clear();
+            inputWindow.Repaint();
             yield return WaitFor(() => controls.ContainsKey(name), "표시되지 않은 컨트롤: " + name
                 + ". 화면 " + Screen.width + "×" + Screen.height + ". 최근 입력 " + string.Join(" / ", clicks));
             clicks.Add(name + " " + controls[name]);
             yield return Click(controls[name]);
+        }
+
+        IEnumerator ReadVisibleControls()
+        {
+            controls.Clear();
+            inputWindow.Repaint();
+            yield return WaitFor(() => controls.Count > 0, "작업실 목록을 다시 그리지 못했습니다.");
         }
 
         IEnumerator TypeForm(string field, string value)
@@ -411,10 +420,12 @@ namespace Knockbox.Tests.PlayMode
                 yield return null;
                 Assert.IsTrue(Field<bool>(view, "pendingFields"));
                 yield return ClickControl("맵 열기");
+                yield return ClickControl("보호 원본");
                 yield return ClickControl("workbench-delete-" + AssetDatabase.GetAssetPath(baseline));
                 Assert.IsNotEmpty(Field<string>(view, "deleteReason"));
                 yield return ClickControl("목록으로");
                 yield return ClickControl("경기");
+                yield return ClickControl("미등록");
                 yield return ClickControl("workbench-search");
                 foreach (char c in "deleteprobe") inputWindow.SendEvent(Event.KeyboardEvent(c.ToString()));
                 yield return null;
@@ -445,12 +456,77 @@ namespace Knockbox.Tests.PlayMode
                 inputWindow.SendEvent(Event.KeyboardEvent("^a"));
                 inputWindow.SendEvent(Event.KeyboardEvent("backspace"));
                 yield return null;
+                yield return ClickControl("보호 원본");
                 yield return ClickControl(baseline.DisplayName);
                 Assert.AreSame(baseline, authoring.definition, "삭제 후 목록에서 다음 맵을 열 수 있습니다.");
             }
             finally
             {
                 if (File.Exists(otherPath)) AssetDatabase.DeleteAsset(otherPath);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RegistrationInToolbarAndFilteredChooserUsesTheSameSavedRotation()
+        {
+            yield return OpenTestWorkbench();
+            string id = "0000_Rotation" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            var candidate = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<MapDefinition>(FixtureMap));
+            candidate.MakeEditableCopy(id, id);
+            testMapPath = "Assets/_Project/" + id + ".asset";
+            AssetDatabase.CreateAsset(candidate, testMapPath);
+            var original = AssetDatabase.LoadAssetAtPath<MapDefinition>("Assets/_Project/Data/Maps/BrawlOriginal.asset");
+            var previousCatalog = authoring.catalog;
+            string catalogPath = "Assets/_Project/" + id + "_Catalog.asset";
+            var catalog = ScriptableObject.CreateInstance<MapCatalog>();
+            catalog.Register(original);
+            AssetDatabase.CreateAsset(catalog, catalogPath);
+            try
+            {
+                authoring.catalog = catalog;
+                AttachGuiDriver(390);
+                Call(session, "ResetHistory", false);
+                Assert.IsTrue((bool)Call(session, "Load", candidate));
+                Call(session, "AddTerrain", new Vector2(-4, 5));
+                int revision = candidate.Revision;
+                string registerCandidate = "workbench-register-" + testMapPath;
+                string unregisterCandidate = "workbench-unregister-" + testMapPath;
+                string originalAction = "workbench-unregister-" + AssetDatabase.GetAssetPath(original);
+                string guid = AssetDatabase.AssetPathToGUID(testMapPath);
+                yield return ClickControl("저장 후 등록");
+                Assert.Greater(candidate.Revision, revision);
+                Assert.IsNotNull(catalog.Find(candidate.MatchName));
+                StringAssert.Contains(guid, File.ReadAllText(catalogPath));
+                yield return ClickControl("등록 해제");
+                CollectionAssert.DoesNotContain(catalog.Maps, candidate);
+                StringAssert.DoesNotContain(guid, File.ReadAllText(catalogPath));
+                yield return ClickControl("맵 열기");
+                yield return ReadVisibleControls();
+                Assert.IsFalse(controls.ContainsKey(originalAction), "작업 맵 탭에는 보호 원본을 섞지 않습니다.");
+                yield return ClickControl("경기");
+                yield return ReadVisibleControls();
+                Assert.IsTrue(controls.ContainsKey(originalAction), "등록됨에는 정식 경기에 쓰는 보호 원본도 표시합니다.");
+                Assert.IsFalse(controls.ContainsKey(registerCandidate));
+                yield return ClickControl("미등록");
+                yield return ReadVisibleControls();
+                Assert.IsFalse(controls.ContainsKey(originalAction));
+                yield return ClickControl(registerCandidate);
+                Assert.IsTrue(catalog.CreateRotation().Any(arena => arena.Name == candidate.MatchName));
+                yield return ClickControl("등록됨");
+                yield return ClickControl(unregisterCandidate);
+                CollectionAssert.DoesNotContain(catalog.Maps, candidate);
+                yield return ClickControl("보호 원본");
+                yield return ClickControl(originalAction);
+                StringAssert.Contains("마지막 경기 맵", Field<string>(view, "libraryNotice"));
+                yield return ClickControl("닫기");
+                Assert.AreSame(candidate, authoring.definition);
+                Assert.IsTrue(File.Exists(testMapPath));
+                CollectionAssert.AreEqual(new[] { original }, catalog.Maps);
+            }
+            finally
+            {
+                authoring.catalog = previousCatalog;
+                AssetDatabase.DeleteAsset(catalogPath);
             }
         }
 

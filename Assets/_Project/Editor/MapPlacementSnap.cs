@@ -27,7 +27,7 @@ namespace Knockbox.EditorTools
             var bounds=PlacementBounds(authoring,null,true);
             foreach(var box in bounds)
             {
-                if(box.kind==TerrainKind.Spike || box.maxX-box.minX<halfBody*2)continue;
+                if(box.maxX-box.minX<halfBody*2)continue;
                 float x=Mathf.Clamp(position.x,box.minX+halfBody,box.maxX-halfBody);
                 if(!SupportTop(box,x,halfBody,.72f,out float top))continue;
                 var candidate=new Vector3(x,top,0);
@@ -36,7 +36,6 @@ namespace Knockbox.EditorTools
                 bool blocked=false;
                 foreach(var b in bounds)
                 {
-                    if(b.kind==TerrainKind.OneWay)continue;
                     if(MapDefinition.Overlaps(new MapBox{minX=candidate.x-halfBody,maxX=candidate.x+halfBody,minY=candidate.y,maxY=candidate.y+.72f},b)){blocked=true;break;}
                 }
                 if(blocked)continue;
@@ -64,11 +63,11 @@ namespace Knockbox.EditorTools
             if(size.x<=0||size.y<=0)return false;
             foreach(var support in bounds)
             {
-                if(support.kind==TerrainKind.Spike||p.x+size.x*.5f<=support.minX+.0001f||p.x-size.x*.5f>=support.maxX-.0001f)continue;
+                if(p.x+size.x*.5f<=support.minX+.0001f||p.x-size.x*.5f>=support.maxX-.0001f)continue;
                 if(!SupportTop(support,p.x,size.x*.5f,size.y,out float top))continue;
                 float distance=Mathf.Abs(p.y-size.y*.5f-top);if(distance>best)continue;
                 var candidate=new MapBox{minX=p.x-size.x*.5f,maxX=p.x+size.x*.5f,minY=top,maxY=top+size.y};
-                bool blocked=false;foreach(var other in bounds)if(other.kind!=TerrainKind.OneWay && MapDefinition.Overlaps(candidate,other)){blocked=true;break;}
+                bool blocked=false;foreach(var other in bounds)if(MapDefinition.Overlaps(candidate,other)){blocked=true;break;}
                 if(blocked)continue;best=distance;snapped=new Vector3(p.x,top+size.y*.5f,p.z);found=true;
             }
             return found;
@@ -80,7 +79,7 @@ namespace Knockbox.EditorTools
             foreach(var h in a.terrainRoot.GetComponentsInChildren<MapBoxHandle>())
             {
                 var b=h.Read();
-                if(b.kind==TerrainKind.OneWay||b.kind==TerrainKind.Spike||p.x+s.x*.5f<=b.minX||p.x-s.x*.5f>=b.maxX)continue;
+                if(p.x+s.x*.5f<=b.minX||p.x-s.x*.5f>=b.maxX)continue;
                 float d=Mathf.Abs(bottom-b.maxY);if(d>best)continue;
                 best=d;snapped=new Vector3(p.x,b.maxY+s.y*.5f,p.z);found=true;
             }

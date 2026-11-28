@@ -18,7 +18,6 @@ namespace Knockbox.Simulation
         RoundEnd,
         RoundTransition,
         AirJump,
-        PadBounce,
         /// <summary>경기장 밖으로 나가 되돌려짐. 벽으로 닫힌 경기장에서는 일어나면 안 되는 버그 신호.</summary>
         OutOfBounds,
         /// <summary>공격 시작(연출이 팔을 내지르는 시점). Strength는 공격 번호.</summary>
@@ -32,8 +31,6 @@ namespace Knockbox.Simulation
         GrabStart,
         /// <summary>잡기 풀기: 서로 잡아 반대로 튕김.</summary>
         GrabBreak,
-        /// <summary>가시에 닿음. Strength는 데미지.</summary>
-        Spike,
         /// <summary>경계 튕김(CR-002). Position은 닿은 점, Direction은 경계 안쪽 법선, Strength는 데미지(면역 중 0).</summary>
         BoundaryHit,
         /// <summary>구조물에 맞음(CP14). Fighter는 맞은 쪽, Direction은 넉백 방향, Strength는 데미지.</summary>

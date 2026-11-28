@@ -21,6 +21,7 @@ namespace Knockbox.Simulation
     {
         public SimState State;
         readonly ArenaDef[] arenas;
+        readonly ArenaRotation.DeckCache arenaDeck = new ArenaRotation.DeckCache();
         /// <summary>결과 공간 맵(경기 끝 뒤 자유 조작). 설정이 켜져 있을 때 맵 목록의 마지막이며 순환에 들어가지 않는다.</summary>
         readonly ArenaDef resultsArena;
         /// <summary>로비 맵(온라인 방의 대기 공간). 설정이 켜져 있을 때 맵 목록의 마지막이며 순환에 들어가지 않는다.</summary>
@@ -190,7 +191,7 @@ namespace Knockbox.Simulation
                     AfterRoundEnd(ref s);
                     break;
                 case MatchPhase.RoundTransition:
-                    s.Match.Rotation.Advance();
+                    s.Match.Rotation.Advance(arenaDeck);
                     SimState.StartNextRound(ref s, Config, Arena);
                     break;
                 case MatchPhase.Lobby:
@@ -216,10 +217,7 @@ namespace Knockbox.Simulation
                         : (InputFrame.Pressed(p1.Buttons, s.Fighter0.PrevButtons) | InputFrame.Pressed(p2.Buttons, s.Fighter1.PrevButtons)) != InputButtons.None;
                     if (s.Match.PhaseTick >= Config.Match.MatchEndMinTicks && rematch)
                     {
-                        if (Config.Rules.LegacyMatch || s.Match.Rotation.Count <= 1)
-                            s.Match.Rotation.Advance();
-                        else
-                            s.Match.Rotation = ArenaRotation.Create(s.Rng.NextUInt(), s.Match.Rotation.Count);
+                        s.Match.Rotation.AdvanceForRematch(ref s.Rng, Config.Rules.LegacyMatch, arenaDeck);
                         SimState.StartNewMatch(ref s, Config, Arena);
                     }
                     break;
@@ -298,6 +296,8 @@ namespace Knockbox.Simulation
                 FighterCombat.ResolveInteractions(ref s.Fighter0, ref s.Fighter1, frozen0, frozen1, contact, Config, Arena, s.Tick, Events);
             BrawlWeapons.AfterCombat(ref s, Config, Arena, frozen0, frozen1, prev0, prev1, Events);
             TerrainDestruction.AfterFighters(ref s, prev0, prev1, Config, Arena, Events);
+            FighterCombat.ReleaseOrphanHold(ref s.Fighter0, s.Fighter1, 0, s.Tick, Events);
+            FighterCombat.ReleaseOrphanHold(ref s.Fighter1, s.Fighter0, 1, s.Tick, Events);
             FighterCombat.SettleThrowDamage(ref s.Fighter0, 0, s.Tick, Events);
             FighterCombat.SettleThrowDamage(ref s.Fighter1, 1, s.Tick, Events);
         }

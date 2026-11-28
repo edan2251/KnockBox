@@ -14,7 +14,6 @@ namespace Knockbox.Game.Maps
         {
             var errors=new List<string>();var ids=new HashSet<string>(StringComparer.Ordinal);
             var names=new HashSet<string>(StringComparer.Ordinal);
-            if(maps.Count>ArenaRotation.MaxArenas)errors.Add("현재 라운드 순환은 최대 "+ArenaRotation.MaxArenas+"개 맵을 지원합니다. 등록 목록을 줄여주세요.");
             foreach(var map in maps)
             {
                 if(map==null){errors.Add("등록 목록에 비어 있는 맵이 있습니다.");continue;}
@@ -58,10 +57,18 @@ namespace Knockbox.Game.Maps
                 if(existing==map)return;
                 if(existing!=null&&(existing.Id==map.Id||existing.MatchName==map.MatchName))throw new InvalidOperationException("맵 내부 ID 또는 이름이 중복됩니다: "+map.Id);
             }
-            if(maps.Count>=ArenaRotation.MaxArenas)throw new InvalidOperationException("현재 라운드 순환은 최대 "+ArenaRotation.MaxArenas+"개 맵을 지원합니다.");
             if(map.MatchName.IndexOf(InputRecording.ArenaSeparator)>=0)throw new InvalidOperationException("맵 내부 ID에는 쉼표를 넣을 수 없습니다.");
             if(map.Validate().Count!=0)throw new InvalidOperationException(string.Join("\n",map.Validate()));
             maps.Add(map);
+        }
+
+        public void Unregister(MapDefinition map)
+        {
+            if (map == null) throw new ArgumentNullException(nameof(map));
+            if (!maps.Contains(map)) return;
+            if (!maps.Exists(other => other != null && other != map && other.Usage == MapUsage.Match))
+                throw new InvalidOperationException("마지막 경기 맵입니다. 다른 경기장을 먼저 등록하세요.");
+            maps.RemoveAll(entry => entry == map);
         }
 #endif
     }

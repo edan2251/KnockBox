@@ -94,9 +94,6 @@ namespace Knockbox.Simulation
         /// <summary>벽 점프 직후 무시하는 입력 방향(떠난 벽 쪽).</summary>
         public sbyte WallJumpLockDirection;
 
-        public int DropThroughTicks;
-        public int DropThroughBox;
-
         public int Health;
         /// <summary>남은 히트스탑 틱. 0보다 크면 이 파이터는 위치, 속도, 행동 타이머가 멈춘다.</summary>
         public int HitstopTicks;
@@ -122,8 +119,6 @@ namespace Knockbox.Simulation
         public bool ThrowPending;
         /// <summary>던질 방향(월드, 단위 벡터).</summary>
         public Vec2 ThrowDirection;
-        /// <summary>남은 가시 면역 틱. 면역 동안 가시는 바닥처럼 선다.</summary>
-        public int SpikeImmunityTicks;
         /// <summary>남은 경계 튕김 면역 틱(CR-002). 면역 동안 경계는 피해 없이 반사 × 0.5.</summary>
         public int BoundaryImmunityTicks;
         /// <summary>서 있는 구조물 강체: 0 없음, 1 + 몸 번호(CP14). 기본값 0이 "없음"이 되도록 1을 더한다.</summary>
@@ -241,8 +236,8 @@ namespace Knockbox.Simulation
             v.Value(nameof(DashFromGround), DashFromGround);
             v.Value(nameof(WallJumpLockTicks), WallJumpLockTicks);
             v.Value(nameof(WallJumpLockDirection), (int)WallJumpLockDirection);
-            v.Value(nameof(DropThroughTicks), DropThroughTicks);
-            v.Value(nameof(DropThroughBox), DropThroughBox);
+            v.Value("DropThroughTicks", 0); // 기록 호환용 고정값(2026-11-28 가시·단방향 발판·튕김판 삭제, 정리 2단계에서 제거)
+            v.Value("DropThroughBox", NoBox);
             v.Value(nameof(Health), Health);
             v.Value(nameof(HitstopTicks), HitstopTicks);
             v.Value(nameof(StunTicks), StunTicks);
@@ -258,7 +253,7 @@ namespace Knockbox.Simulation
             v.Value(nameof(ThrowPending), ThrowPending);
             v.Value("ThrowDirection.X", ThrowDirection.X);
             v.Value("ThrowDirection.Y", ThrowDirection.Y);
-            v.Value(nameof(SpikeImmunityTicks), SpikeImmunityTicks);
+            v.Value("SpikeImmunityTicks", 0); // 기록 호환용 고정값(2026-11-28 가시·단방향 발판·튕김판 삭제, 정리 2단계에서 제거)
             v.Value(nameof(BoundaryImmunityTicks), BoundaryImmunityTicks);
             v.Value(nameof(OnProp), OnProp);
             v.Value(nameof(BoxDamageTicks), BoxDamageTicks);

@@ -41,7 +41,6 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(a.ThrowPending, b.ThrowPending, at + " throwPending");
             Assert.AreEqual(a.ThrowDirection.X, -b.ThrowDirection.X, Tolerance, at + " throwDirection.x");
             Assert.AreEqual(a.ThrowDirection.Y, b.ThrowDirection.Y, Tolerance, at + " throwDirection.y");
-            Assert.AreEqual(a.SpikeImmunityTicks, b.SpikeImmunityTicks, at + " spikeImmunity");
         }
 
         [TestCase(11u)]
@@ -109,11 +108,11 @@ namespace Knockbox.Tests.EditMode
             ################################";
 
         [TestCase("Box")]
-        [TestCase("Towers")]
-        [TestCase("Pit")]
+        [TestCase("Brawl")]
+        [TestCase("PropLab")]
         public void EachMap_DeterministicAndSyncTestClean(string map)
         {
-            var arena = ArenaFiles.LoadByName(map);
+            var arena = map == "Box" ? TestWorlds.Box : ArenaFiles.LoadByName(map);
             TestWorlds.RandomInputs(900, 1800, out var p1, out var p2);
             var a = TestWorlds.Create(MatchPhase.Fighting, 5, null, arena);
             var b = TestWorlds.Create(MatchPhase.Fighting, 5, null, arena);

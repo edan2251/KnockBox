@@ -4,7 +4,7 @@ using NUnit.Framework;
 namespace Knockbox.Tests.EditMode
 {
     /// <summary>
-    /// CP2-8: 대시(26), 빠른 낙하(40), 튕김 패드(30) 최대 속도로 두께 0.5 벽을 8방향, 시작 위치 1000가지 이상에서
+    /// CP2-8: 대시(26), 빠른 낙하(40) 최대 속도로 두께 0.5 벽을 8방향, 시작 위치 800가지 이상에서(2026-11-28 튕김 패드 속도 삭제로 1000 → 800)
     /// 들이받아도 통과하지 않는다. 안쪽 4 × 4, 두께 0.5인 벽으로 둘러싼 우리 안에서 시험한다.
     /// </summary>
     public class TunnelingTests
@@ -46,7 +46,7 @@ namespace Knockbox.Tests.EditMode
             float half = config.HalfBody;
             var arena = Cage();
             var rng = new SimRng(2026);
-            float[] speeds = { m.DashSpeed, m.FastFallMaxSpeed, m.BouncePadSpeed };
+            float[] speeds = { m.DashSpeed, m.FastFallMaxSpeed };
             int cases = 0;
 
             foreach (float speed in speeds)
@@ -62,7 +62,7 @@ namespace Knockbox.Tests.EditMode
                         {
                             var velocity = dir * speed;
                             var contacts = default(MoveContacts);
-                            TerrainCollision.Move(ref position, ref velocity, half, arena, m.SubstepMaxDistance, FighterState.NoBox, ref contacts);
+                            TerrainCollision.Move(ref position, ref velocity, half, arena, m.SubstepMaxDistance, ref contacts);
                             Assert.IsTrue(Inside(position, half), $"속도 {speed}, 방향 {dir}, 시작 {s}, 틱 {t}: 벽을 통과 {position}");
                         }
                         cases++;
@@ -70,7 +70,7 @@ namespace Knockbox.Tests.EditMode
                 }
             }
             TestContext.WriteLine($"[CP2-8] 이동기 단위 {cases}가지");
-            Assert.GreaterOrEqual(cases, 1000);
+            Assert.GreaterOrEqual(cases, 800);
         }
 
         [Test]

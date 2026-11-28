@@ -32,7 +32,7 @@ namespace Knockbox.Tests.EditMode
             authoring.spawn1=Child("P2",authoring.transform);
             definition=ScriptableObject.CreateInstance<MapDefinition>();
             var arena=new ArenaDef("Mirror_Source",20,10,false,
-                new[]{new ArenaBox(TerrainKind.Bounce,1.125f,-.25f,3.875f,1.75f)},new Vec2(-8,-4),new Vec2(8,-4));
+                new[]{new ArenaBox(TerrainKind.Solid,1.125f,-.25f,3.875f,1.75f)},new Vec2(-8,-4),new Vec2(8,-4));
             definition.Import(arena,new ArenaMeta(),"mirror_test","Mirror_Test");
             authoring.definition=definition;authoring.spawn0.position=definition.Spawn(0);authoring.spawn1.position=definition.Spawn(1);
             authoring.MarkLoaded();Box(0,definition.Box(0));

@@ -176,7 +176,7 @@ namespace Knockbox.Game.Online
                 preparedConfig = runner.CreateConfig();
                 preparedArenas = runner.PrepareMatchArenas(preparedConfig);
                 configChecksum = preparedConfig.ComputeChecksum();
-                arenaChecksum = OnlineMapManifest.Compute(preparedArenas);
+                arenaChecksum = OnlineMapManifest.Compute(preparedArenas, preparedConfig);
             }
             catch
             {

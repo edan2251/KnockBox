@@ -1,0 +1,129 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2c402aa8ef1cbe048a3fc3c608dfafa5, type: 3}
+  m_Name: Match_05_Columns
+  m_EditorClassIdentifier: Knockbox.Game::Knockbox.Game.Maps.MapDefinition
+  stableId: 8399971ecc34571c9d04e79bc03d8dc6
+  displayName: 기둥 숲
+  preservedBaseline: 0
+  revision: 1
+  columns: 36
+  rows: 20
+  boundary: 0
+  spawn0: {x: -13.5, y: -9}
+  spawn1: {x: 13.5, y: -9}
+  boxes:
+  - id: floor
+    kind: 0
+    minX: -18
+    minY: -10
+    maxX: 18
+    maxY: -9
+    vertices: []
+  - id: wall_l
+    kind: 0
+    minX: -18
+    minY: -9
+    maxX: -17
+    maxY: 9
+    vertices: []
+  - id: wall_r
+    kind: 0
+    minX: 17
+    minY: -9
+    maxX: 18
+    maxY: 9
+    vertices: []
+  - id: ceiling
+    kind: 0
+    minX: -18
+    minY: 9
+    maxX: 18
+    maxY: 10
+    vertices: []
+  - id: col_outer_l
+    kind: 0
+    minX: -10.5
+    minY: -9
+    maxX: -9.5
+    maxY: -1
+    vertices: []
+  - id: col_outer_r
+    kind: 0
+    minX: 9.5
+    minY: -9
+    maxX: 10.5
+    maxY: -1
+    vertices: []
+  - id: col_inner_l
+    kind: 0
+    minX: -5.5
+    minY: -9
+    maxX: -4.5
+    maxY: 3
+    vertices: []
+  - id: col_inner_r
+    kind: 0
+    minX: 4.5
+    minY: -9
+    maxX: 5.5
+    maxY: 3
+    vertices: []
+  - id: col_center
+    kind: 0
+    minX: -0.5
+    minY: -9
+    maxX: 0.5
+    maxY: -4
+    vertices: []
+  - id: fang_l
+    kind: 0
+    minX: -8
+    minY: 4
+    maxX: -7
+    maxY: 9
+    vertices: []
+  - id: fang_r
+    kind: 0
+    minX: 7
+    minY: 4
+    maxX: 8
+    maxY: 9
+    vertices: []
+  - id: fang_center
+    kind: 0
+    minX: -0.5
+    minY: 5
+    maxX: 0.5
+    maxY: 9
+    vertices: []
+  physicalBoxes: []
+  ropes: []
+  theme: 2
+  mapTheme:
+    mode: 2
+    preset: 0
+    gradientTop: {r: 0.1373, g: 0.2, b: 0.1569, a: 1}
+    gradientBottom: {r: 0.0392, g: 0.0627, b: 0.0471, a: 1}
+    terrain: {r: 0.7843, g: 0.8471, b: 0.7216, a: 1}
+    prop: {r: 0.4353, g: 0.5608, b: 0.3529, a: 1}
+    highlight: {r: 0.9176, g: 1, b: 0.8627, a: 1}
+    separateMote: 1
+    mote: {r: 0.7216, g: 0.9412, b: 0.6275, a: 1}
+    gradientCurve: 1
+  light: {x: 0, y: 25}
+  ceiling: 1
+  shadow: 0.65
+  rewardMap: 0
+  steles: []
+  usage: 0
+  podiumBoxId: 
