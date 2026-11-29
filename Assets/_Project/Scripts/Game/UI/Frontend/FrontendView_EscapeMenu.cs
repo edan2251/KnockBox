@@ -107,7 +107,7 @@ namespace Knockbox.Game.UI
             matchNotice.gameObject.SetActive(showNotice);
             if (showNotice)
             {
-                matchNotice.text = m.Departed ? "상대가 나갔습니다 · 기권승" : motionPresenter.PlayerName(m.ForfeitLoser) + " 항복";
+                matchNotice.text = m.Departed ? "상대가 나갔습니다 / 기권승" : motionPresenter.PlayerName(m.ForfeitLoser) + " 항복";
                 matchNotice.color = playerColors[m.RoundWinner];
             }
             escapeFade = Mathf.MoveTowards(escapeFade, EscapeMenuOpen ? 1 : 0, Time.unscaledDeltaTime / .14f);

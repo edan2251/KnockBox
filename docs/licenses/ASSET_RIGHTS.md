@@ -156,6 +156,18 @@ SDK를 Git에 넣는 것 자체가 기술적으로 금지되는 것은 아니다
 
 SDK에 포함된 NanoSockets·WebSocket 등의 개별 MIT 고지가 SDK 전체에 대한 공개 재배포 허가를 대신하지 않는다. 해당 원본 고지는 SDK와 함께 포함하며 SDK 전체를 MIT로 분류하지 않는다. 버전·배포 범위를 변경할 때에도 제공사 약관과 개별 고지를 유지한다.
 
+<a id="kenney-input-prompts"></a>
+
+## 5-1. Kenney Input Prompts (연습 체크리스트 키 아이콘)
+
+2026-11-30 사용자 승인으로 내려받았다. 연습 체크리스트 안의 키·마우스 안내에만 쓴다.
+
+- 이름·제작: Input Prompts 1.5A, Kenney (www.kenney.nl). 원본: https://kenney.nl/assets/input-prompts (받은 날 2026-11-30, `kenney_input-prompts_1.5.zip`).
+- 라이선스: CC0 1.0. 원문은 [Kenney_InputPrompts_License.txt](Kenney_InputPrompts_License.txt)에 그대로 보관했다. 상업·개인 사용과 수정·재배포가 허용되고 출처 표기는 필수가 아니다(권장).
+- 프로젝트에 넣은 파일(`Assets/_Project/Resources/UI/InputPrompts/`, Keyboard & Mouse/Double 128×128 채움형): `keyboard_a`·`keyboard_d`·`keyboard_w`·`keyboard_space`는 원본 그대로, `mouse_left`·`mouse_right`는 빨간 강조 버튼을 투명(뚫린 자리)으로 바꿨다(흰 본체는 그대로). 나머지 1,500여 개 파일과 ZIP은 프로젝트·저장소에 넣지 않았다.
+- 원본 SHA-256(받은 그대로): keyboard_a `1c0cd66c…be0`, keyboard_d `9d042503…425`, keyboard_space `7f25e4d9…6f4`, keyboard_w `80afe8ad…bcb6f`, mouse_left(수정 전) `b008b398…c94c`, mouse_right(수정 전) `2bb942eb…c2b`, License.txt `ca2f58f8…bb5a`.
+- 공개 저장소 포함: CC0라 원본·수정본 모두 넣을 수 있다. 크레딧은 필수가 아니지만 배포 고지에 'Kenney' 표기를 권장한다.
+
 ## 6. 새 외부 자료를 추가할 때 남길 정보
 
 1. 이름·제작자·원본 URL·받은 날짜와 버전을 적습니다.

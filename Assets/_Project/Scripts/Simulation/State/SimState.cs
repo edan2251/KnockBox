@@ -90,6 +90,8 @@ namespace Knockbox.Simulation
                 ? ArenaRotation.CreatePacked(seed, count) : ArenaRotation.Create(seed, count);
             if (startPhase == MatchPhase.Lobby)
                 return CreateLobby(config, arenas, seed, count > 1 ? rotation : default);
+            if (startPhase == MatchPhase.Practice)
+                return CreatePractice(config, arenas, seed, count > 1 ? rotation : default);
             var state = CreateRound(config, arenas[rotation.Current], seed, startPhase);
             // 맵 하나면 순환 상태를 비워 둔다(CreateRound와 같은 상태).
             if (count > 1)
@@ -111,6 +113,19 @@ namespace Knockbox.Simulation
             state.Terrain = TerrainDestruction.Init(lobby);
             PlaceForDrop(config, lobby, ref state.Fighter0, 0, 1, 0);
             PlaceForDrop(config, lobby, ref state.Fighter1, 1, 0, 1);
+            return state;
+        }
+
+        /// <summary>
+        /// 로컬 연습의 자유 공간(2026-11-30, MatchPhase.Practice): 순환 상태가 고른 경기 맵의 시작 위치에 두 선수를 세운다.
+        /// 경기 상태는 CreateMatch와 같고 단계만 Practice다. 맵을 바꿀 때는 순환을 한 칸 넘긴 rotation으로 다시 만든다.
+        /// </summary>
+        public static SimState CreatePractice(SimConfig config, ArenaDef[] arenas, uint seed, in ArenaRotation rotation)
+        {
+            bool rotates = RotationCount(config, arenas) > 1;
+            var state = CreateRound(config, arenas[rotates ? rotation.Current : 0], seed, MatchPhase.Practice);
+            if (rotates)
+                state.Match.Rotation = rotation;
             return state;
         }
 

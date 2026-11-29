@@ -105,6 +105,11 @@ namespace Knockbox.Simulation
         /// <summary>점수 없이 자유롭게 움직이는 공간(결과 공간 또는 로비).</summary>
         public bool InFreeSpace => InResultsSpace || InLobby;
 
+        /// <summary>
+        /// 로컬 연습의 자유 공간(2026-11-30). 지금 경기 맵(Arena)에서 점수 없이 움직인다. 결과 공간·로비 화면과는 따로 다룬다(InFreeSpace가 아니다).
+        /// </summary>
+        public bool InPractice => State.Match.Phase == MatchPhase.Practice;
+
         /// <summary>기록·온라인 맵 목록 전체(결과 공간·로비 맵 포함).</summary>
         public int ArenaCount => arenas.Length;
 
@@ -168,9 +173,10 @@ namespace Knockbox.Simulation
             // 결과 공간 물리(2026-11-20 실험)가 켜진 설정은 결과 공간에서도 시작 틱부터 움직인다.
             bool resultsProps = phase == MatchPhase.MatchEnd && resultsArena != null && Config.Match.ResultsPropReleaseTick > 0
                 && s.Match.PhaseTick >= Config.Match.ResultsPropReleaseTick;
-            if (phase == MatchPhase.Countdown || phase == MatchPhase.Fighting || phase == MatchPhase.KO || resultsProps)
+            // 연습 자유 공간(2026-11-30)은 싸움 단계처럼 구조물·파편이 움직인다(이 단계는 연습 월드에만 있어 기존 기록과 무관).
+            if (phase == MatchPhase.Countdown || phase == MatchPhase.Fighting || phase == MatchPhase.KO || resultsProps || phase == MatchPhase.Practice)
             {
-                PropInteraction.PrepareConnectorLoads(s, Arena, Config, PropScratch, phase == MatchPhase.Fighting);
+                PropInteraction.PrepareConnectorLoads(s, Arena, Config, PropScratch, phase == MatchPhase.Fighting || phase == MatchPhase.Practice);
                 PropPhysics.Step(ref s.Props, Arena, Config, PropScratch, s.Tick, Events);
             }
 
@@ -220,6 +226,9 @@ namespace Knockbox.Simulation
                         s.Match.Rotation.AdvanceForRematch(ref s.Rng, Config.Rules.LegacyMatch, arenaDeck);
                         SimState.StartNewMatch(ref s, Config, Arena);
                     }
+                    break;
+                case MatchPhase.Practice:
+                    StepPractice(ref s, p1, p2);
                     break;
                 case MatchPhase.SetPick:
                     MatchFlow.StepSetPick(ref s, Config, InputFrame.Pressed(p1.Buttons, s.Fighter0.PrevButtons),
@@ -470,7 +479,7 @@ namespace Knockbox.Simulation
         public const int ForfeitFillStart = 24, ForfeitFillInterval = 9, ForfeitKoTicks = 108;
 
         public static bool CanForfeit(in MatchState match) => !match.Forfeited && match.Phase != MatchPhase.MatchEnd
-            && match.Phase != MatchPhase.Lobby && match.Phase != MatchPhase.LobbyExit;
+            && match.Phase != MatchPhase.Lobby && match.Phase != MatchPhase.LobbyExit && match.Phase != MatchPhase.Practice;
 
         public static bool CanForfeit(in MatchState match, in MatchParams config)
         {

@@ -79,7 +79,7 @@ namespace Knockbox.Game.Online
             get
             {
                 var m = runner.FrontendWorld.State.Match;
-                if (PeerDeparture) return $"상대가 나갔습니다 · 기권승\n{m.SetScore0} : {m.SetScore1}";
+                if (PeerDeparture) return $"상대가 나갔습니다 / 기권승\n{m.SetScore0} : {m.SetScore1}";
                 return UI.FrontendController.EndMessage(session);
             }
         }

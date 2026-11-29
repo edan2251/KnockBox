@@ -31,6 +31,12 @@ namespace Knockbox.Simulation
         /// LobbyExitTicks가 0인 설정(그 전 기록)은 이 단계를 거치지 않는다.
         /// </summary>
         LobbyExit = 9,
+        /// <summary>
+        /// 로컬 연습의 자유 공간(2026-11-30 연습 모드 개편). 경기 맵에서 카운트다운·점수 없이 바로 움직이고, KO되면 그 선수만 자기 시작 위치 위에서 다시 떨어진다.
+        /// 부서진 지형·파편은 이 단계 동안 남는다. P1 혼자 준비 비트를 보내면 같은 맵으로 새 경기(1라운드 Countdown)를 시작한다.
+        /// 로컬 연습 월드에서만 만든다(SimState.CreatePractice). 온라인·기록은 이 단계로 시작하지 않는다.
+        /// </summary>
+        Practice = 10,
     }
 
     /// <summary>선택지 번호. 0 없음, 증강(카드)은 AugmentBase + 증강 번호(CP23). 1~3은 폼 시대의 폼 획득 번호였다.</summary>

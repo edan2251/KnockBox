@@ -183,7 +183,11 @@ namespace Knockbox.Tests.PlayMode
             runner.Player2Input=runner.RouteFrontendInput(new IdleInputSource(),1,true);
         }
         void Until(MatchPhase phase)
-        {for(int i=0;i<650&&runner.World.State.Match.Phase!=phase;i++)runner.StepOnce();Assert.AreEqual(phase,runner.World.State.Match.Phase);}
+        {
+            // 연습(2026-11-30 개편)은 점수 없는 연습 자유 공간에서 시작한다. 경기 단계를 기다리는 검사는 대결 시작(P1 준비)부터 한다.
+            if(runner.World.InPractice&&phase!=MatchPhase.Practice)Assert.IsTrue(runner.ToggleReady(0),"연습 자유 공간에서 대결 시작");
+            for(int i=0;i<650&&runner.World.State.Match.Phase!=phase;i++)runner.StepOnce();Assert.AreEqual(phase,runner.World.State.Match.Phase);
+        }
         void AdvanceWithPresentation(MatchPresenter presenter, int ticks)
         {
             for (int i = 0; i < ticks; i++)
@@ -232,6 +236,82 @@ namespace Knockbox.Tests.PlayMode
                 if(previousKeyboard!=null&&previousKeyboard.added)previousKeyboard.MakeCurrent();
                 settings.editorInputBehaviorInPlayMode=previousEditorInput;settings.backgroundBehavior=previousBackground;
             }
+        }
+
+        /// <summary>
+        /// 연습 모드 개편(2026-11-30): 연습은 경기 맵의 연습 자유 공간에서 시작하고(점수판 숨김, 체크리스트·이름 줄·Esc 안내),
+        /// 봇 켜기는 상대 입력과 이름만 바꾸며, 맵 변경은 다른 맵으로 다시 열어도 진행도가 남고, 대결 시작은 봇을 켜고 1라운드로 간다.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ActualMain_PracticeSpace_BotMapChangeKeepsProgress_DuelStartsRoundOne()
+        {
+            yield return Load();
+            runner.GetComponent<OnlineLobby>().StartPractice();runner.Running=false;
+            yield return null;yield return new WaitForEndOfFrame();
+            var practice=controller.Practice;
+            Assert.IsTrue(runner.World.InPractice,"연습 자유 공간에서 시작");
+            Assert.IsTrue(practice.Active&&practice.Free);
+            Assert.AreEqual(FrontendScreen.Hidden,View.Screen);
+            var hud=View.Stage.Find(Knockbox.Presentation.SceneObjectName.Path("Practice_hud"));
+            Assert.IsTrue(hud!=null&&hud.gameObject.activeInHierarchy,"연습 화면");
+            Assert.AreEqual("기본 조작",hud.Find("Checklist/Title").GetComponent<Text>().text);
+            Assert.IsTrue(hud.Find("Practice_exit_hint").gameObject.activeSelf,"[Esc] 나가기");
+            Assert.IsFalse(View.Points.Root.gameObject.activeInHierarchy,"점수판은 대결 때만");
+            Assert.AreEqual(FrontendController.PracticeDummyName,runner.GetComponent<MatchPresenter>().PlayerName(1));
+            Assert.Greater(hud.Find("Checklist/Tasks/Page_1/Task_1").GetComponentsInChildren<RawImage>().Length,0,"조작 안내에 키 아이콘");
+
+            // 실제 점프 한 번: 그 줄에 노란 띠가 한 번 지나가고(중간 횟수도 같은 띠), 목표를 채운 횟수만 노란색이 된다.
+            var jumps=new InputFrame[runner.World.State.Tick+40];
+            for(int i=runner.World.State.Tick+10;i<runner.World.State.Tick+14;i++)jumps[i]=new InputFrame(0,0,InputButtons.Jump);
+            runner.Player1Input=runner.RouteFrontendInput(new FrameArrayInputSource(jumps),0);
+            for(int i=0;i<30;i++)runner.StepOnce();
+            yield return null;
+            Assert.AreEqual(1,practice.Checklist.Count(PracticeChecklist.BasicsPage,PracticeChecklist.Jump),"내 점프를 셌다");
+            var jumpRow=hud.Find("Checklist/Tasks/Page_1/Task_2");
+            Assert.Greater(jumpRow.Find("Success_sweep").GetComponent<Image>().color.a,0f,"성공한 줄에 노란 띠");
+            Assert.AreEqual(runner.GetComponent<MatchPresenter>().Palette.FighterBody(0),jumpRow.Find("Count").GetComponent<Text>().color,"다 채운 횟수는 노란색");
+            Assert.AreNotEqual(runner.GetComponent<MatchPresenter>().Palette.FighterBody(0),hud.Find("Checklist/Tasks/Page_1/Task_1/Count").GetComponent<Text>().color,"아직인 횟수는 회색");
+            Assert.IsNull(hud.Find("Checklist/Tasks/Page_1/Task_1/Current_top"),"지금 할 과제 테두리는 없다");
+            // 접기·펴기: 제목 줄만 남았다가 다시 펼쳐진다.
+            var panel=(RectTransform)hud.Find("Checklist");
+            // 처음 들어오면 맵 구성(40틱)이 끝난 뒤에 펼쳐진다. 구성이 끝나기 전에는 제목 줄만 보인다.
+            Assert.AreEqual(64f,panel.rect.height,.5f,"맵 구성 중에는 접힌 채");
+            for(int i=0;i<20;i++)runner.StepOnce();
+            yield return new WaitForSecondsRealtime(.6f);
+            float fullHeight=panel.rect.height;
+            Assert.Greater(fullHeight,64f+100f,"들어온 뒤 펼쳐져 있다");
+            View.TogglePracticeChecklist();yield return new WaitForSecondsRealtime(.35f);
+            Assert.IsTrue(View.PracticeChecklistCollapsed);
+            Assert.AreEqual(64f,panel.rect.height,.5f,"접으면 제목 줄만");
+            View.TogglePracticeChecklist();yield return new WaitForSecondsRealtime(.35f);
+            Assert.AreEqual(fullHeight,panel.rect.height,.5f,"다시 펼침");
+            // 위쪽 이름은 확대하지 않고 큰 글꼴로 그린다(흐림 방지).
+            var topName=hud.Find("P1_practice_name").GetComponent<Text>();
+            Assert.AreEqual(1f,topName.rectTransform.localScale.x,.02f);
+
+            practice.SetBot(true);yield return null;
+            Assert.IsInstanceOf<BrawlBot>(runner.PracticeOpponent);
+            Assert.AreEqual(FrontendController.PracticeBotName,runner.GetComponent<MatchPresenter>().PlayerName(1));
+
+            var list=practice.Checklist;
+            string before=runner.World.Arena.Name;
+            practice.ChangeMap();runner.Running=false;yield return null;
+            Assert.IsTrue(runner.World.InPractice);
+            if(SimState.RotationCount(runner.World.Config,Enumerable.Range(0,runner.World.ArenaCount).Select(runner.World.GetArena).ToArray())>1)
+                Assert.AreNotEqual(before,runner.World.Arena.Name,"T: 다른 맵");
+            Assert.AreSame(list,practice.Checklist,"맵을 바꿔도 진행도는 그대로");
+            Assert.IsInstanceOf<BrawlBot>(runner.PracticeOpponent,"연습 상대도 그대로");
+
+            practice.SetBot(false);
+            practice.StartDuel();
+            Assert.IsInstanceOf<BrawlBot>(runner.PracticeOpponent,"봇을 끈 채 대결을 시작하면 봇을 켠다");
+            for(int i=0;i<5&&runner.World.InPractice;i++)runner.StepOnce();
+            Assert.AreEqual(MatchPhase.Countdown,runner.World.State.Match.Phase);
+            Assert.AreEqual(1,runner.World.State.Match.Round);
+            yield return null;
+            Assert.IsTrue(practice.Active&&!practice.Free,"대결도 같은 연습 세션");
+            Assert.IsFalse(hud.Find("Practice_exit_hint").gameObject.activeSelf);
+            Assert.IsTrue(hud.Find("Checklist").gameObject.activeSelf,"대결 중에도 체크리스트");
         }
 
         [UnityTest]
@@ -691,8 +771,8 @@ namespace Knockbox.Tests.PlayMode
                 ButtonAt("Main_and_lobby/Menu/Practice").onClick.Invoke();yield return null;
                 Assert.AreEqual(FrontendView.SpaceExit.Practice,View.CurrentSpaceExit);Assert.AreEqual(FrontendScreen.Main,View.Screen);
                 yield return new WaitForSecondsRealtime(1.5f);
-                Assert.AreEqual(FrontendScreen.Hidden,View.Screen,"공간이 닫힌 뒤 연습 경기");Assert.IsFalse(View.MenuSpaceActive);
-                Assert.AreEqual(MatchPhase.Countdown,runner.World.State.Match.Phase);Assert.IsTrue(runner.Running);
+                Assert.AreEqual(FrontendScreen.Hidden,View.Screen,"공간이 닫힌 뒤 연습");Assert.IsFalse(View.MenuSpaceActive);
+                Assert.AreEqual(MatchPhase.Practice,runner.World.State.Match.Phase,"연습 자유 공간(2026-11-30 개편)");Assert.IsTrue(runner.Running);
             }
             LogAssert.NoUnexpectedReceived();
         }

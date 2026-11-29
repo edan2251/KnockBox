@@ -35,7 +35,7 @@ namespace Knockbox.Game.UI
         {
             if (resultsExitHint != null) return;
             resultsExitHint = Text(stage, "Results_exit_hint", new Rect(44, 1006, 420, 44), "[Esc] 나가기", Theme.textFont, 26, Theme.white, TextAnchor.MiddleLeft);
-            ReadableOnDivider(resultsExitHint, 2);
+            ReadableRing(resultsExitHint, 1.5f); // 가는 글꼴에 2px 외곽선은 글자 사이로 번져 탁해 보인다(2026-11-30).
             resultsExitAlpha = resultsExitHint.gameObject.AddComponent<CanvasGroup>();
             resultsExitAlpha.alpha = 0;
             resultsExitHint.gameObject.SetActive(false);
@@ -49,7 +49,8 @@ namespace Knockbox.Game.UI
             float open = Out(Range(tick, w.FreeSpaceUnlockTick, w.FreeSpaceUnlockTick + 18));
             resultsExitHint.gameObject.SetActive(open > 0);
             resultsExitAlpha.alpha = open;
-            resultsExitHint.color = PaletteAsset.WithAlpha(Theme.white, .8f);
+            // 반투명 글자는 외곽선이 글자 속으로 비쳐 탁해 보인다(2026-11-30). 불투명한 옅은 회색으로 두고 나타날 때만 묶음 투명도를 쓴다.
+            resultsExitHint.color = Theme.white;
             resultsExitHint.rectTransform.anchoredPosition = new Vector2(44 - (1 - open) * 30, -1006);
             setScore.gameObject.SetActive(false);
             pickHintAlpha.alpha = 0;

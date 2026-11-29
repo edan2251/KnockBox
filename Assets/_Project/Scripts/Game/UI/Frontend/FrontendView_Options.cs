@@ -178,7 +178,7 @@ namespace Knockbox.Game.UI
             var clip = FrontendWidgets.Rect(preview, "Frame_clip", 0, 0, 10, 10);
             clip.gameObject.AddComponent<RectMask2D>();
             var frameView = FrontendWidgets.Rect(clip, "Frame_view", 0, 0, 10, 10).gameObject.AddComponent<RawImage>();
-            frameView.raycastTarget = false; frameView.color = Color.white;
+            frameView.raycastTarget = false; frameView.color = PaletteAsset.Neutral;
             Img(preview, "Frame_veil", 0, 0, 10, 10, bg);
             var line = FrontendWidgets.Rect(preview, "Frame_line", 0, 0, 1920, 1080);
             foreach (var n in new[] { "Top", "Bottom", "Left", "Right" }) Img(line, n, 0, 0, 10, 2, theme.white);
@@ -289,7 +289,7 @@ namespace Knockbox.Game.UI
             blocker.gameObject.SetActive(false);
             var popover = Img(panel, "Popover", ListX + ControlX, 0, ControlW, 64, PaletteAsset.FrontendDefaults.Button, rounded);
             popover.raycastTarget = true;
-            var shadow = popover.gameObject.AddComponent<Shadow>(); shadow.effectColor = new Color(0, 0, 0, .5f); shadow.effectDistance = new Vector2(0, -8);
+            var shadow = popover.gameObject.AddComponent<Shadow>(); shadow.effectColor = PaletteAsset.FrontendDefaults.PopoverShadow; shadow.effectDistance = new Vector2(0, -8);
             var item = Btn(Img(popover.transform, "Item_template", 8, 8, ControlW - 16, 48, PaletteAsset.Transparent, rounded));
             Img(item.transform, "Mark", 10, 20, 8, 8, theme.white, rounded);
             Txt(item.transform, "Value", 32, 0, 180, 48, "", false, 24, theme.white);
@@ -839,7 +839,7 @@ namespace Knockbox.Game.UI
                     var p = session.PendingSize;
                     if (confirming)
                     {
-                        SetText(info, "· " + Mathf.Max(0, Mathf.CeilToInt(session.ConfirmLeft)) + "초 후 이전 화면");
+                        SetText(info, "/ " + Mathf.Max(0, Mathf.CeilToInt(session.ConfirmLeft)) + "초 후 이전 화면");
                         info.rectTransform.anchoredPosition = new Vector2(164, 0);
                         SetText(cancelLabel, "이전 화면"); SetText(applyLabel, "유지");
                         progress.gameObject.SetActive(true);
@@ -848,8 +848,8 @@ namespace Knockbox.Game.UI
                     }
                     else
                     {
-                        string mode = session.PendingFullscreen != settings.Fullscreen ? (session.PendingFullscreen ? " · 전체 화면" : " · 창 모드") : "";
-                        SetText(info, pendingRatio + " · " + p.x + " × " + p.y + mode + " 적용 전");
+                        string mode = session.PendingFullscreen != settings.Fullscreen ? (session.PendingFullscreen ? " / 전체 화면" : " / 창 모드") : "";
+                        SetText(info, pendingRatio + " / " + p.x + " × " + p.y + mode + " 적용 전");
                         info.rectTransform.anchoredPosition = Vector2.zero;
                         SetText(cancelLabel, "취소"); SetText(applyLabel, "적용");
                         progress.gameObject.SetActive(false);

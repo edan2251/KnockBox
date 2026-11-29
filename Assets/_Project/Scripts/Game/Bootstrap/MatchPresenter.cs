@@ -67,7 +67,7 @@ namespace Knockbox.Game
         double lastSimTime;
         double fragmentRattleAt = double.PositiveInfinity;
         int renderedRound;
-        bool renderedResults;
+        bool renderedResults, renderedPractice;
         const float FreeSpaceExitSeconds = .35f;
         double freeSpaceExitAt = -1;
         float freeSpaceBuild;
@@ -452,6 +452,7 @@ namespace Knockbox.Game
                 cameraRig.ResetEffects();
             renderedRound = r.World.State.Match.Round;
             renderedResults = r.World.InFreeSpace || r.World.InLobbyExit;
+            renderedPractice = r.World.InPractice;
             queued = 0;
             lastSimTime = SimTime();
         }
@@ -572,6 +573,10 @@ namespace Knockbox.Game
             bool inResults = world.InFreeSpace || world.InLobbyExit;
             bool leftResults = renderedResults && !inResults;
             renderedResults = inResults;
+            // 연습 자유 공간 → 대결(2026-11-30): 라운드 번호는 1로 같지만 두 선수가 시작 위치로 옮겨지고 지형이 처음 상태로 돌아가므로 새 경기로 본다.
+            bool leftPractice = renderedPractice && !world.InPractice;
+            renderedPractice = world.InPractice;
+            leftResults |= leftPractice;
             if (current.Match.Round != renderedRound || leftResults)
             {
                 // 새 라운드(또는 새 경기): 시작 위치로 순간 이동했으므로 보간하지 않고 발을 새로 디딘다.
@@ -648,7 +653,7 @@ namespace Knockbox.Game
             ApplyPredictionCorrection(stage, current);
             brawlWeaponView.Render(previous, current, alpha, dt, world.Config);
             aimLine.Render(runner, alpha);
-            if (world.InFreeSpace) UpdateResultsKnockout(current, world.Config);
+            if (world.InFreeSpace || world.InPractice) UpdateResultsKnockout(current, world.Config);
             else UpdateKnockout(current, world.Config);
             UpdateCountdownSound(current, world.Config);
             dust.Tick(dt);
@@ -750,6 +755,30 @@ namespace Knockbox.Game
             lobbyLocalSlot = localSlot; lobbyCanReady = canReady; lobbyMarkersSolo = solo;
         }
 
+        // 연습 자유 공간의 머리 위 안내(2026-11-30): 내 머리 위 "[R] 대결 시작", 상대 머리 위 "[B] 봇 켜기/끄기". 상대 이름은 봇을 켜기 전까지 회색.
+        bool practiceMarkers, practiceOpponentActive;
+        readonly string[] practiceStatus = { "", "" };
+        readonly float[] practiceStatusFade = { 1f, 1f };
+
+        /// <summary>회색 이름(연습의 움직이지 않는 허수아비). 화면 상단 이름 줄도 같은 색을 쓴다.</summary>
+        public static Color InactiveNameColor => PaletteAsset.FrontendDefaults.InactiveName;
+
+        /// <summary>
+        /// 연습 자유 공간의 머리 위 안내. 켜져 있으면 SetLobbyMarkers의 준비 상태 대신 이 글자를 쓴다(이름·삼각형은 같다).
+        /// 상대가 잡혀 있거나 날아가는 동안은 상대의 안내 줄만 흐려진다(이름은 그대로).
+        /// </summary>
+        public void SetPracticeMarkers(bool active, string localStatus = "", string opponentStatus = "", bool opponentActive = false)
+        {
+            practiceMarkers = active;
+            practiceStatus[0] = localStatus ?? "";
+            practiceStatus[1] = opponentStatus ?? "";
+            practiceOpponentActive = opponentActive;
+            if (active) lobbyMarkersVisible = true;
+        }
+
+        static bool PracticeStatusHidden(in FighterState f) =>
+            f.Action == ActionState.Held || f.Action == ActionState.Thrown || f.Arriving || f.IsLaunched;
+
         void RenderLobbyMarkers(in SimState s, SimWorld world)
         {
             bool frontendMenuSpace = GetComponent<UI.FrontendController>()?.View?.MenuSpaceActive == true;
@@ -774,7 +803,16 @@ namespace Knockbox.Game
             {
                 bool ready = k == 0 ? lobbyReady0 : lobbyReady1;
                 string status = ""; Color statusColor = PaletteAsset.Neutral;
-                if (!lobbyMarkersSolo)
+                if (practiceMarkers)
+                {
+                    ready = false;
+                    float target = PracticeStatusHidden(s.GetFighter(k)) ? 0f : 1f;
+                    practiceStatusFade[k] = Mathf.MoveTowards(practiceStatusFade[k], target, Time.unscaledDeltaTime / .18f);
+                    status = practiceStatus[k];
+                    // 다 보일 때는 불투명(반투명 글자는 외곽선이 비쳐 탁해 보인다). 흐려질 때만 투명도를 쓴다.
+                    statusColor = PaletteAsset.WithAlpha(PaletteAsset.Scaled(PaletteAsset.Neutral, .92f), practiceStatusFade[k]);
+                }
+                else if (!lobbyMarkersSolo)
                 {
                     if (ready) { status = "준비 완료"; statusColor = palette.FighterBody(k); }
                     // 내 준비 안내("[R] 준비"·"[R] 재대전")는 준비할 수 있게 되면 천천히 숨 쉬듯 밝아졌다 어두워져 눈길을 끈다.
@@ -782,7 +820,8 @@ namespace Knockbox.Game
                     else if (lobbyShowOther) { status = "준비 전"; statusColor = PaletteAsset.WithAlpha(PaletteAsset.Neutral, .55f); }
                 }
                 lobbyMarkers.SetName(k, k == HiddenLobbyName ? "" : playerNames[k]);
-                lobbyMarkers.SetColor(k, k == 0 && frontendMenuSpace ? MenuPreviewColor ?? palette.FighterBody(k) : palette.FighterBody(k));
+                lobbyMarkers.SetColor(k, k == 0 && frontendMenuSpace ? MenuPreviewColor ?? palette.FighterBody(k)
+                    : practiceMarkers && k == 1 && !practiceOpponentActive ? InactiveNameColor : palette.FighterBody(k));
                 // 메인 화면의 근접 구도에서는 화면에 보이는 크기가 평소의 약 3배가 되게 줄이고, 머리에서 더 띄운다(2026-11-21).
                 float close = cameraRig != null ? cameraRig.CloseWeight : 0f;
                 lobbyMarkers.Scale = cameraRig != null ? cameraRig.FramingScale * Mathf.Lerp(1f, 3f, close) : 1f;

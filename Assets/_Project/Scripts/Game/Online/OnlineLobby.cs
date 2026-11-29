@@ -37,7 +37,9 @@ namespace Knockbox.Game.Online
         {
             CancelPendingConnection();
             if (online.Active) online.LeaveToPractice();
-            else Runner.StartNewMatch();
+            // 연습(2026-11-30 개편)은 카운트다운·점수 없는 연습 자유 공간에서 시작한다. 맵 제작 시험은 지금처럼 경기로 시험한다.
+            else if (Runner.IsAuthoringPreview) Runner.StartNewMatch();
+            else Runner.StartPracticeSpace();
             open=false;
             Runner.MenuInputBlocked=false;
             Runner.Running=true;

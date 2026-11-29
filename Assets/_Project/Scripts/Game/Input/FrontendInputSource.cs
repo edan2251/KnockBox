@@ -42,15 +42,18 @@ namespace Knockbox.Game
             get
             {
                 var w = world();
-                return w != null && readyWorld == w && readyRound == w.State.Match.Round && w.InFreeSpace;
+                return w != null && readyWorld == w && readyRound == w.State.Match.Round && FreeInput(w);
             }
         }
 
-        /// <summary>결과 공간의 다시하기 준비를 켜고 끈다. 켜진 동안 준비 비트를 계속 보낸다(KO·공격과 무관).</summary>
+        /// <summary>준비 비트로 다음 단계를 정하는 자유 공간(결과 공간·로비·연습 자유 공간, 2026-11-30).</summary>
+        static bool FreeInput(SimWorld w) => w.InFreeSpace || w.InPractice;
+
+        /// <summary>결과 공간의 다시하기 준비를 켜고 끈다. 켜진 동안 준비 비트를 계속 보낸다(KO·공격과 무관). 연습 자유 공간은 잠금 없이 바로 받는다.</summary>
         public bool ToggleReady()
         {
             var w = world();
-            if (w == null || blocked() || !w.InFreeSpace || w.State.Match.PhaseTick < w.FreeSpaceUnlockTick) return false;
+            if (w == null || blocked() || !FreeInput(w) || (!w.InPractice && w.State.Match.PhaseTick < w.FreeSpaceUnlockTick)) return false;
             if (ReadyToggled) { readyWorld = null; readyRound = -1; }
             else { readyWorld = w; readyRound = w.State.Match.Round; }
             return true;
@@ -60,7 +63,7 @@ namespace Knockbox.Game
         InputFrame ResultsFrame(SimWorld w, int tick, bool entered)
         {
             var m = w.State.Match;
-            if (automaticPick && w.Config.Match.RematchBothHold && m.PhaseTick >= w.FreeSpaceUnlockTick + 15 && !ReadyToggled) ToggleReady();
+            if (automaticPick && w.Config.Match.RematchBothHold && !w.InPractice && m.PhaseTick >= w.FreeSpaceUnlockTick + 15 && !ReadyToggled) ToggleReady();
             var frame = combat?.Poll(tick) ?? default;
             var raw = frame.Buttons;
             // 결과 공간의 조작 잠금 동안 누르기 시작한 버튼도 잠금이 풀린 뒤 한 번 뗄 때까지 막는다(2026-11-20: 발표 중 누르고 있던 키가 풀리는 순간 펀치·잡기로 나가지 않게).
@@ -110,7 +113,7 @@ namespace Knockbox.Game
             var m = w.State.Match;
             bool entered = observedPhase != m.Phase || observedRound != m.Round;
             observedPhase = m.Phase; observedRound = m.Round;
-            if (w.InFreeSpace)
+            if (FreeInput(w))
             {
                 queued = -1;
                 return ResultsFrame(w, tick, entered);

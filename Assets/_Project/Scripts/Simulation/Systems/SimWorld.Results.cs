@@ -108,6 +108,26 @@ namespace Knockbox.Simulation
         }
 
         /// <summary>
+        /// 연습 자유 공간(2026-11-30, MatchPhase.Practice): 지금 경기 맵에서 결과 공간과 같은 규칙으로 움직인다(점수 없음, KO되면 그 선수만
+        /// 히트스탑 뒤 자기 시작 위치 위에서 다시 떨어짐, 지형·파편은 그대로). 조작 잠금이 없고, P1 혼자 준비 비트를 보내면 같은 맵으로 새 경기를 시작한다
+        /// (P2는 연습 상대라 준비를 보지 않는다). P1이 낙하·KO 재등장 대기 중이면 착지할 때까지 기다린다.
+        /// </summary>
+        void StepPractice(ref SimState s, in InputFrame p1, in InputFrame p2)
+        {
+            var arena = Arena;
+            Respawn(ref s.Fighter0, s.Match, 0, arena, true);
+            Respawn(ref s.Fighter1, s.Match, 1, arena, true);
+            bool interact = !AwayInResults(s.Fighter0) && !AwayInResults(s.Fighter1);
+            StepFighters(ref s, ResultsInput(s.Fighter0, p1), ResultsInput(s.Fighter1, p2), interact);
+            Land(ref s.Fighter0);
+            Land(ref s.Fighter1);
+            CheckResultsKnockout(ref s);
+            if ((p1.Buttons & ReadyButton) == 0 || AwayInResults(s.Fighter0))
+                return;
+            SimState.StartNewMatch(ref s, Config, arena);
+        }
+
+        /// <summary>
         /// 로비 입장 A안(2026-11-17): 방장 혼자 로비에서 이어 간 선수(착지 상태로 시작, <see cref="LobbyCarry"/>)는 공유 첫 틱부터 움직이고,
         /// 낙하를 기다리는 선수는 자리 위에 그대로 둔다. 기존 로비·결과 공간은 이 구간에 두 선수 모두 Arriving이어서 아무것도 하지 않는다
         /// (v4~v9 기록·기대 체크섬 그대로).

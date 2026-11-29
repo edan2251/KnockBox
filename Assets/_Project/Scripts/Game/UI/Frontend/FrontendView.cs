@@ -145,7 +145,7 @@ namespace Knockbox.Game.UI
             ReadableOnDivider(vsText,6);
             pickTitle=Text(duel,"Pick_heading",new Rect(300,160,1320,70),"",Theme.titleFont,44,Theme.white);
             var outline=pickTitle.gameObject.AddComponent<Outline>();outline.effectColor=Theme.background;outline.effectDistance=new Vector2(2,-2);
-            pickHint=Text(duel,"Effects_deferred",new Rect(450,226,1020,40),"카드 획득만 적용 · 능력 효과는 준비 중",Theme.textFont,21,Theme.hint);
+            pickHint=Text(duel,"Effects_deferred",new Rect(450,226,1020,40),"카드 획득만 적용 / 능력 효과는 준비 중",Theme.textFont,21,Theme.hint);
             ReadableOnDivider(pickHint,2);
             choices=Rect(duel,"Cards",0,0,1920,1080);
             for(int i=0;i<3;i++)
@@ -201,6 +201,7 @@ namespace Knockbox.Game.UI
             veil=Image(stage,"Transition",new Rect(0,0,1920,1080),PaletteAsset.Transparent);
             BuildMotionUI();
             BuildLobbyHud();
+            BuildPracticeHud();
             BuildMenuSpaceUi();
             Show(FrontendScreen.Main);
             SetLocalSlot(0);
@@ -287,7 +288,7 @@ namespace Knockbox.Game.UI
             split.SetSingleSide(picker);
             split.SetSides(picker==0?Theme.selectedLeft:Theme.inactiveLeft,picker==1?Theme.selectedRight:Theme.inactiveRight);
             pickTitle.text=chosenIndex>=0?names[chosenIndex]+" 획득":picker==localSlot?"P"+(picker+1)+", 하나를 고르세요":"P"+(picker+1)+" 선택 중";
-            pickHint.text=(chosenIndex<0?secondsRemaining+"초 · ":"")+"능력 효과 준비 중";
+            pickHint.text=(chosenIndex<0?secondsRemaining+"초 / ":"")+"능력 효과 준비 중";
             for(int i=0;i<3;i++) cards[i].interactable=CanChoose;
         }
 
@@ -327,6 +328,7 @@ namespace Knockbox.Game.UI
             AnimateScreen();
             UpdateOptionsViewport();
             UpdateMenuCursor();
+            AnimatePracticeHud();
 
         }
 

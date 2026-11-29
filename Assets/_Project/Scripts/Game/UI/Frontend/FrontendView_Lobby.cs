@@ -57,6 +57,7 @@ namespace Knockbox.Game.UI
         Button lobbyCopy;
         readonly Text[] lobbyNames = new Text[2], lobbyStatus = new Text[2];
         readonly int[] lobbyNameBase = new int[2];
+        readonly float[] lobbyNameFit = new float[2];
         readonly bool[] lobbyShownReady = new bool[2];
         readonly float[] lobbyReadyAt = { -10f, -10f };
         LobbyHudState lobbyHudState;
@@ -98,7 +99,7 @@ namespace Knockbox.Game.UI
                 lobbyNames[p].horizontalOverflow = HorizontalWrapMode.Overflow;
                 lobbyNames[p].rectTransform.pivot = new Vector2(.5f, .5f);
                 if (label != null) lobbyNames[p].rectTransform.sizeDelta = label.rectTransform.rect.size;
-                ReadableOnDivider(lobbyNames[p], 3);
+                ReadableRing(lobbyNames[p], 2.5f);
                 lobbyStatus[p] = Text(lobbyHud, "P" + (p + 1) + "_slot_status", new Rect(0, 0, 360, 40), "", Theme.textFont, 24, Theme.white);
                 lobbyStatus[p].horizontalOverflow = HorizontalWrapMode.Overflow;
                 lobbyStatus[p].rectTransform.pivot = new Vector2(.5f, .5f);
@@ -288,16 +289,17 @@ namespace Knockbox.Game.UI
                 float appear = p == 0 ? 1 : peerIn;
                 float appearPop = appear < 1 ? Pop(appear) : 1;
                 name.rectTransform.anchoredPosition = at;
-                name.rectTransform.localScale = Vector3.one * scale * (exiting ? 1 : readyPop) * Mathf.Max(0, appearPop);
                 // 닉네임(2026-11-21, 없으면 P1/P2). 점수판 글자와 같은 폭 기준으로 줄여 도착 자리에서 크기가 맞는다.
                 string playerName = motionPresenter.PlayerName(p);
-                string nameText = ready || exiting || !local ? playerName : playerName + " · 나";
+                string nameText = ready || exiting || !local ? playerName : playerName + " / 나";
                 if (name.text != nameText)
                 {
                     name.text = nameText;
                     if (lobbyNameBase[p] == 0) lobbyNameBase[p] = name.fontSize;
-                    name.fontSize = FrontendScoreView.FitFontSize(name, lobbyNameBase[p], FrontendScoreView.MaxNameWidth);
+                    lobbyNameFit[p] = FrontendScoreView.FitFontSize(name, lobbyNameBase[p], FrontendScoreView.MaxNameWidth);
                 }
+                // 1.3배 → 점수판 크기의 확대는 글꼴 크기로 한다. 그려진 글자를 늘리면 흐려진다(2026-11-30).
+                SetCrispSize(name, lobbyNameFit[p] * scale, (exiting ? 1 : readyPop) * Mathf.Max(0, appearPop));
                 name.color = PaletteAsset.WithAlpha(playerColors[p], appear);
                 string line; Color color;
                 if (p == 1 && s.Solo) { line = ""; color = Theme.white; }

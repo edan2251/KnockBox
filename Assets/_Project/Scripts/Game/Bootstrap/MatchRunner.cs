@@ -651,6 +651,46 @@ namespace Knockbox.Game
             MarkLobbyContinued(carry.Has ? 0 : -1);
         }
 
+        /// <summary>
+        /// 연습 자유 공간(2026-11-30 연습 모드 개편): 경기 맵에서 카운트다운·점수 없이 바로 시작한다. 맵은 경기 순환과 같은 방식으로 고른다.
+        /// P2는 opponent(없으면 가만히 있는 허수아비). 기록·전송하지 않는 로컬 월드다.
+        /// </summary>
+        public void StartPracticeSpace(IInputSource opponent = null)
+        {
+            var config = CreateConfig();
+            var arenas = PrepareMatchArenas(config);
+            // 연습마다 첫 맵이 달라지게 로컬 시드를 새로 뽑는다(경기 시드 설정 seed는 건드리지 않는다).
+            var state = SimState.CreateMatch(config, arenas, (uint)Environment.TickCount | 1u, MatchPhase.Practice);
+            Player1Input = RouteFrontendInput(new MouseAimInputSource(() => World, 0), 0);
+            Player2Input = RouteFrontendInput(opponent ?? new DummyInputSource(), 1, true);
+            Begin(config, arenas, state);
+            configFromTuning = true;
+        }
+
+        /// <summary>
+        /// 연습 자유 공간의 맵 바꾸기(T): 같은 설정·맵 목록에서 순환을 다음 맵으로 넘겨 자유 공간을 처음 상태로 다시 연다.
+        /// 입력원(연습 상대 포함)은 그대로 둔다. 연습 자유 공간이 아니거나 맵이 하나뿐이면 같은 맵을 다시 연다.
+        /// </summary>
+        public bool ChangePracticeMap()
+        {
+            if (World == null || !World.InPractice) return false;
+            var config = World.Config;
+            var arenas = new ArenaDef[World.ArenaCount];
+            for (int i = 0; i < arenas.Length; i++) arenas[i] = World.GetArena(i);
+            var rotation = World.State.Match.Rotation;
+            if (rotation.Count > 1)
+            {
+                // 덱이 한 바퀴 돌아 새로 섞일 때 같은 맵이 이어 나올 수 있어 다른 맵이 나올 때까지 넘긴다(맵 수만큼까지).
+                int before = rotation.Current;
+                for (int i = 0; i < rotation.Count && rotation.Current == before; i++)
+                    rotation.Advance();
+            }
+            var state = SimState.CreatePractice(config, arenas, World.State.Rng.State | 1u, rotation);
+            Begin(config, arenas, state);
+            configFromTuning = true;
+            return true;
+        }
+
         void StartPreparedMatch(SimConfig config, ArenaDef[] arenas, uint matchSeed, bool allowLocalFastStart=true, MatchPhase onlinePhase=MatchPhase.Countdown)
         {
             var phase = allowLocalFastStart && skipCountdown ? MatchPhase.Fighting : onlinePhase;

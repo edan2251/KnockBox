@@ -179,6 +179,8 @@ namespace Knockbox.Tests.PlayMode
 
         void Until(MatchPhase phase)
         {
+            // 연습(2026-11-30 개편)은 점수 없는 연습 자유 공간에서 시작한다. 경기 단계를 기다리는 검사는 대결 시작(P1 준비)부터 한다.
+            if(runner.World.InPractice&&phase!=MatchPhase.Practice)Assert.IsTrue(runner.ToggleReady(0),"연습 자유 공간에서 대결 시작");
             for(int i=0;i<500&&runner.World.State.Match.Phase!=phase;i++)runner.StepOnce();
             Assert.AreEqual(phase,runner.World.State.Match.Phase);
         }

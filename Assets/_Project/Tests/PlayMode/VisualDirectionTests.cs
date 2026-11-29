@@ -130,6 +130,11 @@ namespace Knockbox.Tests.PlayMode
             view.Stage.Find(SceneObjectName.Path("Main_and_lobby/Menu/Practice")).GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
             runner.Running = false;
             Assert.AreEqual(MatchRunner.BrawlArenaName, runner.World.Arena.Name);
+            // 연습(2026-11-30 개편)은 연습 자유 공간에서 시작한다. 조명·카운트다운 검사는 대결 시작(P1 준비) 뒤 3·2·1로 한다.
+            Assert.IsTrue(runner.World.InPractice);
+            Assert.IsTrue(runner.ToggleReady(0));
+            runner.StepOnce();
+            Assert.AreEqual(MatchPhase.Countdown, runner.World.State.Match.Phase);
             yield return null;
             foreach (int direction in new[] { -1, 1 })
             {
@@ -304,6 +309,10 @@ namespace Knockbox.Tests.PlayMode
             var frontend = runner.GetComponent<Knockbox.Game.UI.FrontendController>();
             frontend.View.Stage.Find(Knockbox.Presentation.SceneObjectName.Path("Main_and_lobby/Menu/Practice")).GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
             runner.Running = false;
+            // 연습(2026-11-30 개편)은 연습 자유 공간에서 시작한다. 대결을 시작해 싸움 단계까지 간다.
+            Assert.IsTrue(runner.World.InPractice);
+            Assert.IsTrue(runner.ToggleReady(0));
+            runner.StepOnce();
             for (int i = 0; i < 800 && runner.World.State.Match.Phase == MatchPhase.Countdown; i++) runner.StepOnce();
             Assert.AreEqual(MatchPhase.Fighting, runner.World.State.Match.Phase);
             yield return null;

@@ -49,17 +49,17 @@ namespace Knockbox.Game.UI
             podiumWinner = winner; podiumReady = localReady; lobbySolo = false;
             setScore.text = "P" + (winner + 1) + " 승리     세트 " + score0 + " : " + score1;
             pickHint.text = localReady
-                ? (online ? "준비 완료 · 상대를 기다리는 중   (R / O 다시 누르면 취소)" : "다시 시작합니다")
-                : (online ? "R / O  다시하기 준비   ·   둘 다 준비하면 새 경기" : "R / O  다시하기");
+                ? (online ? "준비 완료 / 상대를 기다리는 중   (R, O 다시 누르면 취소)" : "다시 시작합니다")
+                : (online ? "R, O  다시하기 준비   /   둘 다 준비하면 새 경기" : "R / O  다시하기");
         }
 
         /// <param name="solo">방장이 혼자 기다리는 중(준비 버튼 없음).</param>
         public void Lobby(bool solo, bool localReady)
         {
             lobbySolo = solo; podiumReady = localReady;
-            pickHint.text = solo ? "친구에게 방 코드를 보내 주세요 · 기다리는 동안 자유롭게 움직일 수 있어요"
-                : localReady ? "준비 완료 · 상대를 기다리는 중   (R / O 다시 누르면 취소)"
-                : "R / O  준비   ·   둘 다 준비하면 경기 시작";
+            pickHint.text = solo ? "친구에게 방 코드를 보내 주세요 / 기다리는 동안 자유롭게 움직일 수 있어요"
+                : localReady ? "준비 완료 / 상대를 기다리는 중   (R, O 다시 누르면 취소)"
+                : "R, O  준비   /   둘 다 준비하면 경기 시작";
         }
 
         void ShowFreeSpace(FrontendScreen screen)

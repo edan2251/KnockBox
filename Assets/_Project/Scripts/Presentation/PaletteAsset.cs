@@ -91,6 +91,17 @@ namespace Knockbox.Presentation
             public static Color SelectedRight => Hex(0x4A1B63);
             public static Color InactiveLeft => Hex(0x100D09);
             public static Color InactiveRight => Hex(0x0D0813);
+            /// <summary>옵션 펼침 목록 아래 그림자.</summary>
+            public static Color PopoverShadow => new Color32(0, 0, 0, 128);
+            // 연습 체크리스트(2026-11-30): 각진 반투명 상자와 회색 안내 글자·진행 점.
+            public static Color PracticePanel => new Color32(11, 13, 24, 230);
+            public static Color PracticeEdge => Hex(0x2A2F42);
+            public static Color PracticeDivider => Hex(0x232737);
+            public static Color PracticeSub => Hex(0x8C949E);
+            public static Color PracticeDotIdle => Hex(0x3A4058);
+            public static Color PracticeDotClear => Hex(0xC9CEDA);
+            /// <summary>움직이지 않는 연습 상대(허수아비)의 이름: 봇을 켜거나 대결을 시작하기 전까지 회색.</summary>
+            public static Color InactiveName => Hex(0xA8ADB8);
         }
         /// <summary>모놀리스 카드 선택(꺼진 상태)의 기본 색. 에셋 필드가 아니므로 팔레트 버전과 무관하다.</summary>
         public static class MonolithDefaults

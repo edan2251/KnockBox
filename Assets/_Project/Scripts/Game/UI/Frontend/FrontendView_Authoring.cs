@@ -37,6 +37,7 @@ namespace Knockbox.Game.UI
                 cardHover[i].Leave=()=>{if(VisualCard<0 && HoveredCard==index)HoveredCard=-1;};
             }
             BuildLobbyHud();
+            BuildPracticeHud();
             BuildMenuSpaceUi();
             Show(FrontendScreen.Main); SetLocalSlot(0);
         }

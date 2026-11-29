@@ -432,6 +432,29 @@ namespace Knockbox.Game.UI
             }
         }
 
+        /// <summary>연습 자유 공간에 들어오거나 맵을 바꾼 뒤 맵이 올라와 자리 잡는 틱 수(화면 전용, 그동안도 조작할 수 있다).</summary>
+        const float PracticeBuildTicks = 40;
+
+        /// <summary>
+        /// 연습 자유 공간(2026-11-30): 카운트다운 없이 맵이 경기 시작처럼 한 번 올라와 자리 잡고, 그 뒤는 싸움 중과 같은 무대다.
+        /// 점수판·체력 막대는 숨긴다(위쪽 가운데는 연습 이름 줄, 머리 위는 연습 표식).
+        /// </summary>
+        void PresentPracticeSpace(SimWorld w)
+        {
+            keepCardBackdrop = false;
+            float tick = w.State.Match.PhaseTick + motionRunner.RenderAlpha;
+            float build = Range(tick, 0, PracticeBuildTicks);
+            float spawn = Pop(Range(build, .38f, .84f));
+            bool settled = build >= 1;
+            float roundLight = RoundLight(settled ? MatchPhase.Fighting : MatchPhase.Countdown, CardCollectionRules.HasCountIn(w.Config.Match), build, 0, false);
+            points.Root.gameObject.SetActive(false);
+            startCue.gameObject.SetActive(false);
+            // 체력 막대·작은 이름표는 숨긴다(결과 공간·로비처럼 머리 위 표식이 이름을 맡는다).
+            motionPresenter.PresentFrontendStage(build, true, Out(build), spawn, spawn, (1 - Out(Range(build, .38f, .84f))) * 2.2f, settled, roundLight,
+                false, false);
+            motionPresenter.Background.SetRoundLightPulse(-1);
+        }
+
         /// <summary>MatchPresenter가 IK 렌더링 뒤 호출한다. 두 선수의 재등장에는 같은 진행도를 쓴다.</summary>
         public void PresentMatchFrame()
         {
@@ -450,6 +473,11 @@ namespace Knockbox.Game.UI
             if (w.InFreeSpace || w.InLobbyExit)
             {
                 PresentResultsSpace(w);
+                return;
+            }
+            if (w.InPractice)
+            {
+                PresentPracticeSpace(w);
                 return;
             }
             bool countdown = m.Phase == MatchPhase.Countdown, ko = m.Phase == MatchPhase.KO;

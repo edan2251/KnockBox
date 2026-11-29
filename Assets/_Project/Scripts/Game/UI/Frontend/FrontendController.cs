@@ -47,6 +47,10 @@ namespace Knockbox.Game.UI
         bool practiceQueued;
         // Esc로 멈춘 연습 월드(같은 월드일 때만 Esc로 이어 간다).
         [field: SerializeField] public FrontendView View { get; private set; }
+        // 연습 모드(2026-11-30 개편): 연습 상대·체크리스트 진행도·연습 단축키(R 대결, B 봇, T 맵 변경, , . 페이지).
+        PracticeSession practice;
+        /// <summary>연습 세션(테스트·검수용 읽기).</summary>
+        public PracticeSession Practice => practice;
         public static bool UseFrontendForThisRun => !Application.isBatchMode
             && !AutoPlayDebug.HasArg(ReplayCheck.Arg) && !AutoPlayDebug.HasArg("-autobots");
 
@@ -77,6 +81,7 @@ namespace Knockbox.Game.UI
             View.Rematch+=ReadyForRematch;
             online.ReturnedToSoloLobby+=()=>peerLeftAt=Time.unscaledTime;
             runner.PointerOverFrontendButton=()=>View.PointerOverPodiumButton() || View.PointerOverEscapeMenu();
+            practice=new PracticeSession(runner);
             View.Surrender+=()=>{if(online.Active)online.RequestMatchCommand(MatchCommand.Surrender);else runner.RequestMatchCommand(MatchCommand.Surrender);};
             View.LeaveMatch+=()=>{if(online.Active)online.RequestMatchCommand(MatchCommand.Leave);else lobby.CancelAndOpen();};
             View.Quit+=QuitGame;
@@ -223,10 +228,14 @@ namespace Knockbox.Game.UI
         {
             online.LocalName=settings.Nickname;
             string mine=GameSettings.DisplayName(settings.Nickname,!online.Active && View.MenuSpaceActive ? View.MenuPreviewSlot : slot);
-            string theirs=online.Active && !string.IsNullOrEmpty(online.PeerName)?online.PeerName:GameSettings.SlotName(1-slot);
+            string theirs=online.Active && !string.IsNullOrEmpty(online.PeerName)?online.PeerName
+                : practice!=null && practice.Active ? (practice.BotOn?PracticeBotName:PracticeDummyName) : GameSettings.SlotName(1-slot);
             presenter.SetPlayerNames(slot==0?mine:theirs,slot==0?theirs:mine);
             View.Points?.SetNames(presenter.PlayerName(0),presenter.PlayerName(1));
         }
+
+        /// <summary>연습 상대 이름(2026-11-30): 가만히 있는 허수아비와 움직이는 봇.</summary>
+        public const string PracticeDummyName="더미", PracticeBotName="봇";
 
         /// <summary>옵션의 Esc·"[Esc] 뒤로": 열린 목록 닫기 → 적용 확인 중이면 이전 화면으로 → 옵션 닫기.</summary>
         void OptionsBack()
@@ -400,6 +409,11 @@ namespace Knockbox.Game.UI
             ReturnToMainAfterSessionEnded();
             if(optionsOpen && (!lobby.IsOpen||online.Active))CloseOptions();
             UpdateMenuSpace();
+            // 연습 단축키는 경기 화면에서만 받는다(메뉴·이름 고치기·Esc 메뉴 중에는 받지 않는다).
+            bool practiceKeys=!lobby.IsOpen && !online.Active && View.Screen==FrontendScreen.Hidden && !View.NameInputBusy && !View.EscapeMenuOpen && !runner.MenuInputBlocked;
+            practice.Update(practiceKeys);
+            // H: 연습 체크리스트 접기·펴기(자유 연습·대결 모두).
+            if(practiceKeys && practice.Active && keyboard!=null && keyboard.hKey.wasPressedThisFrame) View.TogglePracticeChecklist();
             int slot=runner.LocalPlayerSlot;
             if(slot!=shownSlot){shownSlot=slot;View.SetLocalSlot(slot);}
             UpdateNames(slot);
@@ -485,7 +499,7 @@ namespace Knockbox.Game.UI
                 bool host=session!=null?session.LocalSlot==0:lobby.Reopening;
                 string notice="";
                 if(EndedInLobby) notice=session!=null&&session.LocalSlot==1&&session.Reason==EndReason.PeerLeft?"방장이 방을 닫았습니다":EndMessage(session);
-                else if(soloLobby&&Time.unscaledTime-peerLeftAt<PeerLeftNoticeSeconds) notice="상대가 나갔습니다 · 같은 코드로 다시 들어올 수 있어요";
+                else if(soloLobby&&Time.unscaledTime-peerLeftAt<PeerLeftNoticeSeconds) notice="상대가 나갔습니다 / 같은 코드로 다시 들어올 수 있어요";
                 View.LobbyHud(new FrontendView.LobbyHudState
                 {
                     Solo=soloLobby, Reopening=lobby.Reopening,
@@ -503,6 +517,20 @@ namespace Knockbox.Game.UI
             // 메인 화면 공간(2026-11-21)의 선수 머리 위에는 이름(닉네임)과 삼각형만 띄운다.
             else if(View.MenuSpaceShowsName && !lobbyScreen) presenter.SetLobbyMarkers(true, false, false, slot, false, true);
             else presenter.SetLobbyMarkers(lobbyScreen && !EndedInLobby, ready0, ready1, slot, View.PodiumReadyVisible, soloLobby);
+            // 연습 화면(2026-11-30): 자유 연습에서는 내 머리 위 "[R] 대결 시작", 상대 머리 위 "[B] 봇 켜기/끄기"(봇을 켜기 전 상대 이름은 회색).
+            bool practiceOn=practice.Active && !lobby.IsOpen && !online.Active;
+            bool practiceFree=practiceOn && practice.Free && desired==FrontendScreen.Hidden;
+            if(practiceFree)
+            {
+                presenter.SetLobbyMarkers(true,false,false,slot,false,false);
+                presenter.SetPracticeMarkers(true,"[R] 대결 시작",practice.BotOn?"[B] 봇 끄기":"[B] 봇 켜기",practice.BotOn);
+            }
+            else presenter.SetPracticeMarkers(false);
+            View.PracticeHud(new FrontendView.PracticeHudState
+            {
+                Active=practiceOn, Free=practiceFree, BotOn=practice.BotOn, Progress=practice.Checklist,
+                Checklist=desired==FrontendScreen.Hidden && m.Phase!=MatchPhase.SetPick && m.Phase!=MatchPhase.MatchEnd,
+            });
             if(desired==FrontendScreen.Result)
                 View.Result(m.SetScore0>=m.SetScore1?0:1,m.SetScore0,m.SetScore1,online.Active,
                     (runner.FrontendWorld.State.Fighter0.PrevButtons&InputButtons.Attack)!=0 || (practiceReadyWorld!=null && slot==0),
