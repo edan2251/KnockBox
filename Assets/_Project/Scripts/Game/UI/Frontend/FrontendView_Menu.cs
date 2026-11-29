@@ -21,6 +21,8 @@ namespace Knockbox.Game.UI
     public sealed partial class FrontendView
     {
         public event Action Options, Quit;
+        /// <summary>옵션의 "[Esc] 뒤로"를 눌렀다(Esc 키와 같은 처리: 열린 목록 닫기 → 확인 중이면 되돌리기 → 옵션 닫기).</summary>
+        public event Action OptionsBack;
         /// <summary>닉네임을 확정했다(정리 전 입력값). 저장·전송은 FrontendController가 맡는다.</summary>
         public event Action<string> NicknameEdited;
         [SerializeField] Button startGame, optionsButton, quitButton;
@@ -55,12 +57,12 @@ namespace Knockbox.Game.UI
             Bind(quitButton, () => Quit?.Invoke());
         }
 
-        /// <summary>절차식 화면(Sandbox·검사용)에도 같은 버튼을 만든다. Main은 프리팹의 저장된 버튼을 쓴다.</summary>
+        /// <summary>절차식 화면(Sandbox·검사용)에도 같은 버튼을 만든다. Main은 프리팹의 저장된 버튼을 쓴다. 글자 크기는 게임 시작 하위 메뉴와 같은 40(2026-11-30).</summary>
         void BuildMenuPages(RectTransform mainContent)
         {
-            startGame = FrontendWidgets.Button(mainContent, "Start_game", new Rect(120, 240, 720, 94), "게임 시작", Theme, PaletteAsset.Transparent, Theme.white, () => SetMenuPage(true), 46);
-            optionsButton = FrontendWidgets.Button(mainContent, "Options", new Rect(120, 354, 720, 94), "옵션", Theme, PaletteAsset.Transparent, Theme.white, () => Options?.Invoke(), 36);
-            quitButton = FrontendWidgets.Button(mainContent, "Quit", new Rect(120, 468, 720, 94), "게임 종료", Theme, PaletteAsset.Transparent, Theme.white, () => Quit?.Invoke(), 36);
+            startGame = FrontendWidgets.Button(mainContent, "Start_game", new Rect(120, 240, 720, 94), "게임 시작", Theme, PaletteAsset.Transparent, Theme.white, () => SetMenuPage(true), 40);
+            optionsButton = FrontendWidgets.Button(mainContent, "Options", new Rect(120, 354, 720, 94), "옵션", Theme, PaletteAsset.Transparent, Theme.white, () => Options?.Invoke(), 40);
+            quitButton = FrontendWidgets.Button(mainContent, "Quit", new Rect(120, 468, 720, 94), "게임 종료", Theme, PaletteAsset.Transparent, Theme.white, () => Quit?.Invoke(), 40);
         }
 
         /// <summary>
@@ -159,6 +161,8 @@ namespace Knockbox.Game.UI
         // ── 근접 구도(2026-11-21 2차: 처음 메인 화면의 큰 캐릭터 크기) ───────────────────────────
         // 화면 높이 1080 기준 선수 몸 약 350px(처음 메인 화면의 UI 캐릭터와 같은 크기), 발은 화면 위에서 960px, 몸 가운데는 왼쪽에서 423px.
         const float CloseSize = 1.25f, CloseFeetFromCenter = 420f / 540f, CloseSideFromCenter = 537f / 540f, CloseSeconds = .32f;
+        // 옵션 미리보기(2026-11-30): 테두리 안에서 선수는 가운데보다 조금 왼쪽(오른쪽은 나중에 연습 모드 더미를 둘 자리).
+        const float OptionsCloseSide = .45f, OptionsCloseSize = 1.5f, OptionsCloseFeet = .62f;
         float closeWeight, closeVelocity;
         bool closeShown;
 
@@ -175,18 +179,56 @@ namespace Knockbox.Game.UI
             var rig = motionPresenter.CameraRig;
             if (rig == null) return;
             // 방 만들기·참가는 선수가 화면 아래로 다 빠진 뒤에 물러난다(물러나는 동안 선수가 작아지며 구석으로 가 보이지 않게).
-            bool far = SpaceFighterAway || (Screen == FrontendScreen.Waiting && spaceExit == SpaceExit.None);
+            bool far = SpaceFighterAway || (Screen == FrontendScreen.Waiting && spaceExit == SpaceExit.None)
+                // 옵션: 해상도 목록이 열린 동안만 경기 구도로 물러난다(같은 SmoothDamp·로그 크기 혼합으로 줌아웃·줌인).
+                || OptionsGameView;
             float target = far ? 0f : 1f;
             if (!closeShown) { closeShown = true; closeWeight = target; closeVelocity = 0; }
             closeWeight = Mathf.SmoothDamp(closeWeight, target, ref closeVelocity, CloseSeconds, Mathf.Infinity, Time.unscaledDeltaTime);
             if (Mathf.Abs(closeWeight - target) < .001f) { closeWeight = target; closeVelocity = 0; }
             var feet = w.Arena.SpawnFoot(0);
-            closeCenter = new Vector2(w.State.Fighter0.Position.X + CloseSideFromCenter * CloseSize, feet.Y + CloseFeetFromCenter * CloseSize);
-            rig.SetCloseFraming(closeCenter, CloseSize, Smooth(closeWeight));
+            // 옵션은 테두리 안에서 지형이 조금 더 보이게 조금 물러나고 발을 위로 올린다.
+            bool opt = Screen == FrontendScreen.Options;
+            float size = opt ? OptionsCloseSize : CloseSize;
+            closeCenter = new Vector2(w.State.Fighter0.Position.X + (opt ? OptionsCloseSide : CloseSideFromCenter) * size,
+                feet.Y + (opt ? OptionsCloseFeet : CloseFeetFromCenter) * size);
+            closeSizeShown = size;
+            rig.SetCloseFraming(closeCenter, size, Smooth(closeWeight));
         }
 
         Vector2 closeCenter;
+        float closeSizeShown = CloseSize;
         float moteShown = 1f;
+
+        /// <summary>
+        /// 메인 화면 공간(게임 시작·코드로 참가·방 만들기 대기·옵션)의 선수 눈이 경기처럼 마우스 커서를 따라간다(2026-11-30, 표시 전용).
+        /// 메뉴 동안 조작이 잠겨 입력 조준이 비므로 커서의 월드 지점을 FighterView.CursorTarget으로 넘긴다. 옵션은 미리보기 텍스처 안의 지점으로 바꾼다.
+        /// 공간이 아니거나 선수가 나가는 중이면 지운다(경기에서는 입력 조준이 그대로 눈을 움직인다).
+        /// </summary>
+        void UpdateMenuCursor()
+        {
+            if (motionPresenter == null) return;
+            var fighter = motionPresenter.Fighter(0);
+            if (fighter == null) return;
+            fighter.CursorTarget = MenuSpaceActive && MenuScreen && spaceExit == SpaceExit.None && !SpaceFighterAway ? MenuCursorWorld() : null;
+        }
+
+        Vector2? MenuCursorWorld()
+        {
+            var mouse = Mouse.current;
+            var cam = motionPresenter.CameraRig != null ? motionPresenter.CameraRig.GetComponent<Camera>() : Camera.main;
+            if (mouse == null || cam == null) return null;
+            var screen = mouse.position.ReadValue();
+            Vector2 viewport;
+            if (optionsViewport && optionsUi != null)
+            {
+                // 옵션: 카메라는 테두리 속 텍스처에 그린다. 커서를 그 그림(Frame_view)의 0~1 위치로 바꾼다(테두리 밖이면 0~1 밖).
+                if (!optionsUi.ScreenToPreview(screen, out viewport)) return null;
+            }
+            else viewport = new Vector2(screen.x / Mathf.Max(1, UnityEngine.Screen.width), screen.y / Mathf.Max(1, UnityEngine.Screen.height));
+            var world = cam.ViewportToWorldPoint(new Vector3(viewport.x, viewport.y, -cam.transform.position.z));
+            return world;
+        }
 
         /// <summary>
         /// 메인 화면 공간이 아니면 원래 구도로 되돌린다. 같은 로비 장면으로 이어 간 경우(방 만들기)는 남은 근접 구도를 부드럽게 풀고,
@@ -204,7 +246,7 @@ namespace Knockbox.Game.UI
             if (ease && closeWeight > .001f)
             {
                 closeWeight = Mathf.SmoothDamp(closeWeight, 0f, ref closeVelocity, CloseSeconds, Mathf.Infinity, Time.unscaledDeltaTime);
-                if (rig != null) rig.SetCloseFraming(closeCenter, CloseSize, Smooth(closeWeight));
+                if (rig != null) rig.SetCloseFraming(closeCenter, closeSizeShown, Smooth(closeWeight));
                 return;
             }
             closeShown = false; closeWeight = 0; closeVelocity = 0;
@@ -380,7 +422,11 @@ namespace Knockbox.Game.UI
             escBack = back.gameObject.AddComponent<Button>();
             escBack.transition = Selectable.Transition.None;
             // 이름을 고치던 중에 누르면 바깥 누름으로 이름이 확정된 뒤 뒤로 간다(Esc 키만 고치기 취소로 쓴다).
-            escBack.onClick.AddListener(() => { if (Screen == FrontendScreen.Main && StartMenuOpen) SetMenuPage(false); });
+            escBack.onClick.AddListener(() =>
+            {
+                if (Screen == FrontendScreen.Main && StartMenuOpen) SetMenuPage(false);
+                else if (Screen == FrontendScreen.Options) OptionsBack?.Invoke();
+            });
             var backHover = back.gameObject.AddComponent<FrontendHover>();
             backHover.Hover = _ => escBackHovered = true; backHover.Leave = () => escBackHovered = false;
             escBackLabel = Text(back.transform, "Label", new Rect(0, 0, 220, 56), "[Esc] 뒤로", Theme.textFont, 26, Theme.white, TextAnchor.MiddleLeft);
@@ -497,7 +543,7 @@ namespace Knockbox.Game.UI
             if (nameField == null) return;
             float dt = Time.unscaledDeltaTime;
             // [Esc] 뒤로: 게임 시작 메뉴에서만(코드 입력·방 화면은 패널의 돌아가기가 맡는다).
-            bool backOn = Screen == FrontendScreen.Main && StartMenuOpen && spaceExit != SpaceExit.Practice;
+            bool backOn = (Screen == FrontendScreen.Main && StartMenuOpen && spaceExit != SpaceExit.Practice) || Screen == FrontendScreen.Options;
             escBackShown = Mathf.MoveTowards(escBackShown, backOn ? 1 : 0, dt / .18f);
             escBack.gameObject.SetActive(escBackShown > .001f);
             escBack.interactable = backOn;
@@ -562,7 +608,10 @@ namespace Knockbox.Game.UI
             if (menuBackground == null) menuBackground = menu.Find("Background")?.GetComponent<Image>();
             if (menuBackground == null) return;
             if (!menuBackgroundColorKnown) { menuBackgroundColor = menuBackground.color; menuBackgroundColorKnown = true; }
-            menuBackground.enabled = true;
+            // 옵션은 미리보기 테두리 밖을 띠 네 장(Options_panel/Preview)이 덮는다. 단색 배경이 테두리 안의 장면을 가리지 않게 끈다.
+            bool options = menuScreen && Screen == FrontendScreen.Options;
+            if (options) matte.enabled = false;
+            menuBackground.enabled = !options;
             menuBackground.color = PaletteAsset.WithAlpha(menuBackgroundColor, menuBackgroundColor.a * (space ? 1 - spaceSceneOpacity : 1));
         }
 

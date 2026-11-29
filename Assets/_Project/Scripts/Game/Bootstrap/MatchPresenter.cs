@@ -97,8 +97,16 @@ namespace Knockbox.Game
         public DustPool Dust => dust;
         public ImpactFx Fx => fx;
         public CameraRig CameraRig => cameraRig;
-        /// <summary>옵션의 강한 섬광 줄이기(CP6): KO 화면 섬광을 끄고 색수차 펄스를 줄인다.</summary>
-        public bool ReduceFlash { get; set; }
+        /// <summary>
+        /// 옵션의 번쩍임 단계(2026-11-30): 0 끄기 · 1 하 · 2 중 · 3 상(기본). 상은 기존 그대로, 중은 화면 섬광·색수차를 절반으로,
+        /// 하는 예전 "강한 섬광 줄이기 켬"(화면 섬광 없음·색수차 없음·경계 파동 줄임), 끄기는 하에 더해 KO 빛 번짐도 뺀다.
+        /// </summary>
+        public int FlashLevel { get; set; } = 3;
+        /// <summary>옵션의 화면 흔들림 단계(0 끄기 ~ 3 상). 흔들림 배율은 CameraRig.ShakeScale, 여기서는 경계 파동 줄임만 정한다.</summary>
+        public int ShakeLevel { get; set; } = 3;
+        /// <summary>예전 강한 섬광 줄이기(CP6)와 같은 뜻: 번쩍임 하 이하. 켜면 하, 끄면 상.</summary>
+        public bool ReduceFlash { get => FlashLevel <= 1; set => FlashLevel = value ? 1 : 3; }
+        float FlashStrength => FlashLevel >= 3 ? 1f : FlashLevel == 2 ? .5f : 0f;
         public SfxPlayer SfxPlayer => sfxPlayer;
         public bool OverlayVisible => overlay != null && overlay.gameObject.activeSelf;
 
@@ -655,7 +663,8 @@ namespace Knockbox.Game
                 cameraRig.Tick(dt);
                 postFx.ReduceMotion = cameraRig.ReduceMotion || ReduceFlash;
             }
-            boundaryView.ReduceMotion = (cameraRig != null && cameraRig.ReduceMotion) || ReduceFlash;
+            postFx.Strength = FlashStrength;
+            boundaryView.ReduceMotion = (cameraRig != null && cameraRig.ReduceMotion) || ReduceFlash || ShakeLevel <= 1;
             // 카메라와 같은 확정 타격 사건에서 얻은 광원 위치를 세 종류의 그림자에 같은 프레임에 적용한다.
             var movingLight = background.BaseLightPosition + (cameraRig != null ? cameraRig.LightOffset : Vector2.zero);
             background.SetLight(movingLight);
@@ -1461,10 +1470,10 @@ namespace Knockbox.Game
                     // 큰 폭발. 히트스탑 20틱 뒤 진 쪽 몸이 조각난다(UpdateKnockout).
                     var center = Fighter(e.Fighter).BodyCenter;
                     fx.RingBurst(center, palette.flash, 0.5f, 4.5f, 0.35f);
-                    fx.Glow(center, palette.flash, 6f, 0.5f, 0.4f);
+                    if (FlashLevel > 0) fx.Glow(center, palette.flash, 6f, 0.5f, 0.4f);
                     fx.Shards(center, Vector2.up, 360f, 10, palette.FighterBody(e.Fighter), 12f, 0.26f, 0.6f);
-                    if (!reduceMotion && !ReduceFlash)
-                        fx.ScreenFlash(false);
+                    if (!reduceMotion && FlashLevel >= 2)
+                        fx.ScreenFlash(false, FlashStrength);
                     AddTrauma(0.6f, e.Direction.X);
                     Punch(0.03f, 12f * Frame);
                     postFx.Pulse(0.6f, 0.25f);
@@ -1473,6 +1482,24 @@ namespace Knockbox.Game
                     break;
                 }
             }
+        }
+
+        /// <summary>
+        /// 옵션 미리보기의 재생(2026-11-30): KO와 같은 화면 효과(빛 번짐·화면 섬광·흔들림·확대·색수차·경계 파동)를 지금 단계로 한 번 보여 준다.
+        /// 그림·소리만 바꾸며 월드·판정에는 쓰지 않는다.
+        /// </summary>
+        public void PreviewImpact(Vector2 at)
+        {
+            fx.RingBurst(at, palette.flash, 0.5f, 4.5f, 0.35f);
+            if (FlashLevel > 0) fx.Glow(at, palette.flash, 6f, 0.5f, 0.4f);
+            dust.Burst(at, 6, 1.6f, 0f);
+            if ((cameraRig == null || !cameraRig.ReduceMotion) && FlashLevel >= 2)
+                fx.ScreenFlash(false, FlashStrength);
+            AddTrauma(0.6f);
+            Punch(0.03f, 12f * Frame);
+            postFx.Pulse(0.6f, 0.25f);
+            boundaryView.Pulse(1f);
+            sfxPlayer.Play(Sfx.Land, 0.8f);
         }
 
         void AddTrauma(float amount, float horizontalDirection = 0)

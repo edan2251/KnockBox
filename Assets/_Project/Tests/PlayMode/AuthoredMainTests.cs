@@ -368,8 +368,12 @@ namespace Knockbox.Tests.PlayMode
             var profile=UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.VolumeProfile>("Assets/_Project/Prefabs/Frontend/PostFxProfile.asset");
             Assert.True(profile.TryGet<UnityEngine.Rendering.Universal.ChromaticAberration>(out var originalAberration));
             float assetIntensity=originalAberration.intensity.value;
-            var post=runner.GetComponent<MatchPresenter>().PostFx;post.Pulse(.6f,.2f);post.Tick(.05f);
+            // 사용자 저장 번쩍임 단계(중이면 세기 0.5, 하 이하면 꺼짐)와 무관하게 원본 프로필이 바뀌지 않는지만 본다.
+            var post=runner.GetComponent<MatchPresenter>().PostFx;
+            float savedStrength=post.Strength;bool savedReduce=post.ReduceMotion;post.Strength=1f;post.ReduceMotion=false;
+            post.Pulse(.6f,.2f);post.Tick(.05f);
             Assert.That(post.Aberration,Is.GreaterThan(.4f));Assert.AreEqual(assetIntensity,originalAberration.intensity.value);post.ResetEffects();
+            post.Strength=savedStrength;post.ReduceMotion=savedReduce;
 #endif
             var originalObjects=View.GetComponentsInChildren<Transform>(true).ToArray();
             var logo=View.Stage.Find(Knockbox.Presentation.SceneObjectName.Path("Main_and_lobby/Menu/Logo"));var p0=View.Portrait(0);var p1=View.Portrait(1);
@@ -601,20 +605,53 @@ namespace Knockbox.Tests.PlayMode
             Assert.IsFalse(View.StartMenuOpen);Assert.IsTrue(start.gameObject.activeInHierarchy);
             LogAssert.NoUnexpectedReceived();
         }
-        /// <summary>옵션(2026-11-16 CP6): 메인 → 옵션(현재 값 글자·조작 안내) → 뒤로. 값 버튼은 사용자 저장 설정을 바꾸므로 누르지 않는다.</summary>
+        /// <summary>
+        /// 옵션(2026-11-30 개편): 메인 → 옵션(묶음 목록·조작 안내 없음) → 미리보기 공간이 열리면 메인 카메라는 테두리 크기 텍스처에 그린다.
+        /// 해상도 목록을 열면 경기 구도, Esc 한 번은 목록만 닫고, "[Esc] 뒤로"는 메인으로 돌아가 카메라를 화면으로 되돌린다.
+        /// 값(단계·음량·유지)은 사용자 저장 설정을 바꾸므로 누르지 않는다.
+        /// </summary>
         [UnityTest]
-        public IEnumerator ActualMain_Options_OpensWithCurrentValuesAndBackReturns()
+        public IEnumerator ActualMain_Options_PreviewRendersInFrame_ListOpensGameView_BackReturns()
         {
-            yield return Load();
+            yield return Load();using var pointer=PlayModeSceneScope.SuspendPointerInput();
             ButtonAt("Main_and_lobby/Menu/Options").onClick.Invoke();yield return null;
             Assert.AreEqual(FrontendScreen.Options,View.Screen);
-            var volume=ButtonAt("Main_and_lobby/Options_panel/Option_0");
-            Assert.IsTrue(volume.gameObject.activeInHierarchy);
-            StringAssert.StartsWith("효과음 음량",volume.GetComponentInChildren<Text>().text);
-            StringAssert.Contains("조작",View.Stage.Find(Knockbox.Presentation.SceneObjectName.Path("Main_and_lobby/Options_panel/Controls_guide")).GetComponent<Text>().text);
+            var panel=View.Stage.Find(Knockbox.Presentation.SceneObjectName.Path("Main_and_lobby/Options_panel"));
+            foreach(var row in new[]{"Row_mode","Row_resolution","Row_language","Row_volume","Row_shake","Row_flash","Row_keys"})
+                Assert.IsTrue(panel.Find("List/Content/"+row).gameObject.activeInHierarchy,row);
+            foreach(var group in new[]{"Group_screen","Group_sound","Group_accessibility","Group_controls"})
+                Assert.IsNotNull(panel.Find("List/Content/"+group+"/Reset"),group+" 기본값 복원");
+            Assert.IsNotNull(panel.Find("List/Content/Group_accessibility/Play"),"접근성 재생은 하나");
+            Assert.IsNull(panel.Find("List/Content/Group_screen/Preview"),"화면 묶음에는 미리보기 버튼이 없다(해상도 목록이 경기 구도를 연다)");
+            Assert.IsNotNull(panel.Find("List/Content/Group_sound/Play"),"소리 묶음의 효과음 재생");
+            Assert.IsNotNull(panel.Find("List/Content/Row_volume/Value").GetComponent<InputField>(),"숫자를 눌러 0~100 입력");
+            Assert.IsNotNull(panel.Find("List/Content/Row_volume/Gauge/Block_9"),"효과음 10칸");
+            Assert.IsNull(panel.Find("List/Content/Row_volume/Gauge/Block_10"));
+            Assert.AreEqual(0,panel.Find("List/Content/Row_language").GetSiblingIndex(),"언어는 맨 위 별도 항목");
+            Assert.IsNull(panel.Find("Controls_guide"),"조작 안내는 옵션에서 뺐다");
+            Assert.AreEqual(4,panel.Find("List/Content/Row_shake/Levels").childCount,"끄기·하·중·상");
             Assert.IsFalse(ButtonAt("Main_and_lobby/Menu/Start_game").gameObject.activeInHierarchy,"옵션 동안 메뉴는 숨김");
-            ButtonAt("Main_and_lobby/Options_panel/Option_6").onClick.Invoke();yield return null;
-            Assert.AreEqual(FrontendScreen.Main,View.Screen);Assert.IsFalse(volume.gameObject.activeInHierarchy);
+            var cam=runner.GetComponent<MatchPresenter>().CameraRig.GetComponent<Camera>();
+            for(int i=0;i<120&&!(View.MenuSpaceActive&&cam.targetTexture!=null);i++)yield return null;
+            Assert.IsTrue(View.Stage.Find("Menu_esc_back").gameObject.activeInHierarchy,"옵션도 왼쪽 아래 [Esc] 뒤로");
+            Assert.IsTrue(View.MenuSpaceActive,"옵션 미리보기 공간");
+            Assert.IsNotNull(cam.targetTexture,"미리보기 동안 메인 카메라는 고른 해상도 비율의 텍스처에 그린다");
+            var frame=(RectTransform)panel.Find("Preview/Frame_clip/Frame_view");
+            Assert.AreEqual(frame.rect.width/frame.rect.height,cam.aspect,.02f,"카메라 비율 = 테두리 비율");
+            Assert.AreSame(cam.targetTexture,frame.GetComponent<RawImage>().texture);
+
+            panel.Find("List/Content/Row_resolution/Field").GetComponent<Button>().onClick.Invoke();yield return null;
+            Assert.IsTrue(View.OptionsGameView,"해상도 목록이 열린 동안 경기 구도");
+            Assert.IsTrue(panel.Find("Popover").gameObject.activeSelf);
+            Assert.Greater(panel.Find("Popover").childCount,1,"해상도 항목");
+            Assert.IsTrue(View.OptionsEscape(),"Esc 한 번은 목록만 닫는다");
+            Assert.IsFalse(panel.Find("Popover").gameObject.activeSelf);
+            Assert.IsFalse(View.OptionsGameView);Assert.AreEqual(FrontendScreen.Options,View.Screen);
+
+            View.Stage.Find("Menu_esc_back").GetComponent<Button>().onClick.Invoke();yield return null;yield return null;
+            Assert.AreEqual(FrontendScreen.Main,View.Screen);
+            Assert.IsNull(cam.targetTexture,"옵션을 떠나면 카메라는 다시 화면에 그린다");
+            Assert.IsFalse(View.MenuSpaceActive,"옵션 공간은 바로 닫힌다");
             LogAssert.NoUnexpectedReceived();
         }
         /// <summary>

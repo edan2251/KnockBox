@@ -41,6 +41,26 @@ namespace Knockbox.Presentation
         /// <summary>흔들림 줄이기(F7). 켜면 흔들림 30%, 화면 전체 번쩍임과 색 반전 끔(CP4).</summary>
         public bool ReduceMotion { get; set; }
 
+        /// <summary>
+        /// 옵션의 화면 흔들림 단계(2026-11-30: 끄기 0 · 하 0.3 · 중 0.6 · 상 1). 흔들림·반동·확대 반동·광원 흔들림에 곱한다.
+        /// F7(ReduceMotion)과 따로 두며, 둘 다 켜지면 작은 쪽이 남는다.
+        /// </summary>
+        public float ShakeScale { get; set; } = 1f;
+        float MotionScale => Mathf.Clamp01(ShakeScale) * (ReduceMotion ? ReducedShakeScale : 1f);
+
+        /// <summary>
+        /// 그릴 대상(null이면 화면). 옵션 미리보기(2026-11-30)는 실제 창을 바꾸지 않고 고른 비율 크기의 텍스처에 그린다.
+        /// 구도 계산은 cam.aspect를 쓰므로 텍스처의 비율이 곧 미리보는 화면 비율이다.
+        /// (카메라 화면 영역 rect를 줄이는 방식은 URP 후처리에서 위치가 무시되어 화면 왼쪽 아래에 그려졌다.)
+        /// </summary>
+        public void SetRenderTarget(RenderTexture target)
+        {
+            EnsureInitialized();
+            if (cam.targetTexture == target) return;
+            cam.targetTexture = target;
+            Frame();
+        }
+
         /// <summary>화면에 맞추는 경기장 반폭·반높이. 맵이 바뀌면 FitArena로 바꾼다.</summary>
         public float ArenaHalfWidth { get; private set; } = ArenaDef.ClassicColumns * 0.5f;
         public float ArenaHalfHeight { get; private set; } = ArenaDef.ClassicRows * 0.5f;
@@ -48,7 +68,7 @@ namespace Knockbox.Presentation
 
         // 화면 전용 근접 구도(2026-11-21 메인 화면 공간): weight 0이면 경기장 전체, 1이면 closeCenter·closeSize. 판정과 무관하다.
         Vector2 closeCenter;
-        float closeSize = 1f, closeWeight;
+        float closeSize = 1f, closeWeight, closeTravel;
 
         /// <summary>메인 화면에서 선수를 크게 보이게 하는 구도. weight는 0~1(0이면 원래 구도).</summary>
         public void SetCloseFraming(Vector2 center, float size, float weight)
@@ -126,9 +146,9 @@ namespace Knockbox.Presentation
         {
             get { float t = kickDuration > 0 ? Mathf.Clamp01(kickLeft / kickDuration) : 0; return t*t*t; }
         }
-        public Vector2 KickOffset => kick * KickEnvelope * (ReduceMotion ? ReducedShakeScale : 1f);
+        public Vector2 KickOffset => kick * KickEnvelope * MotionScale;
         public float Zoom => (zoomLeft > 0f ? zoomAmount : 0f)
-            + kickZoom * KickEnvelope * (ReduceMotion ? ReducedShakeScale : 1f);
+            + kickZoom * KickEnvelope * MotionScale;
 
         /// <summary>흔들림과 확대를 멈춘다(라운드·시나리오 시작).</summary>
         public void ResetEffects()
@@ -155,11 +175,13 @@ namespace Knockbox.Presentation
             zoomLeft = Mathf.Max(0f, zoomLeft - dt);
             noiseTime += dt;
             trauma = Mathf.Max(0f, trauma - TraumaDecay * dt);
-            float amount = MaxShake * trauma * trauma * (ReduceMotion ? ReducedShakeScale : 1f);
+            float amount = MaxShake * trauma * trauma * MotionScale;
             float nx = Mathf.PerlinNoise(noiseTime * NoiseFrequency, 0.37f) * 2f - 1f;
             float ny = Mathf.PerlinNoise(0.71f, noiseTime * NoiseFrequency) * 2f - 1f;
             ShakeOffset = new Vector2(nx, ny) * amount + KickOffset;
-            var framed = closeWeight > 0f ? Vector3.Lerp(basePosition, new Vector3(closeCenter.x, closeCenter.y, basePosition.z), closeWeight) : basePosition;
+            // 위치는 화면 크기가 변한 만큼만 옮긴다(크기와 같은 진행, 2026-11-30). 로그 크기 혼합과 위치의 직선 혼합이 어긋나
+            // "이동한 뒤 확대"처럼 보이던 것을, 한 점을 기준으로 한 번에 다가가고 물러나는 움직임으로 맞춘다.
+            var framed = closeWeight > 0f ? Vector3.Lerp(basePosition, new Vector3(closeCenter.x, closeCenter.y, basePosition.z), closeTravel) : basePosition;
             transform.localPosition = framed + (Vector3)ShakeOffset;
             TickLight(dt);
             kickLeft = Mathf.Max(0, kickLeft - dt);
@@ -181,7 +203,7 @@ namespace Knockbox.Presentation
             LightEnvelope(lightAge, out float envelope, out _);
             float x = SoftLimit(lightPosition * envelope, MaxLightSwing);
             float rise = x * x / (2 * LightArcLength);
-            LightOffset = new Vector2(x, SoftLimit(rise, 1.5f)) * (ReduceMotion ? ReducedShakeScale : 1f);
+            LightOffset = new Vector2(x, SoftLimit(rise, 1.5f)) * MotionScale;
         }
 
         static float SoftLimit(float value, float limit) => limit * value / Mathf.Sqrt(limit * limit + value * value);
@@ -211,6 +233,7 @@ namespace Knockbox.Presentation
             float full = size;
             // 근접 구도는 크기 비율(로그)로 섞어 확대 속도가 처음과 끝에서 같게 느껴진다.
             if (closeWeight > 0f) size = Mathf.Exp(Mathf.Lerp(Mathf.Log(size), Mathf.Log(closeSize), closeWeight));
+            closeTravel = closeWeight <= 0f ? 0f : Mathf.Abs(closeSize - full) < 1e-4f ? closeWeight : Mathf.Clamp01((size - full) / (closeSize - full));
             FramingScale = size / Mathf.Max(.01f, full);
             cam.orthographicSize = size * (1f - Zoom);
         }

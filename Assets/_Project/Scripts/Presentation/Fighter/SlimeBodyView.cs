@@ -14,6 +14,10 @@ namespace Knockbox.Presentation
         public bool Hurt;
         /// <summary>표시 전용 시선(카드 무대 등). 0이면 커서·조준·바라보는 쪽을 본다.</summary>
         public Vector2 Gaze;
+        /// <summary>
+        /// 표시 전용 커서 방향(메뉴 화면 공간, 2026-11-30). 입력 조준이 없을 때 경기의 커서 시선과 같은 방식으로 눈만 그쪽을 본다(몸 기울기는 그대로).
+        /// </summary>
+        public Vector2 Cursor;
         /// <summary>표시 전용 기울기(도).</summary>
         public float Lean;
         /// <summary>손에 든 파편의 위치(몸 중심 기준, 없으면 0). 몸을 그쪽으로 늘여 감싼다.</summary>
@@ -504,6 +508,7 @@ namespace Knockbox.Presentation
             bool dazed = f.IsStunned || f.Action == ActionState.KO;
             Vector2 cursor = !dazed && AimDirections.TryGet(movement.Aim, out var cursorDir)
                 ? new Vector2(cursorDir.X, cursorDir.Y) : Vector2.zero;
+            if (!dazed && cursor.sqrMagnitude <= .0001f && style.Cursor.sqrMagnitude > .0001f) cursor = style.Cursor.normalized;
             Vector2 eyeAim = style.Gaze.sqrMagnitude > .0001f ? style.Gaze.normalized
                 : coupled && !holding ? reachDirection
                 : cursor.sqrMagnitude > .0001f ? cursor : facingAim;

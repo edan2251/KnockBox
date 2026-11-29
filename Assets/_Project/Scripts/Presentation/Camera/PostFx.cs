@@ -24,6 +24,8 @@ namespace Knockbox.Presentation
         float pulseAge;
 
         public bool ReduceMotion { get; set; }
+        /// <summary>색수차 펄스 세기 배율(옵션의 번쩍임 단계: 중 0.5, 상 1).</summary>
+        public float Strength { get; set; } = 1f;
 
         /// <summary>후처리 전체를 켜고 끈다(성능 비교·진단용).</summary>
         public bool VolumeEnabled
@@ -85,7 +87,7 @@ namespace Knockbox.Presentation
             if (aberration == null)
                 return;
             pulseAge += dt;
-            aberration.intensity.Override(ReduceMotion ? 0f : Current());
+            aberration.intensity.Override(ReduceMotion ? 0f : Current() * Mathf.Clamp01(Strength));
         }
 
         public void ResetEffects()

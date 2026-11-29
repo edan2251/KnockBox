@@ -192,6 +192,7 @@ namespace Knockbox.Presentation
                 Wide = 1f,
                 Hurt = slimeEyeHurt,
                 Gaze = LookTarget.HasValue ? LookTarget.Value - (Vector2)transform.position : Vector2.zero,
+                Cursor = CursorTarget.HasValue ? CursorTarget.Value - (Vector2)transform.position : Vector2.zero,
                 Lean = stageLean,
                 Carry = carry,
             };
@@ -260,6 +261,11 @@ namespace Knockbox.Presentation
         /// 시뮬레이션 상태가 아니며 ResetPose에서 지운다.
         /// </summary>
         public Vector2? LookTarget { get; set; }
+        /// <summary>
+        /// 표시 전용 마우스 커서 지점(메뉴 화면 공간: 게임 시작·코드로 참가·옵션). 입력 조준이 잠긴 동안에도 경기처럼 눈이 커서를 따라간다.
+        /// LookTarget과 달리 몸을 기울이지 않는다. ResetPose에서 지운다.
+        /// </summary>
+        public Vector2? CursorTarget { get; set; }
         public float StageLean { get; set; }
         public float StageBreath { get; set; }
         float stageLean, breathTime;
@@ -352,6 +358,7 @@ namespace Knockbox.Presentation
             celebrateTime = 0f;
             Celebrating = false;
             LookTarget = null;
+            CursorTarget = null;
             StageLean = stageLean = 0f;
             StageBreath = breathTime = 0f;
             look = Vector2.zero;
@@ -647,6 +654,9 @@ namespace Knockbox.Presentation
         }
 
         /// <summary>코드 참가 미리보기. 다음 Render에서 실제 슬롯 색으로 복원된다.</summary>
+        /// <summary>눈 뜬 정도의 상한(0~1, 표시 전용). 옵션에서 효과음을 끄면 미리보기 선수가 눈을 감는다(2026-11-30). 기본 1.</summary>
+        public float EyeOpenLimit { get; set; } = 1f;
+
         public void SetMenuTint(Color color)
         {
             body.color = color;
@@ -926,6 +936,7 @@ namespace Knockbox.Presentation
             {
                 open = Mathf.Min(open, 0.45f);
             }
+            open = Mathf.Min(open, Mathf.Clamp01(EyeOpenLimit));
             // 슬라임 몸도 같은 깜박임·실눈·찡그림을 쓴다.
             slimeEyeOpen = open;
             slimeEyeHurt = f.IsLaunched || f.Action == ActionState.KO || f.Action == ActionState.Stagger || f.Action == ActionState.Held;

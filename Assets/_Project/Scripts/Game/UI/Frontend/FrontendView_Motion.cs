@@ -162,6 +162,7 @@ namespace Knockbox.Game.UI
                 menuAlpha.interactable = menuAlpha.blocksRaycasts = main && spaceExit != SpaceExit.Practice;
                 lobbyAlpha.interactable = lobbyAlpha.blocksRaycasts = room && !HideRoomPanel;
                 AnimateMenuColumn(main, age);
+                if (Screen == FrontendScreen.Options) AnimateOptions(age);
                 if (ended)
                 {
                     ArrangeEndedRoom();

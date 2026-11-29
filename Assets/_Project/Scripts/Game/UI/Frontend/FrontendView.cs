@@ -325,6 +325,8 @@ namespace Knockbox.Game.UI
             var area=((RectTransform)Canvas.transform).rect.size;
             stage.localScale=Vector3.one*Mathf.Min(area.x/1920f,area.y/1080f);
             AnimateScreen();
+            UpdateOptionsViewport();
+            UpdateMenuCursor();
 
         }
 

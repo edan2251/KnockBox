@@ -84,6 +84,7 @@ namespace Knockbox.Presentation
         float flashAge = 1f;
         bool flashInvert;
         bool flashShown;
+        float flashStrength = 1f;
 
         public int ActiveCount { get; private set; }
 
@@ -319,8 +320,10 @@ namespace Knockbox.Presentation
         }
 
         /// <summary>화면 전체 번쩍임. invert면 먼저 잉크색으로 한 프레임 눌렀다가 흰색 한 프레임(색 반전 느낌, 패링).</summary>
-        public void ScreenFlash(bool invert)
+        /// <summary>화면 전체 번쩍임. strength는 투명도 배율(옵션의 번쩍임 중 단계는 0.5).</summary>
+        public void ScreenFlash(bool invert, float strength = 1f)
         {
+            flashStrength = Mathf.Clamp01(strength);
             flashAge = 0f;
             flashInvert = invert;
             flashShown = false;
@@ -471,7 +474,7 @@ namespace Knockbox.Presentation
                 {
                     bool dark = flashInvert && flashAge < FlashFrame - 1e-4f;
                     var color = dark ? palette.ink : palette.flash;
-                    color.a = dark ? 0.6f : 0.55f;
+                    color.a = (dark ? 0.6f : 0.55f) * flashStrength;
                     flash.color = color;
                     flash.transform.localPosition = cameraCenter;
                 }

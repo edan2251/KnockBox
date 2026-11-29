@@ -4,8 +4,9 @@ using UnityEngine;
 namespace Knockbox.Game
 {
     /// <summary>
-    /// 기본 옵션(2026-11-16 게임 흐름 CP6): 효과음 음량, 화면 모드·해상도, 화면 흔들림·강한 섬광 줄이기. PlayerPrefs에 저장하고 실행 시 되살린다.
-    /// 판정·입력·기록과 무관한 화면·소리 설정이다. 기존 설정 저장소가 없어 새로 둔다(음악·키 재설정·세부 그래픽은 후속 범위).
+    /// 기본 옵션(2026-11-16 게임 흐름 CP6, 2026-11-30 옵션 개편): 효과음 음량, 화면 모드·해상도, 언어, 화면 흔들림·번쩍임 단계.
+    /// PlayerPrefs에 저장하고 실행 시 되살린다. 판정·입력·기록과 무관한 화면·소리 설정이다(음악·키 재설정·번역은 후속 범위).
+    /// 화면 모드·해상도는 옵션의 적용·확인을 거친 뒤에만 SaveDisplay로 저장한다(OptionsSession).
     /// </summary>
     public sealed class GameSettings
     {
@@ -15,13 +16,23 @@ namespace Knockbox.Game
         public const string DefaultNickname = "wombat";
         public const int NicknameMaxLength = 10;
         string nicknameKey = NicknameKeyForBuild(Application.buildGUID);
-        public float Volume = 1f;
+        /// <summary>전체 음량(지금 소리는 효과음뿐). 기본 0.5(2026-11-30 사용자 결정: 100은 너무 큼).</summary>
+        public float Volume = DefaultVolume;
+        public const float DefaultVolume = .5f;
         /// <summary>정리된 닉네임. 비어 있으면 자리 이름(P1/P2)을 쓴다.</summary>
         public string Nickname = DefaultNickname;
         public bool Fullscreen = true;
         /// <summary>0이면 모니터 기본 해상도.</summary>
         public int Width, Height;
-        public bool ReduceShake, ReduceFlash;
+        /// <summary>화면 흔들림·번쩍임 단계: 0 끄기 · 1 하 · 2 중 · 3 상(기본).</summary>
+        public int ShakeLevel = MaxLevel, FlashLevel = MaxLevel;
+        public const int MaxLevel = 3;
+        static readonly float[] ShakeScales = { 0f, .3f, .6f, 1f };
+        public static float ShakeScaleOf(int level) => ShakeScales[Mathf.Clamp(level, 0, MaxLevel)];
+        /// <summary>언어 번호(Languages 순서). 지금은 저장만 하며 화면 글자는 한국어 그대로다(번역은 후속 범위).</summary>
+        public int Language;
+        public static readonly string[] Languages = { "한국어", "English", "日本語", "简体中文" };
+        static readonly string[] LanguageCodes = { "ko", "en", "ja", "zh-Hans" };
 
         public static GameSettings Load() => LoadForBuild(Application.buildGUID);
 
@@ -31,14 +42,24 @@ namespace Knockbox.Game
         static GameSettings LoadForBuild(string buildGuid) => new GameSettings
         {
             nicknameKey = NicknameKeyForBuild(buildGuid),
-            Volume = Mathf.Clamp01(PlayerPrefs.GetFloat(Prefix + "Volume", 1f)),
+            Volume = Mathf.Clamp01(PlayerPrefs.GetFloat(Prefix + "Volume", DefaultVolume)),
             Fullscreen = PlayerPrefs.GetInt(Prefix + "Fullscreen", 1) != 0,
             Width = PlayerPrefs.GetInt(Prefix + "Width", 0),
             Height = PlayerPrefs.GetInt(Prefix + "Height", 0),
-            ReduceShake = PlayerPrefs.GetInt(Prefix + "ReduceShake", 0) != 0,
-            ReduceFlash = PlayerPrefs.GetInt(Prefix + "ReduceFlash", 0) != 0,
+            ShakeLevel = LoadLevel("ShakeLevel", "ReduceShake"),
+            FlashLevel = LoadLevel("FlashLevel", "ReduceFlash"),
+            Language = Mathf.Max(0, System.Array.IndexOf(LanguageCodes, PlayerPrefs.GetString(Prefix + "Language", LanguageCodes[0]))),
             Nickname = CleanNickname(PlayerPrefs.GetString(NicknameKeyForBuild(buildGuid), DefaultNickname)),
         };
+
+        /// <summary>단계 값. 예전 저장값(줄이기 켬/끔)만 있으면 켬은 하, 끔은 상으로 읽는다(예전 키는 지우지 않는다).</summary>
+        static int LoadLevel(string key, string legacyKey)
+            => ResolveLevel(PlayerPrefs.HasKey(Prefix + key) ? PlayerPrefs.GetInt(Prefix + key, MaxLevel) : (int?)null,
+                PlayerPrefs.GetInt(Prefix + legacyKey, 0) != 0);
+
+        /// <summary>저장된 단계가 있으면 그 값(범위 안으로), 없으면 예전 줄이기 켬 → 하, 끔 → 상.</summary>
+        public static int ResolveLevel(int? stored, bool legacyReduce)
+            => stored.HasValue ? Mathf.Clamp(stored.Value, 0, MaxLevel) : legacyReduce ? 1 : MaxLevel;
 
         /// <summary>
         /// 화면에 그대로 써도 되는 닉네임으로 정리한다(입력·저장값·상대가 보낸 값 공통): 글자·숫자·공백과 몇 가지 기호만 남기고
@@ -77,53 +98,69 @@ namespace Knockbox.Game
             PlayerPrefs.Save();
         }
 
+        /// <summary>옵션 전체를 기본값으로(닉네임·언어는 사람이 고른 값이라 그대로). 묶음별 기본값 복원은 아래 메서드.</summary>
+        public void ResetToDefaults() { ResetScreen(); ResetSound(); ResetAccessibility(); }
+        /// <summary>화면 묶음 기본값: 전체 화면·모니터 기본 해상도(언어는 묶음 밖 별도 항목이라 그대로).</summary>
+        public void ResetScreen() { Fullscreen = true; Width = Height = 0; }
+        public void ResetSound() => Volume = DefaultVolume;
+        public void ResetAccessibility() => ShakeLevel = FlashLevel = MaxLevel;
+        public bool ScreenIsDefault => Fullscreen && Width == 0 && Height == 0;
+        public bool SoundIsDefault => Mathf.Approximately(Volume, DefaultVolume);
+        public bool AccessibilityIsDefault => ShakeLevel == MaxLevel && FlashLevel == MaxLevel;
+
+        /// <summary>화면 모드·해상도를 뺀 값을 저장한다(바로 적용되는 옵션).</summary>
         public void Save()
         {
             PlayerPrefs.SetFloat(Prefix + "Volume", Volume);
-            PlayerPrefs.SetInt(Prefix + "Fullscreen", Fullscreen ? 1 : 0);
-            PlayerPrefs.SetInt(Prefix + "Width", Width);
-            PlayerPrefs.SetInt(Prefix + "Height", Height);
-            PlayerPrefs.SetInt(Prefix + "ReduceShake", ReduceShake ? 1 : 0);
-            PlayerPrefs.SetInt(Prefix + "ReduceFlash", ReduceFlash ? 1 : 0);
+            PlayerPrefs.SetInt(Prefix + "ShakeLevel", ShakeLevel);
+            PlayerPrefs.SetInt(Prefix + "FlashLevel", FlashLevel);
+            PlayerPrefs.SetString(Prefix + "Language", LanguageCodes[Mathf.Clamp(Language, 0, LanguageCodes.Length - 1)]);
             PlayerPrefs.Save();
         }
 
-        public void ResetToDefaults()
+        /// <summary>화면 모드·해상도 저장(적용 뒤 새 화면을 유지했을 때만).</summary>
+        public void SaveDisplay()
         {
-            Volume = 1f; Fullscreen = true; Width = Height = 0; ReduceShake = ReduceFlash = false;
+            PlayerPrefs.SetInt(Prefix + "Fullscreen", Fullscreen ? 1 : 0);
+            PlayerPrefs.SetInt(Prefix + "Width", Width);
+            PlayerPrefs.SetInt(Prefix + "Height", Height);
+            PlayerPrefs.Save();
         }
 
         /// <summary>
-        /// 실제 적용. 소리는 AudioListener 전체 음량(지금 소리는 효과음뿐), 흔들림은 F7과 같은 카메라 줄이기, 섬광은 KO 화면 섬광·색수차 펄스.
-        /// 에디터에서는 창 크기를 바꾸지 않는다.
+        /// 실제 적용. 소리는 AudioListener 전체 음량(지금 소리는 효과음뿐), 흔들림은 카메라 흔들림 배율, 번쩍임은 KO 화면 섬광·색수차·빛 번짐.
+        /// 화면 모드·해상도는 ApplyDisplay.
         /// </summary>
         public void Apply(MatchPresenter presenter)
         {
+            ApplyEffects(presenter);
+            ApplyDisplay();
+        }
+
+        public void ApplyEffects(MatchPresenter presenter)
+        {
             AudioListener.volume = Volume;
-            if (presenter != null)
-            {
-                if (presenter.CameraRig != null) presenter.CameraRig.ReduceMotion = ReduceShake;
-                presenter.ReduceFlash = ReduceFlash;
-            }
+            if (presenter == null) return;
+            if (presenter.CameraRig != null) presenter.CameraRig.ShakeScale = ShakeScaleOf(ShakeLevel);
+            presenter.ShakeLevel = ShakeLevel;
+            presenter.FlashLevel = FlashLevel;
+        }
+
+        /// <summary>창 크기·모드를 바꾼다. 에디터에서는 창 크기를 바꾸지 않는다.</summary>
+        public void ApplyDisplay()
+        {
             if (Application.isEditor) return;
             var mode = Fullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
-            var native = Screen.currentResolution;
-            int w = Width > 0 ? Width : native.width, h = Height > 0 ? Height : native.height;
-            Screen.SetResolution(w, h, mode);
+            var size = DisplaySize;
+            Screen.SetResolution(size.x, size.y, mode);
         }
 
-        public void CycleVolume() => Volume = Volume <= .001f ? 1f : Mathf.Max(0f, Mathf.Round((Volume - .2f) * 10f) / 10f);
+        /// <summary>실제로 쓸 해상도(0이면 모니터 기본).</summary>
+        public Vector2Int DisplaySize => Width > 0 && Height > 0 ? new Vector2Int(Width, Height) : NativeSize;
+        public static Vector2Int NativeSize => new Vector2Int(Screen.currentResolution.width, Screen.currentResolution.height);
 
-        public void NextResolution()
-        {
-            var sizes = Resolutions();
-            if (sizes.Count == 0) return;
-            int current = sizes.FindIndex(s => s.x == Width && s.y == Height);
-            var next = sizes[(current + 1) % sizes.Count];
-            Width = next.x; Height = next.y;
-        }
-
-        static List<Vector2Int> Resolutions()
+        /// <summary>옵션 목록에 보일 해상도: 모니터가 알려 주는 크기(가로 1024 이상, 중복 없음)와 지금 크기, 큰 것부터.</summary>
+        public List<Vector2Int> Resolutions()
         {
             var list = new List<Vector2Int>();
             foreach (var r in Screen.resolutions)
@@ -131,25 +168,27 @@ namespace Knockbox.Game
                 var size = new Vector2Int(r.width, r.height);
                 if (size.x >= 1024 && !list.Contains(size)) list.Add(size);
             }
+            foreach (var size in new[] { NativeSize, DisplaySize })
+                if (size.x > 0 && size.y > 0 && !list.Contains(size)) list.Add(size);
+            list.Sort((a, b) => a.x != b.x ? b.x.CompareTo(a.x) : b.y.CompareTo(a.y));
             return list;
         }
 
-        /// <summary>옵션 화면의 버튼 글자(순서: 음량, 화면 모드, 해상도, 흔들림, 섬광, 기본값, 뒤로).</summary>
-        public string[] Labels() => new[]
+        /// <summary>화면 비율 글자(16:9, 16:10, 4:3, 21:9 …). 알려진 비율에 2% 안으로 가까우면 그 이름, 아니면 약분한 값.</summary>
+        public static string RatioLabel(int width, int height)
         {
-            "효과음 음량   " + Mathf.RoundToInt(Volume * 100f) + "%",
-            "화면 모드   " + (Fullscreen ? "전체 화면" : "창 모드"),
-            "해상도   " + (Width > 0 ? Width + " × " + Height : "모니터 기본"),
-            "화면 흔들림 줄이기   " + (ReduceShake ? "켬" : "끔"),
-            "강한 섬광 줄이기   " + (ReduceFlash ? "켬" : "끔"),
-            "기본값으로 되돌리기",
-            "뒤로",
-        };
+            if (width <= 0 || height <= 0) return "";
+            float r = width / (float)height;
+            foreach (var (name, value) in KnownRatios)
+                if (Mathf.Abs(r / value - 1f) < .02f) return name;
+            int a = width, b = height;
+            while (b != 0) { int t = a % b; a = b; b = t; }
+            return width / a + ":" + height / a;
+        }
 
-        public const string ControlsGuide =
-            "조작   이동 A / D · 점프 Space · 조준 마우스\n" +
-            "펀치 왼쪽 클릭 · 몸통 박치기 왼쪽 길게 눌렀다 놓기\n" +
-            "잡기 오른쪽 클릭 · 잡은 상대 던지기 왼쪽 클릭\n" +
-            "준비·다시하기 R 또는 O · 나가기 X · 메뉴 Esc";
+        static readonly (string, float)[] KnownRatios =
+        {
+            ("16:9", 16f / 9f), ("16:10", 1.6f), ("4:3", 4f / 3f), ("5:4", 1.25f), ("3:2", 1.5f), ("21:9", 64f / 27f), ("32:9", 32f / 9f),
+        };
     }
 }

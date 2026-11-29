@@ -32,13 +32,17 @@ namespace Knockbox.Game.UI
         float peerLeftAt = -10;
         float endedAt = -1;
         bool resultsPreviewPending;
-        // 옵션(CP6): 메인 메뉴에서 열고 닫는다. 값은 누를 때마다 바로 적용·저장한다.
+        // 옵션(CP6, 2026-11-30 개편): 메인 메뉴에서 열고 닫는다. 값 변경·화면 적용 확인은 OptionsSession이 맡는다.
+        // 옵션 동안에도 메인 화면 공간(혼자 로비 월드)을 열어 오른쪽 미리보기에 그린다.
         bool optionsOpen;
         GameSettings settings;
+        OptionsSession options;
         // 메인 화면의 로비 공간(2026-11-21): 게임 시작 메뉴·코드 입력·방 만들기 대기 동안 여는 혼자 로비 월드(기록·전송 없음, 조작 잠김).
         // 방을 만들면 이 월드가 그대로 방장의 혼자 로비가 된다(OnlineMatch가 이어 감). 로비 맵이 없는 설정(Sandbox 등)은 열지 않는다.
         SimWorld spaceWorld;
         bool spaceAvailable;
+        // 옵션 미리보기로 연 공간: 옵션을 떠나면 퇴장 연출 없이 바로 닫는다(미리보기 텍스처가 사라진 뒤 장면이 화면 전체로 한 번 보이지 않게).
+        bool spaceForOptions;
         // 뒤로로 공간이 닫히는 중에 연습을 누르면(빠른 반복) 다 닫힌 뒤 바로 연습을 시작한다.
         bool practiceQueued;
         // Esc로 멈춘 연습 월드(같은 월드일 때만 Esc로 이어 간다).
@@ -76,9 +80,11 @@ namespace Knockbox.Game.UI
             View.Surrender+=()=>{if(online.Active)online.RequestMatchCommand(MatchCommand.Surrender);else runner.RequestMatchCommand(MatchCommand.Surrender);};
             View.LeaveMatch+=()=>{if(online.Active)online.RequestMatchCommand(MatchCommand.Leave);else lobby.CancelAndOpen();};
             View.Quit+=QuitGame;
-            View.Options+=()=>{optionsOpen=true;View.SetOptionLabels(settings.Labels(),GameSettings.ControlsGuide);};
-            View.OptionPressed+=PressOption;
             settings=GameSettings.Load();settings.Apply(presenter);
+            options=new OptionsSession(settings,presenter);
+            View.Options+=()=>{optionsOpen=true;options.Open();View.BindOptionsSession(options);};
+            View.OptionsBack+=OptionsBack;
+            View.OptionsPreviewPlay+=PlayOptionsPreview;
             View.NicknameEdited+=value=>{settings.SaveNickname(value);View.Nickname=settings.Nickname;online.LocalName=settings.Nickname;};
             View.Nickname=settings.Nickname;
             spaceAvailable=!runner.IsAuthoringPreview && runner.CreateConfig().Match.LobbySpace;
@@ -178,17 +184,20 @@ namespace Knockbox.Game.UI
             }
             // 참가가 안 되었으면(코드 오류·연결 실패·돌아가기) 같은 장면에 선수를 다시 떨어뜨린다.
             if(spaceWorld!=null && View.SpaceFighterAway && !online.Active && !lobby.Busy) RedropSpace();
-            bool want=spaceAvailable && !online.Active && !lobby.Reopening && lobby.IsOpen && !optionsOpen
-                && ((View.Screen==FrontendScreen.Main && View.StartMenuOpen) || View.Screen==FrontendScreen.Join || View.Screen==FrontendScreen.Waiting);
+            bool want=spaceAvailable && !online.Active && !lobby.Reopening && lobby.IsOpen
+                && ((View.Screen==FrontendScreen.Main && View.StartMenuOpen && !optionsOpen) || View.Screen==FrontendScreen.Join || View.Screen==FrontendScreen.Waiting
+                    || (View.Screen==FrontendScreen.Options && optionsOpen));
             if(spaceWorld==null && want && !View.SpaceExiting)
             {
                 // 게임 시작 메뉴에서 연 공간만 빨리 떨어지는 설정을 쓴다. 방 만들기 대기·코드 입력에서 연 공간은 방장 혼자 로비로
                 // 이어질 수 있으므로 Main 설정 그대로다(온라인으로 이어지는 월드에 다른 설정이 섞이지 않게).
-                var config=View.Screen==FrontendScreen.Main?SpaceConfig():runner.CreateConfig();
+                var config=View.Screen==FrontendScreen.Main||View.Screen==FrontendScreen.Options?SpaceConfig():runner.CreateConfig();
                 runner.KeepLobbySceneOnNextBegin=false;
                 runner.StartSoloLobby(config,runner.PrepareMatchArenas(config),(uint)System.Environment.TickCount|1u);
                 spaceWorld=runner.World;
+                spaceForOptions=View.Screen==FrontendScreen.Options;
             }
+            else if(spaceWorld!=null && !want && !online.Active && spaceForOptions){ReleaseSpace();runner.StartNewMatch();runner.Running=false;}
             else if(spaceWorld!=null && !want && !online.Active && !View.SpaceExiting) View.BeginSpaceExit(FrontendView.SpaceExit.Back);
             View.MenuSpaceActive=spaceWorld!=null;
             // 열려 있는 동안 월드는 계속 돈다(코드 입력에서 돌아가기가 멈춰도 다시 돈다). 닫는 동안은 멈춘 그림에서 퇴장만 그린다.
@@ -198,6 +207,7 @@ namespace Knockbox.Game.UI
         void ReleaseSpace()
         {
             spaceWorld=null;
+            spaceForOptions=false;
             joinQueued=false;
             practiceQueued=false;
             View.SpaceFighterAway=false;
@@ -218,20 +228,25 @@ namespace Knockbox.Game.UI
             View.Points?.SetNames(presenter.PlayerName(0),presenter.PlayerName(1));
         }
 
-        void PressOption(int index)
+        /// <summary>옵션의 Esc·"[Esc] 뒤로": 열린 목록 닫기 → 적용 확인 중이면 이전 화면으로 → 옵션 닫기.</summary>
+        void OptionsBack()
         {
-            switch(index)
-            {
-                case 0: settings.CycleVolume(); break;
-                case 1: settings.Fullscreen=!settings.Fullscreen; break;
-                case 2: settings.NextResolution(); break;
-                case 3: settings.ReduceShake=!settings.ReduceShake; break;
-                case 4: settings.ReduceFlash=!settings.ReduceFlash; break;
-                case 5: settings.ResetToDefaults(); break;
-                case FrontendView.OptionBack: optionsOpen=false; return;
-            }
-            settings.Apply(presenter);settings.Save();
-            View.SetOptionLabels(settings.Labels(),GameSettings.ControlsGuide);
+            if(!optionsOpen) return;
+            if(!View.OptionsEscape()) CloseOptions();
+        }
+
+        /// <summary>옵션을 닫는다: 확인 중인 화면은 이전 값으로, 적용 안 한 값은 버린다. 공간은 메인 첫 화면으로 돌아가며 닫힌다.</summary>
+        void CloseOptions()
+        {
+            options.Close();
+            optionsOpen=false;
+        }
+
+        /// <summary>접근성 재생: 미리보기 장면의 선수 자리에 KO와 같은 화면 효과를 지금 단계로 한 번(그림·소리만).</summary>
+        void PlayOptionsPreview()
+        {
+            if(spaceWorld==null || runner.World!=spaceWorld || View.SpaceExiting) return;
+            presenter.PreviewImpact(presenter.Fighter(0).BodyCenter);
         }
 
         /// <summary>게임 종료: 온라인 방에 있으면 먼저 나간다. 에디터에서는 Play를 끝낸다.</summary>
@@ -355,7 +370,7 @@ namespace Knockbox.Game.UI
             bool roomLobby=View.Screen==FrontendScreen.Lobby && (online.Active||lobby.Reopening) && !online.Ended;
             // 결과 공간의 나가기도 Esc(2026-11-20: 화면 한쪽의 "[Esc] 나가기"). 기존 결과 공간 나가기(X)와 같은 동작이다.
             // 닉네임을 고치는 중의 Esc는 고치기만 취소한다(입력칸이 처리, 메뉴는 움직이지 않음).
-            bool escape=keyboard!=null && keyboard.escapeKey.wasPressedThisFrame && !View.NameInputBusy;
+            bool escape=keyboard!=null && keyboard.escapeKey.wasPressedThisFrame && !View.NameInputBusy && !View.OptionsInputBusy;
 #if UNITY_EDITOR
             if (escape && runner.IsAuthoringPreview) { runner.ExitAuthoringPreview(); return; }
             if (runner.IsAuthoringRehearsal && runner.World.InLobby && !runner.IsReadyToggled(1))
@@ -370,7 +385,7 @@ namespace Knockbox.Game.UI
             }
             else if(escape && !online.Active)
             {
-                if(optionsOpen) optionsOpen=false;
+                if(optionsOpen) OptionsBack();
                 else if(View.CurrentSpaceExit==FrontendView.SpaceExit.Practice) {}
                 else if(joinEntry||createEntry||lobby.Busy) {joinQueued=false;joinEntry=false;createEntry=false;lobby.CancelAndOpen();}
                 else if(View.Screen==FrontendScreen.Main&&View.StartMenuOpen) View.SetMenuPage(false);
@@ -383,7 +398,7 @@ namespace Knockbox.Game.UI
             if(joinEntry && View.CodeSubmitPressed && !View.NameInputBusy && !lobby.Busy && !online.Active)Join();
             if((View.Screen==FrontendScreen.Podium||View.Screen==FrontendScreen.Lobby) && keyboard!=null && keyboard.rKey.wasPressedThisFrame)TogglePodiumReady();
             ReturnToMainAfterSessionEnded();
-            if(!lobby.IsOpen||online.Active)optionsOpen=false;
+            if(optionsOpen && (!lobby.IsOpen||online.Active))CloseOptions();
             UpdateMenuSpace();
             int slot=runner.LocalPlayerSlot;
             if(slot!=shownSlot){shownSlot=slot;View.SetLocalSlot(slot);}
