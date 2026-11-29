@@ -90,7 +90,8 @@ namespace Knockbox.Simulation
             if (!f.InMovementState)
             {
                 IntegrateCombatState(ref f, config, moveX, moveY, jumpHeld, (pressed & InputButtons.Jump) != 0);
-                TerrainCollision.Move(ref f.Position, ref f.Velocity, config.HalfBody, arena, m.SubstepMaxDistance, ref scratch.Contacts);
+                TerrainCollision.Move(ref f.Position, ref f.Velocity, config.HalfBody, arena, m.SubstepMaxDistance, ref scratch.Contacts,
+                    includeBoundaryTouch: config.Rules.ReleaseGrabAtBoundary && f.Action == ActionState.Holding);
                 return;
             }
 
@@ -770,7 +771,7 @@ namespace Knockbox.Simulation
                 return;
 
             bool bounced = false;
-            if (contacts.BoundaryX != 0 || contacts.BoundaryY != 0)
+            if (contacts.HitBoundary)
             {
                 BoundaryHit(ref f, contacts, config, index, tick, events);
                 dashing = false;
@@ -1041,10 +1042,34 @@ namespace Knockbox.Simulation
             return false;
         }
 
+        /// <summary>잡은 쪽의 이동을 따라가던 몸이 실제 경계에 닿으면 그 자리와 충돌을 기록한다. 조준에 따른 자리 탐색은 제외한다.</summary>
+        internal static void MoveCarriedFighterToBoundary(ref FighterState f, Vec2 displacement, SimConfig config, ArenaDef arena, ref MoveContacts contacts)
+        {
+            if (contacts.HitBoundary || displacement.LengthSquared == 0f)
+                return;
+            float half = config.HalfBody;
+            var target = f.Position + displacement;
+            if (SimMath.Abs(target.X) < arena.BoundaryHalfWidth - half - TerrainCollision.Epsilon
+                && SimMath.Abs(target.Y) < arena.BoundaryHalfHeight - half - TerrainCollision.Epsilon)
+                return;
+
+            int gravity = config.Combat.Body.SurfaceMode == 2 ? f.GravityDir : 0;
+            var position = SpiderMovement.ToLocal(f.Position, gravity);
+            var velocity = SpiderMovement.ToLocal(displacement, gravity) * (1f / SimConfig.Dt);
+            MoveContacts carried = default;
+            TerrainCollision.Move(ref position, ref velocity, half, arena.Rotated(gravity), config.Movement.SubstepMaxDistance,
+                ref carried, includeBoundaryTouch: true);
+            if (!carried.HitBoundary)
+                return;
+
+            contacts = carried;
+            f.Position = SpiderMovement.ToWorld(position, gravity);
+            f.Velocity = SpiderMovement.ToWorld(velocity, gravity);
+        }
+
         /// <summary>
-        /// 경계 튕김(03-combat.md 3절, CR-002): 피해 clamp(round(4 + 법선 속도 × 0.35), 4, 15), 법선 속도를 반사해 × 1.1(안쪽으로 최소 14),
-        /// 경직 14, 히트스탑 5, 면역 45틱. 면역 중에는 피해 없이 반사 × 0.5. 가드·패링은 적용하지 않는다.
-        /// 잡고 있거나 잡힌 동안은 피해 없이 멈추기만 한다. 공중 점프·대시는 회복한다(아래 경계에서 빠져나올 수 있게, S-114).
+        /// 경계 튕김(CR-002). 새 경기는 이 단계 전에 잡기를 풀어 기존 피해와 튕김을 적용한다.
+        /// 이전 저장 기록의 잡기 중 접촉은 충돌 방향 속도를 멈추는 데서 끝난다.
         /// </summary>
         static void BoundaryHit(ref FighterState f, in MoveContacts contacts, SimConfig config, int index, int tick, SimEventBuffer events)
         {
@@ -1094,7 +1119,9 @@ namespace Knockbox.Simulation
 
         /// <summary>
         /// 경계 구조 튕김(2026-11-26, CombatParams.Rescue). 위 경계: 피해 없이 아래로 부드럽게. 좌우·아래: 고정 피해(면역 중 0), 짧은 히트스탑,
-        /// 일정한 속도로 위로(좌우는 안쪽으로 조금) 띄우고 곧바로 공중 조작(경직 없음, 공중 점프·대시 회복, 점프 끊기 중력 없음).
+        /// 닿은 경계의 반대쪽으로 일정한 속도로 튕기고 곧바로 공중 조작(경직 없음, 공중 점프·대시 회복, 점프 끊기 중력 없음).
+        /// 아래는 위로 PopSpeed, 좌우는 안쪽으로 InwardSpeed(+ 살짝 위로 SideLiftSpeed, 2026-11-28 사용자 요청: 예전에는 좌우도 위로 띄웠다).
+        /// 모서리는 가로는 안쪽, 세로는 아래 모서리면 위로·위 모서리면 아래로.
         /// </summary>
         static void RescuePop(ref FighterState f, in MoveContacts contacts, Vec2 point, Vec2 normal, SimConfig config, int index, int tick, SimEventBuffer events)
         {
@@ -1109,7 +1136,9 @@ namespace Knockbox.Simulation
             }
             bool immune = f.BoundaryImmunityTicks > 0;
             float vx = contacts.BoundaryX != 0 ? -contacts.BoundaryX * r.InwardSpeed : f.Velocity.X * 0.3f;
-            f.Velocity = new Vec2(vx, r.PopSpeed);
+            float vy = contacts.BoundaryY < 0 || contacts.BoundaryX == 0 ? r.PopSpeed
+                : contacts.BoundaryY > 0 ? SimMath.Min(f.Velocity.Y, -r.TopPushSpeed) : r.SideLiftSpeed;
+            f.Velocity = new Vec2(vx, vy);
             int damage = 0;
             if (!immune)
             {

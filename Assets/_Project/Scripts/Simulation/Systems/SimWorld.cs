@@ -287,12 +287,15 @@ namespace Knockbox.Simulation
                             || s.Fighter1.Action == ActionState.Holding || s.Fighter1.Action == ActionState.Held;
             if (interact && !attached)
                 FighterPush.Resolve(ref s.Fighter0, ref s.Fighter1, prev0, prev1, frozen0, frozen1, Config, Arena);
-            if (!frozen0)
+            // 두 접촉을 잡기가 풀리기 전에 확정해, 동시에 닿으면 각자 기존 경계 판정을 받는다.
+            bool releasedAtBoundary = interact && attached && Config.Rules.ReleaseGrabAtBoundary && Arena.HasBoundary
+                && ReleaseGrabAtBoundary(ref s, prev0.Position, prev1.Position, ref scratch0.Contacts, ref scratch1.Contacts);
+            if (!frozen0 || (releasedAtBoundary && scratch0.Contacts.HitBoundary))
                 FighterMovement.ResolveContacts(ref s.Fighter0, s.Fighter1, scratch0, Config, Arena, 0, s.Tick, Events);
-            if (!frozen1)
+            if (!frozen1 || (releasedAtBoundary && scratch1.Contacts.HitBoundary))
                 FighterMovement.ResolveContacts(ref s.Fighter1, s.Fighter0, scratch1, Config, Arena, 1, s.Tick, Events);
 
-            if (interact)
+            if (interact && !releasedAtBoundary)
                 FighterCombat.ResolveInteractions(ref s.Fighter0, ref s.Fighter1, frozen0, frozen1, contact, Config, Arena, s.Tick, Events);
             BrawlWeapons.AfterCombat(ref s, Config, Arena, frozen0, frozen1, prev0, prev1, Events);
             TerrainDestruction.AfterFighters(ref s, prev0, prev1, Config, Arena, Events);
@@ -300,6 +303,32 @@ namespace Knockbox.Simulation
             FighterCombat.ReleaseOrphanHold(ref s.Fighter1, s.Fighter0, 1, s.Tick, Events);
             FighterCombat.SettleThrowDamage(ref s.Fighter0, 0, s.Tick, Events);
             FighterCombat.SettleThrowDamage(ref s.Fighter1, 1, s.Tick, Events);
+        }
+
+        bool ReleaseGrabAtBoundary(ref SimState s, Vec2 previous0, Vec2 previous1, ref MoveContacts contacts0, ref MoveContacts contacts1)
+        {
+            if (s.Fighter0.Action == ActionState.Holding && s.Fighter1.Action == ActionState.Held)
+                return ReleaseGrabAtBoundary(ref s.Fighter0, ref s.Fighter1, s.Fighter0.Position - previous0, contacts0, ref contacts1, 1, s.Tick);
+            if (s.Fighter1.Action == ActionState.Holding && s.Fighter0.Action == ActionState.Held)
+                return ReleaseGrabAtBoundary(ref s.Fighter1, ref s.Fighter0, s.Fighter1.Position - previous1, contacts1, ref contacts0, 0, s.Tick);
+            return false;
+        }
+
+        bool ReleaseGrabAtBoundary(ref FighterState holder, ref FighterState held, Vec2 displacement,
+            in MoveContacts holderContacts, ref MoveContacts heldContacts, int heldIndex, int tick)
+        {
+            if (Config.Combat.Body.Enabled)
+                FighterMovement.MoveCarriedFighterToBoundary(ref held, displacement, Config, Arena, ref heldContacts);
+            if (!holderContacts.HitBoundary && !heldContacts.HitBoundary)
+                return false;
+
+            var heldVelocity = held.Velocity;
+            holder.ThrowPending = false;
+            holder.RestartAction(ActionState.Airborne);
+            FighterCombat.ReleaseOrphanHold(ref held, holder, heldIndex, tick, Events);
+            if (heldContacts.HitBoundary)
+                held.Velocity = heldVelocity;
+            return true;
         }
 
         void StepFighter(ref FighterState f, in InputFrame input, int index, int tick, BrawlWeaponKind heldWeapon, out MovementScratch scratch)

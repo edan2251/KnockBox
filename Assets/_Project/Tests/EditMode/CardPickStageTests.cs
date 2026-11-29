@@ -243,13 +243,14 @@ namespace Knockbox.Tests.EditMode
             Assert.That(CardPickEntrance.ExitLight(.27f), Is.GreaterThan(.1f).And.LessThan(.9f));
             Assert.AreEqual(0, CardPickEntrance.ExitLight(.6f), 1e-4f);
             // 일반 라운드: KO 퇴장 중 서서히 꺼지고, 라운드 사이·재구성 동안 꺼져 있다가 GO에서 켜진다.
-            Assert.AreEqual(1, FrontendView.RoundLight(MatchPhase.KO, true, true, 0, false), 1e-4f);
-            Assert.That(FrontendView.RoundLight(MatchPhase.KO, true, true, .27f, false), Is.GreaterThan(.1f).And.LessThan(.9f));
-            Assert.AreEqual(0, FrontendView.RoundLight(MatchPhase.KO, true, true, .6f, false), 1e-4f, "옛 배경이 다 꺼지기 전에 조명이 먼저 꺼진다");
-            Assert.AreEqual(0, FrontendView.RoundLight(MatchPhase.RoundTransition, true, true, 1, false));
-            Assert.AreEqual(0, FrontendView.RoundLight(MatchPhase.Countdown, true, false, 0, false), "재구성 동안 꺼짐(새 맵이 켜진 채 나타나지 않음)");
-            Assert.AreEqual(1, FrontendView.RoundLight(MatchPhase.Countdown, true, true, 0, false), "GO");
-            Assert.AreEqual(1, FrontendView.RoundLight(MatchPhase.KO, true, true, .8f, true), "기존 카드 화면은 배경과 조명을 유지");
+            Assert.AreEqual(1, FrontendView.RoundLight(MatchPhase.KO, true, 1f, 0, false), 1e-4f);
+            Assert.That(FrontendView.RoundLight(MatchPhase.KO, true, 1f, .27f, false), Is.GreaterThan(.1f).And.LessThan(.9f));
+            Assert.AreEqual(0, FrontendView.RoundLight(MatchPhase.KO, true, 1f, .6f, false), 1e-4f, "옛 배경이 다 꺼지기 전에 조명이 먼저 꺼진다");
+            Assert.AreEqual(0, FrontendView.RoundLight(MatchPhase.RoundTransition, true, 1f, 1, false));
+            Assert.AreEqual(0, FrontendView.RoundLight(MatchPhase.Countdown, true, 0f, 0, false), "맵이 들어오기 전에는 조명이 꺼져 있다");
+            Assert.That(FrontendView.RoundLight(MatchPhase.Countdown, true, .45f, 0, false), Is.InRange(.49f, .51f));
+            Assert.AreEqual(1, FrontendView.RoundLight(MatchPhase.Countdown, true, .94f, 0, false), "벽이 자리 잡을 때 조명이 안정된다");
+            Assert.AreEqual(1, FrontendView.RoundLight(MatchPhase.KO, true, 1f, .8f, true), "기존 카드 화면은 배경과 조명을 유지");
             Assert.AreEqual(0, e.Light(e.LightAt(3) - .01f, 3, out _), 1e-4f, "비석이 다 설 때까지 어둡다");
             Assert.AreEqual(1, e.Light(e.LightAt(3), 3, out float pulse), 1e-4f, "팍 켜진다"); Assert.AreEqual(0, pulse, 1e-4f);
             // 등장부터 플레이어 색으로 다 덮여 있고 내용은 비어 있다.

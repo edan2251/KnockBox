@@ -62,7 +62,7 @@ namespace Knockbox.Game.UI
             if (resultsExitHint != null) resultsExitHint.gameObject.SetActive(false);
         }
 
-        void HideResultSign()
+        internal void HideResultSign()
         {
             resultSign?.Hide();
             if (motionPresenter != null) motionPresenter.ClearMovingTerrainShadow();
@@ -91,7 +91,8 @@ namespace Knockbox.Game.UI
             startCue.gameObject.SetActive(false);
             // 선수는 자기 낙하 틱 전에는 보이지 않는다(머리 위 표시·그림자도). 조작이 풀린 뒤에는 결과 공간 기본 동작(KO 재등장 등).
             float scale0 = open || tick >= drop0 ? 1 : 0, scale1 = open || tick >= drop1 ? 1 : 0;
-            motionPresenter.PresentFrontendStage(build, true, Out(build), scale0, scale1, 0, open, lit ? 1f : 0f, false, false);
+            motionPresenter.PresentFrontendStage(build, true, Out(build), scale0, scale1, 0, open, lit ? 1f : 0f,
+                false, false, animateFreeSpaceBoundary: true);
             motionPresenter.Background.SetRoundLightPulse(lit ? (tick - CardCollectionRules.RebuildTicks) / 60f : -1);
             PresentCeremonyPodium(map, tick, s);
             if (!open)

@@ -365,6 +365,8 @@ namespace Knockbox.Simulation
             v.Value("GuardEnabled", false); // 기록 호환용 고정값
             v.Value(nameof(GrabEnabled), GrabEnabled);
             v.Value("EnergyEnabled", false); // 기록 호환용 고정값
+            if (Rules.ReleaseGrabAtBoundary)
+                v.Value(nameof(Rules.ReleaseGrabAtBoundary), true);
         }
     }
 }

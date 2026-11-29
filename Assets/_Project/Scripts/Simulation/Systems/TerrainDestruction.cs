@@ -1680,7 +1680,8 @@ namespace Knockbox.Simulation
                     Park(ref s, i, config, arena);
                     continue;
                 }
-                if (arena.HasBoundary && TouchesBoundary(body.Position, FragmentRadius(f) + 0.1f, arena))
+                // 2026-11-28: 구조물이 밖으로 날아가는 경기(Rescue.ObjectsLeave)는 경계에서 부스러지지 않고 그대로 날아가 위에서 거둔다.
+                if (arena.HasBoundary && !config.Combat.Rescue.ObjectsLeave && TouchesBoundary(body.Position, FragmentRadius(f) + 0.1f, arena))
                 {
                     // 2026-11-26: 경계(경기장 끝)에 닿은 조각은 부스러져 사라진다. 바깥 테두리를 뚫은 틈에 조각이 쌓여
                     // 몸이 경계까지 못 가고 막히지 않게 한다(뚫고 나간 몸은 경계에 부딪혀 피해를 입고 튕겨 들어온다).
@@ -1746,7 +1747,8 @@ namespace Knockbox.Simulation
                         break;
                     }
                 }
-                end = TerrainCollision.OverlapsSolid(at, r, arena) || (arena.HasBoundary && TouchesBoundary(at, r, arena)) || TouchesProp(s, arena, self, at, r);
+                end = TerrainCollision.OverlapsSolid(at, r, arena) || (arena.HasBoundary && !config.Combat.Rescue.ObjectsLeave && TouchesBoundary(at, r, arena))
+                    || TouchesProp(s, arena, self, at, r);
             }
             if (!end)
             {

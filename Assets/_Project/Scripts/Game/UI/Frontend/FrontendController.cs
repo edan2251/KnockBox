@@ -42,7 +42,6 @@ namespace Knockbox.Game.UI
         // 뒤로로 공간이 닫히는 중에 연습을 누르면(빠른 반복) 다 닫힌 뒤 바로 연습을 시작한다.
         bool practiceQueued;
         // Esc로 멈춘 연습 월드(같은 월드일 때만 Esc로 이어 간다).
-        SimWorld pausedPractice;
         [field: SerializeField] public FrontendView View { get; private set; }
         public static bool UseFrontendForThisRun => !Application.isBatchMode
             && !AutoPlayDebug.HasArg(ReplayCheck.Arg) && !AutoPlayDebug.HasArg("-autobots");
@@ -65,6 +64,8 @@ namespace Knockbox.Game.UI
 #if UNITY_EDITOR
                 if (runner.IsAuthoringPreview) { runner.ExitAuthoringPreview(); return; }
 #endif
+                if (runner.World?.InFreeSpace == true && (View.Screen == FrontendScreen.Lobby || View.Screen == FrontendScreen.Podium))
+                    presenter.BeginFreeSpaceExit();
                 joinQueued=false;joinEntry=false;createEntry=false;lobby.CancelAndOpen();
             };
             View.CopyCode+=()=>GUIUtility.systemCopyBuffer=lobby.RoomCode;
@@ -330,6 +331,13 @@ namespace Knockbox.Game.UI
         /// <summary>연결이 로비(혼자·공유 로비 또는 퇴장 전환)에서 끝났는지.</summary>
         bool EndedInLobby => online.Ended && runner.World != null && (runner.World.InLobby || runner.World.InLobbyExit);
 
+        void LeaveFreeSpace()
+        {
+            presenter.BeginFreeSpaceExit();
+            joinEntry = createEntry = false;
+            lobby.CancelAndOpen();
+        }
+
         void Update()
         {
             if(View==null || runner.World==null)return;
@@ -355,10 +363,10 @@ namespace Knockbox.Game.UI
 #endif
             if(escape && battleMenu) View.SetEscapeMenu(!View.EscapeMenuOpen);
             else if(escape && View.Screen==FrontendScreen.Podium && !online.Ended)
-            {joinEntry=false;createEntry=false;lobby.CancelAndOpen();}
+                LeaveFreeSpace();
             else if(escape && roomLobby)
             {
-                if(!runner.World.InLobbyExit && !runner.FrontendWorld.InLobbyExit){joinEntry=false;createEntry=false;lobby.CancelAndOpen();}
+                if(!runner.World.InLobbyExit && !runner.FrontendWorld.InLobbyExit) LeaveFreeSpace();
             }
             else if(escape && !online.Active)
             {
@@ -366,13 +374,11 @@ namespace Knockbox.Game.UI
                 else if(View.CurrentSpaceExit==FrontendView.SpaceExit.Practice) {}
                 else if(joinEntry||createEntry||lobby.Busy) {joinQueued=false;joinEntry=false;createEntry=false;lobby.CancelAndOpen();}
                 else if(View.Screen==FrontendScreen.Main&&View.StartMenuOpen) View.SetMenuPage(false);
-                // 연습 중 Esc는 메뉴(일시정지)를 열고, 그렇게 멈춘 연습만 메뉴에서 Esc로 다시 이어 간다. 처음 켠 메인 화면의 Esc는
-                // 아무것도 하지 않는다(2026-11-21: 숨은 연습 월드가 바로 시작되던 문제). 메인 화면 공간이 있는 동안도 마찬가지.
-                else if(spaceWorld==null && !View.SpaceExiting)
-                {
-                    if(!lobby.IsOpen){pausedPractice=runner.World;lobby.TogglePracticeMenu();}
-                    else if(pausedPractice!=null && runner.World==pausedPractice){pausedPractice=null;lobby.TogglePracticeMenu();}
-                }
+                // 연습 중 Esc는 메인 화면(메뉴)으로 나간다. 메인 화면의 Esc는 언제나 아무것도 하지 않는다: 처음 켠 화면(2026-11-21: 숨은 연습 월드가
+                // 바로 시작되던 문제)도, 연습에서 나온 화면도 마찬가지다(2026-11-28 사용자 요청: 메인에서 Esc를 누르면 방금 나온 연습으로 되돌아가던 것을
+                // 버그로 판단). 연습은 메뉴의 연습으로 다시 시작한다. 메인 화면 공간이 있는 동안도 마찬가지.
+                else if(spaceWorld==null && !View.SpaceExiting && !lobby.IsOpen)
+                    lobby.TogglePracticeMenu();
             }
             if(joinEntry && View.CodeSubmitPressed && !View.NameInputBusy && !lobby.Busy && !online.Active)Join();
             if((View.Screen==FrontendScreen.Podium||View.Screen==FrontendScreen.Lobby) && keyboard!=null && keyboard.rKey.wasPressedThisFrame)TogglePodiumReady();

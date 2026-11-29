@@ -205,7 +205,7 @@ namespace Knockbox.Simulation
 
     /// <summary>
     /// 경계 구조 튕김(2026-11-26 Rescue Pop): 경기장 밖으로 나가면 속도와 상관없는 고정 피해 Damage, 짧은 히트스탑 Hitstop만(경직 없음),
-    /// 좌우·아래 경계는 일정한 속도 PopSpeed로 위로 띄우고(좌우는 안쪽으로 InwardSpeed) 곧바로 공중 조작(공중 점프·대시 회복), 피해 면역 ImmunityTicks,
+    /// 아래 경계는 일정한 속도 PopSpeed로 위로, 좌우 경계는 안쪽으로 InwardSpeed(+ 살짝 위로 SideLiftSpeed, 2026-11-28) 튕기고 곧바로 공중 조작(공중 점프·대시 회복), 피해 면역 ImmunityTicks,
     /// 면역 중 다시 닿으면 피해 없이 다시 띄움. 위 경계는 피해 없이 TopPushSpeed로 부드럽게 밀어 내린다. 켜지면(파괴 지형 경기) 기존 경계 튕김 대신 쓴다.
     /// 꺼져 있으면(기본) 설정 체크섬에 들어가지 않는다.
     /// </summary>
@@ -215,8 +215,16 @@ namespace Knockbox.Simulation
         public bool Enabled;
         public int Damage;
         public float PopSpeed;
+        /// <summary>좌우 경계에서 안쪽으로 튕기는 가로 속도(2026-11-28: 6 → 18, 아래 경계의 PopSpeed 높이와 비슷한 거리를 날아간다).</summary>
         public float InwardSpeed;
         public float TopPushSpeed;
+        /// <summary>좌우 경계에서 튕길 때 함께 주는 작은 위쪽 속도(바로 떨어지지 않고 살짝 호를 그리게, 2026-11-28).</summary>
+        public float SideLiftSpeed;
+        /// <summary>
+        /// 구조물(물리 상자·연결된 상자)과 지형 조각은 경계에 막히거나 부스러지지 않고 경기장 밖으로 날아간다(2026-11-28 사용자 요청).
+        /// 경기장 끝에서 ObjectExitMargin 넘게 옆·아래로 나간 몸은 거둔다(PropPhysics.RetireOutside, 조각은 TerrainDestruction이 거둠). 위로 나간 몸은 중력으로 돌아온다.
+        /// </summary>
+        public bool ObjectsLeave;
         public int Hitstop;
         public int ImmunityTicks;
 
@@ -225,8 +233,10 @@ namespace Knockbox.Simulation
             Enabled = true,
             Damage = 5,
             PopSpeed = 28f,
-            InwardSpeed = 6f,
+            InwardSpeed = 18f,
             TopPushSpeed = 6f,
+            SideLiftSpeed = 8f,
+            ObjectsLeave = true,
             Hitstop = 4,
             ImmunityTicks = 60,
         };
@@ -238,6 +248,8 @@ namespace Knockbox.Simulation
             v.Value(nameof(PopSpeed), PopSpeed);
             v.Value(nameof(InwardSpeed), InwardSpeed);
             v.Value(nameof(TopPushSpeed), TopPushSpeed);
+            v.Value(nameof(SideLiftSpeed), SideLiftSpeed);
+            v.Value(nameof(ObjectsLeave), ObjectsLeave);
             v.Value(nameof(Hitstop), Hitstop);
             v.Value(nameof(ImmunityTicks), ImmunityTicks);
         }

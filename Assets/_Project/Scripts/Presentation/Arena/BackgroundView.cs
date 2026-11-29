@@ -80,7 +80,7 @@ namespace Knockbox.Presentation
             if (wasOn != RoundLightOn) SetTransitionOpacity(transitionOpacity);
         }
 
-        /// <summary>GO의 빛 받는 배경만 잠깐 밝힌다. PhaseTick 기반 경과초이므로 렌더 프레임률과 무관하다.</summary>
+        /// <summary>로비·결과·카드 무대에서 빛 받는 배경을 잠깐 밝힌다. 시작 시점부터의 경과초를 받는다.</summary>
         public void SetRoundLightPulse(float elapsedSeconds)
         {
             float remaining = RoundLightOn && elapsedSeconds >= 0

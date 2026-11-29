@@ -187,13 +187,14 @@ namespace Knockbox.Game.UI
             if (leave > 0)
             {
                 motionPresenter.PresentFrontendStage(leave, false, 1 - Smooth(leave), spawn0, spawn1, 0, false,
-                    FrontendView.RoundLight(MatchPhase.KO, true, true, leave, false), false, false);
+                    FrontendView.RoundLight(MatchPhase.KO, true, 1f, leave, false), false, false, animateFreeSpaceBoundary: true);
                 motionPresenter.Background.SetRoundLightPulse(-1);
             }
             else
             {
                 // 퇴장 중에는 조준선·경계 표시를 끈다(조작이 잠겼다).
-                motionPresenter.PresentFrontendStage(build, true, Out(build), spawn0, spawn1, 0, !exit, lit ? 1f : 0f, false, false);
+                motionPresenter.PresentFrontendStage(build, true, Out(build), spawn0, spawn1, 0, !exit, lit ? 1f : 0f,
+                    false, false, animateFreeSpaceBoundary: true);
                 motionPresenter.Background.SetRoundLightPulse(lit ? (sceneTick - CardCollectionRules.RebuildTicks) / 60f : -1);
                 // 로비에 떨어지는 선수는 화면 위끝 밖에서 떨어지는 것처럼 그린다(2026-11-21).
                 if (w.InLobby && !exit) LiftArrivals(w, absent);

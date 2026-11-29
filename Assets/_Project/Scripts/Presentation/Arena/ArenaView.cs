@@ -220,14 +220,26 @@ namespace Knockbox.Presentation
             }
         }
 
+        /// <summary>
+        /// 네 벽(테두리 틀)이 제자리에서 얼마나 떨어져 있는지(0 제자리 ~ 1 가장 멀리). 틀은 1 + 이 값 × FrameZoom 배로 커져 있다.
+        /// 경계 비네트도 같은 값으로 벽과 함께 들어오고 나간다(2026-11-28).
+        /// </summary>
+        public static float FrameAway(float progress, bool entering)
+        {
+            float frameT = Mathf.Clamp01((progress - (entering ? .18f : 0)) / .76f);
+            return entering ? Mathf.Pow(1 - frameT, 3) : frameT * frameT;
+        }
+
+        /// <summary>FrameAway가 1일 때 틀이 커져 있는 비율(1 + 이 값 배).</summary>
+        public const float FrameZoom = 1.35f;
+
         /// <summary>연출용 위치만 이동한다. 1에서 모든 파트가 원래 지형 위치로 정확히 돌아온다.</summary>
         public void PresentTransition(float progress, bool entering)
         {
             if (motionParts == null) return;
-            float frameT = Mathf.Clamp01((progress - (entering ? .18f : 0)) / .76f);
-            float frameAway = entering ? Mathf.Pow(1 - frameT, 3) : frameT * frameT;
+            float frameAway = FrameAway(progress, entering);
             // 네 벽을 한 좌표계에서 확대한다. 모서리는 항상 붙어 있고 판정은 원래 맵 그대로다.
-            borderRoot.localScale = Vector3.one * (1 + frameAway * 1.35f);
+            borderRoot.localScale = Vector3.one * (1 + frameAway * FrameZoom);
             TransitionSettled = entering && frameAway == 0;
             for (int i = 0; i < motionParts.Length; i++)
             {

@@ -21,6 +21,7 @@ namespace Knockbox.Simulation
         /// <summary>경계에 닿기 직전의 경계 법선 방향(바깥쪽) 속력.</summary>
         public float BoundarySpeedX;
         public float BoundarySpeedY;
+        public readonly bool HitBoundary => BoundaryX != 0 || BoundaryY != 0;
     }
 
     /// <summary>
@@ -51,7 +52,8 @@ namespace Knockbox.Simulation
             if(!OverlapsSolid(candidate,half,arena))p=candidate;
         }
 
-        public static void Move(ref Vec2 position, ref Vec2 velocity, float half, ArenaDef arena, float substepMax, ref MoveContacts contacts)
+        public static void Move(ref Vec2 position, ref Vec2 velocity, float half, ArenaDef arena, float substepMax, ref MoveContacts contacts,
+            bool includeBoundaryTouch = false)
         {
             float dx = velocity.X * SimConfig.Dt;
             float dy = velocity.Y * SimConfig.Dt;
@@ -114,13 +116,13 @@ namespace Knockbox.Simulation
             if (arena.HasBoundary)
             {
                 float bx = arena.BoundaryHalfWidth - half, by = arena.BoundaryHalfHeight - half;
-                if (position.X > bx || position.X < -bx)
+                if (TouchesBoundary(position.X, velocity.X, bx, includeBoundaryTouch))
                 {
                     contacts.BoundaryX = position.X > 0f ? 1 : -1;
                     contacts.BoundarySpeedX = SimMath.Max(0f, velocity.X * contacts.BoundaryX);
                     position.X = bx * contacts.BoundaryX;
                 }
-                if (position.Y > by || position.Y < -by)
+                if (TouchesBoundary(position.Y, velocity.Y, by, includeBoundaryTouch))
                 {
                     contacts.BoundaryY = position.Y > 0f ? 1 : -1;
                     contacts.BoundarySpeedY = SimMath.Max(0f, velocity.Y * contacts.BoundaryY);
@@ -138,6 +140,12 @@ namespace Knockbox.Simulation
                 contacts.OutOfBounds = true;
             }
         }
+
+        // 잡은 몸이 경계에 멈추는 틱에 나란히 이동한 몸도 같은 면에 닿을 수 있다.
+        // 바깥으로 움직인 경우만 면에 닿는 순간을 세며, 지형이 이동을 막으면 속도가 이미 0이다.
+        static bool TouchesBoundary(float position, float velocity, float edge, bool includeTouch) =>
+            position > edge || position < -edge ||
+            (includeTouch && (velocity > 0f ? position >= edge - Epsilon : velocity < 0f && position <= -edge + Epsilon));
 
         static bool Overlaps(in Vec2 p, float half, in ArenaBox b) =>
             b.IsPolygon ? b.Polygon.OverlapsBox(p,new Vec2(half,half),Epsilon) :

@@ -165,6 +165,18 @@ namespace Knockbox.Presentation
             mesh.triangles = triangles;
         }
 
+        /// <summary>
+        /// 그림자용: 마지막으로 그린 바깥 외곽선 고리를 월드 좌표로 buffer에 담는다(ContourCount개). 몸이 숨었으면 0.
+        /// 찌그러짐·구르기·잡기 늘어남이 그대로 들어가 그림자가 보이는 윤곽과 맞는다(2026-11-28).
+        /// </summary>
+        public int CopyOutline(Vector2[] buffer)
+        {
+            if (!root.activeInHierarchy || buffer == null || buffer.Length < Count) return 0;
+            var t = root.transform;
+            for (int i = 0; i < Count; i++) buffer[i] = t.TransformPoint(points[Outer + i]);
+            return Count;
+        }
+
         public void Show(bool show)
         {
             if (root.activeSelf != show) root.SetActive(show);

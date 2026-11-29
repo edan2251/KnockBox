@@ -115,7 +115,7 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(12, runner.CreateConfig().Combat.Body.MinLungeChargeTicks);
             Assert.AreEqual(0f, runner.CreateConfig().Combat.Weapons.ThrowSpeed, "현재 경기는 무기 보류. 위에서 구 투척 수치를 별도 검증");
             Assert.AreEqual(8, InputRecording.FormatVersion);
-            Assert.AreEqual(10, LockstepSession.ProtocolVersion, "맵 목록/지형·종료 입력 규격이 다른 이전 실행 파일과 접속을 분리한다");
+            Assert.AreEqual(11, LockstepSession.ProtocolVersion, "재대결에도 같은 경기장 순서를 이어가는 빌드끼리 시작한다");
         }
 
         [Test]
@@ -209,10 +209,20 @@ namespace Knockbox.Tests.EditMode
             runner.OnlineRematch = true;
             var main = runner.CreateConfig();
             Assert.IsTrue(main.Match.LobbySpace && main.Match.ResultsSpace);
+            Assert.IsTrue(main.Rules.ReleaseGrabAtBoundary);
             Assert.AreEqual(CardCollectionRules.LobbyExitTicks, main.Match.LobbyExitTicks, "Main 온라인 로비는 전환을 쓴다");
-            var found = runner.FindRecordedConfig(Recording(main));
+            var found = runner.FindRecordedConfig(InputRecording.FromBytes(Recording(main).ToBytes()));
             Assert.IsNotNull(found);
             Assert.AreEqual(main.ComputeChecksum(), found.ComputeChecksum());
+            Assert.IsTrue(found.Rules.ReleaseGrabAtBoundary);
+            var previousRules = main.Rules;
+            previousRules.ReleaseGrabAtBoundary = false;
+            var previous = new SimConfig(main.Movement, main.Match, main.Combat, previousRules, main.Augments);
+            var foundPrevious = runner.FindRecordedConfig(InputRecording.FromBytes(Recording(previous).ToBytes()));
+            Assert.IsNotNull(foundPrevious);
+            Assert.IsFalse(foundPrevious.Rules.ReleaseGrabAtBoundary);
+            Assert.AreEqual(previous.ComputeChecksum(), foundPrevious.ComputeChecksum());
+            Assert.AreNotEqual(main.ComputeChecksum(), foundPrevious.ComputeChecksum(), "온라인에서 서로 다른 경계 규칙을 구분한다");
             Assert.AreEqual(main.Match.ResultsCeremonyTicks, Map().ResultsStage.unlockTick, "Main 결과 공간은 결과 발표 잠금을 쓴다");
             // 결과 발표 전 기록: 발표 잠금도 숫자 발판 물리도 없던 설정.
             var noCeremony = main.Match; noCeremony.ResultsCeremonyTicks = 0; noCeremony.ResultsPropReleaseTick = 0;
@@ -371,14 +381,16 @@ namespace Knockbox.Tests.EditMode
         [TestCase(6)]
         [TestCase(7)]
         [TestCase(8)]
+        [TestCase(9)]
+        [TestCase(10)]
         public void OldProtocolPeer_IsRejectedBeforeAnyInputIsRead(int protocol)
         {
-            Assert.AreEqual(10, LockstepSession.ProtocolVersion);
+            Assert.AreEqual(11, LockstepSession.ProtocolVersion);
             MemoryTransport.Pair(out var local, out var oldPeer);
             using var session = new LockstepSession(local, true, 1u, 2u, 7u, 3);
             var header = new byte[6];
             Array.Copy(BitConverter.GetBytes(LockstepSession.Magic), header, 4);
-            header[4] = (byte)protocol; // 기존 배포 빌드·CP4·CP5 첫 버전 프로토콜.
+            header[4] = (byte)protocol;
             header[5] = 1; // Hello. 버전 확인은 본문보다 먼저 해야 한다.
             oldPeer.Send(header, header.Length);
             session.Poll(0.1);

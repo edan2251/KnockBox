@@ -15,7 +15,7 @@ MonoBehaviour:
   stableId: ca0aa226eb5a4f688fae27a9eb7af576
   displayName: CP5_Integrated_Trial_Copy
   preservedBaseline: 0
-  revision: 13
+  revision: 14
   columns: 36
   rows: 20
   boundary: 0
@@ -321,13 +321,13 @@ MonoBehaviour:
   mapTheme:
     mode: 2
     preset: 0
-    gradientTop: {r: 0.26116127, g: 0.10243825, b: 0.13938239, a: 1}
-    gradientBottom: {r: 0.08159852, g: 0.0364751, b: 0.04697796, a: 1}
-    terrain: {r: 0.85281515, g: 0.6251458, b: 0.38121423, a: 1}
-    prop: {r: 0.71918654, g: 0.22970322, b: 0.24084312, a: 1}
-    highlight: {r: 1, g: 0.8103881, b: 0.9170938, a: 1}
+    gradientTop: {r: 0.122979455, g: 0.1610434, b: 0.3437503, a: 1}
+    gradientBottom: {r: 0.040310394, g: 0.049531065, b: 0.09379028, a: 1}
+    terrain: {r: 1, g: 0.53510875, b: 0.47315976, a: 1}
+    prop: {r: 0.21075736, g: 0.40043163, b: 0.70674956, a: 1}
+    highlight: {r: 0.8923463, g: 0.93747383, b: 0.55369127, a: 1}
     separateMote: 1
-    mote: {r: 1, g: 0.53544325, b: 0.7202247, a: 1}
+    mote: {r: 0.43634015, g: 0.84314173, b: 0.628589, a: 1}
     gradientCurve: 0.95
   light: {x: 0, y: 25}
   ceiling: 0
@@ -344,6 +344,7 @@ MonoBehaviour:
     silhouetteSeconds: 0.25
     leanDegrees: 5
     breath: 0.025
+    riseOrder: 0
     loserDropAt: 0.32
     loserDropSeconds: 0.34
     riseAt: 0.76

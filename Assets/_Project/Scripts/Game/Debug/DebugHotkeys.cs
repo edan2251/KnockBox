@@ -131,7 +131,7 @@ namespace Knockbox.Game
             if (runner.Recording == null)
             {
                 RestartKeepingDummy();
-                runner.StartRecording(runner.Rules.Format());
+                runner.StartRecording(runner.World.Config.Rules.Format());
                 Debug.Log(runner.Recording != null ? "[Knockbox] 입력 기록 시작" : "[Knockbox] 입력 기록을 시작하지 못함");
                 return;
             }

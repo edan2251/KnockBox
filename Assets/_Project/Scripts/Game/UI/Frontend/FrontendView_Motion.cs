@@ -413,16 +413,16 @@ namespace Knockbox.Game.UI
         }
 
         /// <summary>
-        /// 라운드 조명 밝기(0~1). 조명은 KO 퇴장 중 옛 배경이 아직 보일 때 서서히 꺼지고(이징), 라운드 사이와 재구성 동안 꺼져 있다가
-        /// GO에서 한 번에 켜진다. 그래서 새 맵은 처음부터 어두운 채 나타난다(켜졌다 꺼지는 깜빡임 없음).
-        /// 기존 카드 화면처럼 배경을 유지할 때는 조명도 유지한다.
+        /// 라운드 조명 밝기(0~1). KO 퇴장 중 조명을 내리고, 다음 맵이 자리 잡는 동안 올린다.
+        /// 첫 카운트다운 숫자가 나오기 전에 조명 밝기가 안정된다.
+        /// 카드 화면에서 배경을 이어 갈 때는 조명도 유지한다.
         /// </summary>
-        public static float RoundLight(MatchPhase phase, bool countIn, bool roundLightOn, float exit, bool keepBackdrop)
+        public static float RoundLight(MatchPhase phase, bool countIn, float rebuild, float exit, bool keepBackdrop)
         {
-            if (!countIn || keepBackdrop) return roundLightOn ? 1 : 0;
+            if (!countIn || keepBackdrop) return 1f;
             switch (phase)
             {
-                case MatchPhase.Countdown: return roundLightOn ? 1 : 0;
+                case MatchPhase.Countdown: return Smooth(Range(rebuild, 0f, .90f));
                 case MatchPhase.KO: return 1 - Smooth(Range(exit, 0, .55f));
                 case MatchPhase.RoundEnd:
                 case MatchPhase.RoundTransition:
@@ -443,6 +443,7 @@ namespace Knockbox.Game.UI
             if (w.Config.Match.IntroCountdownTicks <= 0)
             {
                 motionPresenter.PresentFrontendStage(1, true, 1, 1, 1, 0, true);
+                motionPresenter.Background.SetRoundLightPulse(-1);
                 points.Root.gameObject.SetActive(false); return;
             }
             if (w.InFreeSpace || w.InLobbyExit)
@@ -469,13 +470,11 @@ namespace Knockbox.Game.UI
             float t = ko ? (m.Forfeited ? Range(tick, 72, SimWorld.ForfeitKoTicks) : Range(tick, countIn ? 84 : 0, w.Config.Match.KoTicks)) : 0;
             int buildStart = m.Round == 1 ? IntroRevealTick : 0;
             int buildEnd = countIn ? buildStart + CardCollectionRules.RebuildTicks : w.Config.Match.CountdownForRound(m.Round) - 5;
-            bool roundLightOn = !countdown || !countIn || tick >= buildEnd + CardCollectionRules.CountBeatTicks * 3;
-            // 화면 전체를 감광하지 않는다. 배경의 그림자 명암은 그대로 두고 GO에서 빛 영역만 연다.
             float build = countdown ? Range(tick, buildStart, buildEnd) : 1;
             float spawn = countdown ? Pop(Range(build, .38f, .84f)) : fighting || ko ? 1 : 0;
             float shrink = m.Forfeited ? 1 : 1 - Out(Range(t, .18f, .38f));
             float exit = ko ? Range(t, .48f, 1) : fighting || countdown ? 0 : 1;
-            float roundLight = RoundLight(m.Phase, countIn, roundLightOn, exit, keepCardBackdrop);
+            float roundLight = RoundLight(m.Phase, countIn, build, exit, keepCardBackdrop);
             float opacity = countdown ? Out(build) : 1 - Smooth(exit);
             Vector2 origin = Vector2.zero;
             if (ko && m.RoundWinner >= 0 && Camera.main != null)
@@ -489,8 +488,7 @@ namespace Knockbox.Game.UI
             float s1 = ko && m.RoundWinner == 1 ? shrink : spawn;
             motionPresenter.PresentFrontendStage(countdown ? build : exit, countdown, opacity, s0, s1,
                 countdown ? (1 - Out(Range(build, .38f, .84f))) * 2.2f : 0, fighting, roundLight, keepCardBackdrop);
-            motionPresenter.Background.SetRoundLightPulse(countdown && countIn
-                ? (tick - buildEnd - CardCollectionRules.CountBeatTicks * 3) / 60f : -1);
+            motionPresenter.Background.SetRoundLightPulse(-1);
             bool cue = countdown && (countIn ? tick >= buildEnd : build >= .86f) && Screen == FrontendScreen.Hidden;
             startCue.gameObject.SetActive(cue);
             if (cue)

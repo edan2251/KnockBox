@@ -67,6 +67,12 @@ namespace Knockbox.Game
         double lastSimTime;
         int renderedRound;
         bool renderedResults;
+        const float FreeSpaceExitSeconds = .35f;
+        double freeSpaceExitAt = -1;
+        float freeSpaceBuild;
+        Vector2 freeSpaceExitFighterScale;
+        bool rebuildAfterFreeSpaceExit;
+        SimWorld dismissedFreeSpace;
         /// <summary>지금 그려진 맵. 시뮬레이션의 현재 맵(라운드마다 바뀔 수 있다)과 다르면 다시 그린다.</summary>
         ArenaDef builtArena;
 
@@ -246,6 +252,7 @@ namespace Knockbox.Game
         /// <summary>맵을 그린다: 테마, 배경(빛과 그림자), 지형, KO 파편 충돌, 카메라 맞춤, HUD 위치.</summary>
         void BuildArena(ArenaDef arena)
         {
+            freeSpaceBuild = 0f;
             var meta = runner.GetMeta(arena.Name);
             // 리워크 3단계: 새 맵·라운드는 모든 칸이 있는 모양으로 그린다(그림자 포함).
             TerrainDestruction.ResetArena(arena);
@@ -258,6 +265,8 @@ namespace Knockbox.Game
                 propView.HideBody(arena.FragmentBody(k), true);
             propShadows.SetArena(arena, LightPosition(arena));
             boundaryView.SetArena(arena);
+            // 비네트 단계 선은 그 맵의 먼지 색(어두운 배경에서도 경계가 보이게).
+            boundaryView.SetAccent(CurrentTheme.Mote(palette));
             koShatter.BuildArena(arena);
             if (cameraRig != null)
                 cameraRig.FitArena(arena);
@@ -405,6 +414,18 @@ namespace Knockbox.Game
 
         void OnMatchBegan(MatchRunner r)
         {
+            if (freeSpaceExitAt >= 0)
+            {
+                rebuildAfterFreeSpaceExit = true;
+                queued = 0;
+                return;
+            }
+            ResetMatchPresentation(r);
+        }
+
+        void ResetMatchPresentation(MatchRunner r)
+        {
+            dismissedFreeSpace = null;
             BuildArena(r.World.Arena);
             postFx.ResetEffects();
             shattered[0] = shattered[1] = false;
@@ -422,6 +443,50 @@ namespace Knockbox.Game
             renderedResults = r.World.InFreeSpace || r.World.InLobbyExit;
             queued = 0;
             lastSimTime = SimTime();
+        }
+
+        internal void BeginFreeSpaceExit()
+        {
+            if (freeSpaceExitAt >= 0 || builtArena == null) return;
+            freeSpaceExitAt = Time.unscaledTimeAsDouble;
+            freeSpaceExitFighterScale = new Vector2(fighter0.transform.localScale.x, fighter1.transform.localScale.x);
+            GetComponent<UI.FrontendController>()?.View?.HideResultSign();
+            lobbyMarkers?.Hide();
+            for (int slot = 0; slot < 2; slot++)
+                readyMarkers?.Render(false, slot, Vector2.zero, false, Time.unscaledTime);
+        }
+
+        // 화면에 그려진 맵만 잠시 보관한다. 방 나가기와 재대전 판정은 기존 틱에 진행한다.
+        bool PresentFreeSpaceExit(SimWorld world)
+        {
+            float t = Mathf.Clamp01((float)(Time.unscaledTimeAsDouble - freeSpaceExitAt) / FreeSpaceExitSeconds);
+            bool reverseEntry = freeSpaceBuild < 1f;
+            float progress = reverseEntry ? freeSpaceBuild * (1f - t) : t;
+            float opacity = reverseEntry ? UI.FrontendMotion.Out(progress) : 1f - UI.FrontendMotion.Smooth(t);
+            float roundLight = reverseEntry ? 0f : UI.FrontendView.RoundLight(MatchPhase.KO, true, 1f, t, false);
+            float fighterScale = 1f - UI.FrontendMotion.Out(t);
+            PresentFrontendStage(progress, reverseEntry, opacity, freeSpaceExitFighterScale.x * fighterScale,
+                freeSpaceExitFighterScale.y * fighterScale, 0f, false, roundLight, animateFreeSpaceBoundary: true);
+            float dt = Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
+            if (cameraRig != null) boundaryView.SetViewport(cameraRig.ViewportHalfSize, cameraRig.ViewportPixels);
+            boundaryView.Tick(dt);
+            dust.Tick(dt);
+            fx.Tick(dt, cameraRig != null ? (Vector2)cameraRig.transform.position : Vector2.zero);
+            postFx.Tick(dt);
+            if (t < 1f) return true;
+
+            freeSpaceExitAt = -1;
+            if (rebuildAfterFreeSpaceExit)
+            {
+                rebuildAfterFreeSpaceExit = false;
+                ResetMatchPresentation(runner);
+            }
+            else if (world.InFreeSpace)
+            {
+                // 연습 결과에서 나가면 월드가 메뉴 뒤에 남을 수 있다.
+                dismissedFreeSpace = world;
+            }
+            return dismissedFreeSpace == world;
         }
 
         /// <summary>틱마다 이벤트를 모아 두었다가 LateUpdate에서 연출로 소비한다.</summary>
@@ -475,20 +540,27 @@ namespace Knockbox.Game
         /// <summary>한 프레임 연출. LateUpdate가 부르며, 측정 테스트가 직접 부를 수도 있다.</summary>
         public void RenderFrame()
         {
-            if (runner.World == null)
-                return;
-            // 이전 프레임의 연출 오프셋은 IK/그림자 계산 전에 제거한다.
-            fighter0.transform.localScale = fighter1.transform.localScale = Vector3.one;
+            var world = runner.World;
+            if (world == null || (dismissedFreeSpace == world && world.InFreeSpace)) return;
             double now = SimTime();
             float dt = Mathf.Clamp((float)(now - lastSimTime), 0f, MaxFrameDt);
             lastSimTime = now;
             LastDt = dt;
 
+            if (freeSpaceExitAt < 0 && renderedResults && builtArena == world.ResultsArena
+                && world.ResultsArena != null && world.State.Match.Phase == MatchPhase.Countdown)
+            {
+                if (runner.FrontendWorld.InResultsSpace) return;
+                BeginFreeSpaceExit();
+            }
+            if (freeSpaceExitAt >= 0 && PresentFreeSpaceExit(world)) return;
+
+            // 이전 프레임의 연출 오프셋은 IK/그림자 계산 전에 제거한다.
+            fighter0.transform.localScale = fighter1.transform.localScale = Vector3.one;
             for (int i = 0; i < queued; i++)
                 Consume(queue[i]);
             queued = 0;
 
-            var world = runner.World;
             var previous = runner.PreviousState;
             var current = world.State;
             float alpha = runner.RenderAlpha;
@@ -583,21 +655,21 @@ namespace Knockbox.Game
                 cameraRig.Tick(dt);
                 postFx.ReduceMotion = cameraRig.ReduceMotion || ReduceFlash;
             }
+            boundaryView.ReduceMotion = (cameraRig != null && cameraRig.ReduceMotion) || ReduceFlash;
             // 카메라와 같은 확정 타격 사건에서 얻은 광원 위치를 세 종류의 그림자에 같은 프레임에 적용한다.
             var movingLight = background.BaseLightPosition + (cameraRig != null ? cameraRig.LightOffset : Vector2.zero);
             background.SetLight(movingLight);
             propShadows.SetLight(movingLight);
             fighterShadows.SetLight(movingLight, runner.BrawlExperiment ? runner.GetMeta(world.Arena.Name).Shadow : 0);
             propShadows.Render(propView, current.Props);
-            // 몸 그림(BodySize 1 × 크기 배율)에 맞춘 그림자.
-            fighterShadows.Render(fighter0.transform.localPosition, fighter1.transform.localPosition, world.Config.Movement.BodySize / .9f * .5f);
+            // 실제로 그린 몸 윤곽(슬라임 외곽선 포함)에 맞춘 그림자.
+            fighterShadows.Render(fighter0, fighter1);
             postFx.Tick(dt);
             fx.Tick(dt, cameraRig != null ? (Vector2)cameraRig.transform.position : Vector2.zero);
 
             Vector2 body0 = fighter0.transform.localPosition;
             Vector2 body1 = fighter1.transform.localPosition;
-            boundaryView.Render(V(current.Fighter0.Position), V(current.Fighter1.Position), world.Config.HalfBody);
-            boundaryView.Tick(dt);
+            var frontend = GetComponent<UI.FrontendController>();
             hud.Render(current, body0 + new Vector2(0f, FighterView.VisualLift), body1 + new Vector2(0f, FighterView.VisualLift),
                 world.Config.Match, world.Config.Combat.MaxHealth, dt);
             hud.SetFlow = !world.Config.Rules.LegacyMatch;
@@ -610,9 +682,15 @@ namespace Knockbox.Game
             }
             if (overlay.gameObject.activeSelf)
                 overlay.Render(current, world.Config, dt);
-            var frontend = GetComponent<UI.FrontendController>();
             if (frontend != null && frontend.View != null) frontend.View.PresentMatchFrame();
             else worldBrightness.SetBrightness(1);
+            // 벽과 비네트의 배율·띠 투명도를 같은 프레임에 적용한다.
+            if (cameraRig != null) boundaryView.SetViewport(cameraRig.ViewportHalfSize, cameraRig.ViewportPixels);
+            boundaryView.SetMatchTension(MatchTension(current, world.Config));
+            boundaryView.Render(V(current.Fighter0.Position), V(current.Fighter1.Position), world.Config.HalfBody,
+                V(current.Fighter0.Velocity), V(current.Fighter1.Velocity), runner.AbsentSlot);
+            RippleObjectsLeaving(world.Arena, previous.Props, current.Props);
+            boundaryView.Tick(dt);
             if (stage) cardPickStage.Present();
             RenderReadyMarkers(current, world.Config);
             RenderLobbyMarkers(current, world);
@@ -778,19 +856,20 @@ namespace Knockbox.Game
 
         /// <summary>roundLight는 조명 밝기(0~1). 꺼질 때 이징한 값을 넘기면 서서히 어두워지고, 1이 되면 빛 영역이 열린다.</summary>
         /// <param name="healthBars">월드 HUD(체력바·점수 점) 표시. 생략하면 combat을 따른다. 결과 공간은 조작 중에도 숨긴다.</param>
-        public void PresentFrontendStage(float progress, bool entering, float opacity, float scale0, float scale1, float rise, bool combat, float roundLight, bool keepBackdrop = false, bool? healthBars = null)
+        public void PresentFrontendStage(float progress, bool entering, float opacity, float scale0, float scale1, float rise, bool combat,
+            float roundLight, bool keepBackdrop = false, bool? healthBars = null, bool animateFreeSpaceBoundary = false)
         {
             roundLight = Mathf.Clamp01(roundLight);
             bool roundLightOn = roundLight >= 1;
             arenaView.PresentTransition(progress, entering);
             float away = entering ? 1 - UI.FrontendMotion.Out(progress) : progress * progress;
-            propView.transform.localPosition = propShadows.transform.localPosition = Vector3.up * (entering ? 1 : -1) * away * (runner.World.Arena.Rows + 3);
+            propView.transform.localPosition = propShadows.transform.localPosition = Vector3.up * (entering ? 1 : -1) * away * ((builtArena ?? runner.World.Arena).Rows + 3);
             // 리워크 3단계(2026-11-26): 금은 그 금이 있는 지형 조각과, 떨어진 조각은 구조물과 함께 빠지고 들어온다.
             terrainBreakView.FollowTransition(arenaView, propView.transform.localPosition);
             background.SetTransitionOpacity(keepBackdrop ? 1 : opacity);
             background.SetRoundLightLevel(roundLight);
             var frontend = GetComponent<UI.FrontendController>();
-            bool worldVisible = frontend == null || frontend.View == null || frontend.View.Screen == UI.FrontendScreen.Hidden
+            bool worldVisible = animateFreeSpaceBoundary || frontend == null || frontend.View == null || frontend.View.Screen == UI.FrontendScreen.Hidden
                 || frontend.View.Screen == UI.FrontendScreen.Podium || frontend.View.Screen == UI.FrontendScreen.Lobby;
             worldBrightness.SetBrightness(entering && worldVisible ? Mathf.Lerp(PreparationBrightness, 1, roundLight) : 1);
             bool shadowsReady = roundLightOn && (entering ? arenaView.TransitionSettled : progress <= 0);
@@ -802,7 +881,7 @@ namespace Knockbox.Game
             // 아직 등장하지 않아 그림이 숨은 선수(로비·결과 공간의 낙하 대기 등)는 그림자도 드리우지 않는다(2026-11-21: 이어 간 로비 장면에서
             // 화면 위에서 기다리는 손님 선수의 그림자가 긴 띠로 보였다).
             if (scale0 < .01f || scale1 < .01f)
-                fighterShadows.Render(fighter0.transform.localPosition, fighter1.transform.localPosition, runner.World.Config.Movement.BodySize / .9f * .5f, scale0 >= .01f, scale1 >= .01f);
+                fighterShadows.Render(fighter0, fighter1, scale0 >= .01f, scale1 >= .01f);
             if (runner.World.State.Match.Phase == MatchPhase.KO)
             {
                 fighter0.transform.position += (Vector3)(center0 - fighter0.BodyCenter);
@@ -815,7 +894,12 @@ namespace Knockbox.Game
             fighterShadows.gameObject.SetActive(combat || (entering && shadowsReady));
             // 떨어지며 등장하는 중(낙하 대기 포함)인 내 선수의 조준선은 그리지 않는다(2026-11-21: 등장 전 자리에 점선이 먼저 보였다).
             aimLine.gameObject.SetActive(combat && !runner.World.State.GetFighter(runner.LocalPlayerSlot).Arriving);
-            boundaryView.gameObject.SetActive(combat);
+            if (animateFreeSpaceBoundary && freeSpaceExitAt < 0)
+                freeSpaceBuild = entering ? progress : 1f;
+            bool followFrame = animateFreeSpaceBoundary || !runner.World.InFreeSpace;
+            float frameAway = followFrame ? ArenaView.FrameAway(progress, entering) : 0f;
+            boundaryView.SetEntrance(frameAway, !animateFreeSpaceBoundary || combat);
+            boundaryView.gameObject.SetActive(followFrame ? frameAway < 1f : combat);
             brawlWeaponView.gameObject.SetActive(combat);
             fx.gameObject.SetActive(opacity > .05f);
             dust.gameObject.SetActive(opacity > .05f);
@@ -856,6 +940,52 @@ namespace Knockbox.Game
             }
         }
 
+        /// <summary>
+        /// 경계 비네트 박자의 경기 긴장(2026-11-28, 표시 전용): 매치 포인트 0.6, 라운드 포인트 0.35, 체력 30% 이하 0.4 중 큰 쪽. 전투 중에만.
+        /// 선수가 경계에 가까운 긴장은 BoundaryView가 위치로 더한다.
+        /// </summary>
+        static float MatchTension(in SimState s, SimConfig config)
+        {
+            ref readonly var m = ref s.Match;
+            if (m.Phase != MatchPhase.Fighting) return 0f;
+            ref readonly var rules = ref config.Match;
+            float tension = 0f;
+            for (int k = 0; k < 2; k++)
+            {
+                bool roundPoint = rules.RoundsToWinSet > 1 && m.GetScore(k) >= rules.RoundsToWinSet - 1;
+                bool setPoint = rules.RoundsToWinSet <= 1 || roundPoint;
+                bool matchPoint = setPoint && (rules.SetsToWinMatch <= 1 || m.GetSetScore(k) >= rules.SetsToWinMatch - 1);
+                if (matchPoint) tension = Mathf.Max(tension, .6f);
+                else if (roundPoint) tension = Mathf.Max(tension, .35f);
+                if (s.GetFighter(k).Health <= config.Combat.MaxHealth * .3f) tension = Mathf.Max(tension, .4f);
+            }
+            return tension;
+        }
+
+        /// <summary>
+        /// 구조물·조각이 경계를 지나 밖으로 나간 프레임에 그 자리 비네트에 작은 색 물결을 낸다(2026-11-28, 표시 전용).
+        /// 한 프레임에 크게 옮겨진 몸(조각을 쉬는 자리로 치움, 새 라운드)은 지나간 것으로 보지 않는다.
+        /// </summary>
+        void RippleObjectsLeaving(ArenaDef arena, in PropState before, in PropState after)
+        {
+            if (arena == null || !arena.HasBoundary || before.Count != after.Count)
+                return;
+            float bx = arena.BoundaryHalfWidth, by = arena.BoundaryHalfHeight;
+            for (int i = 0; i < after.Count; i++)
+            {
+                if (after.IsDestroyed(i) && before.IsDestroyed(i))
+                    continue;
+                var from = V(PropState.At(before, i).Position);
+                var to = V(PropState.At(after, i).Position);
+                if ((to - from).sqrMagnitude > 9f)
+                    continue;
+                bool wasInside = Mathf.Abs(from.x) <= bx && Mathf.Abs(from.y) <= by;
+                bool isInside = Mathf.Abs(to.x) <= bx && Mathf.Abs(to.y) <= by;
+                if (wasInside && !isInside)
+                    boundaryView.Cross(new Vector2(Mathf.Clamp(to.x, -bx, bx), Mathf.Clamp(to.y, -by, by)), CurrentTheme.Mote(palette));
+            }
+        }
+
         /// <summary>카운트다운: READY가 뜰 때 짧은 신호음, GO가 뜰 때 높은 신호음.</summary>
         void UpdateCountdownSound(in SimState s, SimConfig config)
         {
@@ -864,7 +994,8 @@ namespace Knockbox.Game
                 int start = config.Match.CountdownForRound(s.Match.Round) - CardCollectionRules.CountInTicks;
                 int beat = s.Match.Phase == MatchPhase.Countdown && s.Match.PhaseTick >= start
                     ? Mathf.Min(3, (s.Match.PhaseTick - start) / CardCollectionRules.CountBeatTicks) : -1;
-                if (beat != countdownKey && beat >= 0) sfxPlayer.Play(Sfx.Countdown, .8f, beat == 3 ? 1.5f : 1 + beat * .08f);
+                if (beat != countdownKey && beat >= 0)
+                    sfxPlayer.Play(Sfx.Countdown, .8f, beat == 3 ? 1.5f : 1 + beat * .08f);
                 countdownKey = beat;
                 return;
             }
@@ -971,8 +1102,7 @@ namespace Knockbox.Game
         /// <summary>화면에서 옮긴 선수 그림(낙하를 화면 위에서 시작하게 올린 것 등)에 맞춰 그림자를 다시 그린다. 숨은 선수는 드리우지 않는다.</summary>
         public void RefreshFighterShadows()
         {
-            float half = runner.World.Config.Movement.BodySize / .9f * .5f;
-            fighterShadows.Render(fighter0.transform.localPosition, fighter1.transform.localPosition, half,
+            fighterShadows.Render(fighter0, fighter1,
                 fighter0.transform.localScale.y >= .01f, fighter1.transform.localScale.y >= .01f);
         }
 
@@ -1083,6 +1213,8 @@ namespace Knockbox.Game
                     fx.RingBurst(onBody, palette.flash, 0.3f, 1.5f + damage * 0.04f);
                     fx.Glow(onBody, palette.flash, 2.2f + damage * 0.06f, 0.45f, 0.2f);
                     AddTrauma(CameraRig.DamageTrauma(damage), e.Direction.X);
+                    // 살아 있는 비네트(2026-11-28): 타격마다 피해에 비례해 가장자리가 한 번 조여진다(경기의 박자).
+                    boundaryView.Pulse(Mathf.Clamp01(damage / 25f) * 0.8f);
                     if (damage >= 15f)
                     {
                         Punch(0.015f, 6f * Frame);
@@ -1169,6 +1301,7 @@ namespace Knockbox.Game
                     dust.Burst(V(e.Position) + V(e.Direction) * 0.4f, 2 + (int)(amount * 3), 1.2f + amount * 1.2f, 0f);
                     fx.Shards(V(e.Position), V(e.Direction), 90f, 7 + (int)(amount * 10), CurrentTheme.terrain, 9f + amount * 6f, 0.14f + amount * 0.1f, 0.5f);
                     AddTrauma(0.22f + amount * 0.4f, e.Direction.X);
+                    boundaryView.Pulse(0.3f + amount * 0.4f);
                     sfxPlayer.Play(Sfx.WallSplat, 0.7f + amount * 0.3f);
                     break;
                 }
@@ -1284,6 +1417,7 @@ namespace Knockbox.Game
                     AddTrauma(0.5f, e.Direction.X);
                     Punch(0.02f, 8f * Frame);
                     postFx.Pulse(0.25f, 0.15f);
+                    boundaryView.Pulse(0.5f);
                     sfxPlayer.Play(Sfx.WallSplat);
                     break;
                 }
@@ -1294,10 +1428,24 @@ namespace Knockbox.Game
                     var point = V(e.Position);
                     bool hurt = e.Strength > 0f;
                     var who = palette.FighterBody(Mathf.Clamp(e.Fighter, 0, 1));
-                    boundaryView.Hit(point, V(e.Direction), who);
+                    // 닿은 점에서 가장자리를 따라 선수 색 물결이 퍼지고 비네트가 조여진다(면역·위 경계는 약하게).
+                    var inward = V(e.Direction);
+                    boundaryView.Hit(point, inward, who, hurt ? 1f : 0.4f);
                     fx.RingBurst(point, who, 0.2f, hurt ? 1.5f : 0.8f, hurt ? 0.24f : 0.16f);
                     fx.Glow(point, palette.flash, hurt ? 1.8f : 1f, hurt ? 0.32f : 0.14f, 0.16f);
-                    AddTrauma(hurt ? 0.18f : 0.04f);
+                    // 경계 타격감(2026-11-28): 경계가 선수를 안쪽으로 뱉어 내는 느낌. 선수 색 파편·먼지가 안쪽으로 튀고,
+                    // 카메라는 바깥으로 한 번 밀렸다 돌아오며(방향 있는 흔들림), 피해가 있으면 살짝 확대·화면 맥박과 둔탁한 타격음을 겹친다.
+                    fx.Shards(point, inward, 70f, hurt ? 7 : 3, who, hurt ? 9f : 6f, hurt ? 0.18f : 0.12f, 0.4f);
+                    dust.Burst(point, hurt ? 4 : 2, 1.6f, Mathf.Abs(inward.x) > 0.5f ? inward.x : 0f);
+                    AddTrauma(hurt ? 0.22f : 0.04f, -inward.x);
+                    if (cameraRig != null)
+                        cameraRig.Kick(-inward, hurt ? 0.12f : 0.04f, hurt ? 0.012f : 0f, hurt ? 0.22f : 0.12f);
+                    if (hurt)
+                    {
+                        Punch(0.012f, 5f * Frame);
+                        postFx.Pulse(0.2f, 0.12f);
+                        sfxPlayer.Play(Sfx.HitWeak, 0.5f);
+                    }
                     sfxPlayer.Play(Sfx.Boundary, hurt ? 0.85f : 0.4f);
                     break;
                 }
@@ -1320,6 +1468,7 @@ namespace Knockbox.Game
                     AddTrauma(0.6f, e.Direction.X);
                     Punch(0.03f, 12f * Frame);
                     postFx.Pulse(0.6f, 0.25f);
+                    boundaryView.Pulse(1f);
                     sfxPlayer.Play(Sfx.KO);
                     break;
                 }

@@ -301,6 +301,32 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(p.HitCooldownTicks, PropState.At(w.State.Props, 0).HitCooldown0);
         }
 
+        [Test]
+        public void FighterPushedByFirstBox_ReachesSecondBoxAfterRestore()
+        {
+            var config = Config();
+            float half = config.HalfBody;
+            var first = new PropDef { Kind = PropKind.LooseBox, Center = new Vec2(0f, 3f), HalfSize = new Vec2(.5f, 1f), AnchorProp = -1 };
+            var second = new PropDef { Kind = PropKind.LooseBox, Center = new Vec2(1f + 1.5f * half, 3f), HalfSize = first.HalfSize, AnchorProp = -1 };
+            var arena = BoundaryTests.Open().WithProps(new[] { first, second });
+            var w = TestWorlds.CreateAt(new Vec2(.25f, 3f), new Vec2(12f, 3f), config, arena);
+            Body(ref w.State, 1).Velocity = new Vec2(-24f, 0f);
+            var snapshot = w.State;
+
+            // 먼저 두 번째 상자가 먼 경우를 풀고, 같은 틱에 상자가 가까이 있던 스냅샷을 복원한다.
+            Body(ref w.State, 1).Position.X = 8f;
+            PropInteraction.Resolve(ref w.State, arena, config, snapshot.Fighter0, snapshot.Fighter1, false, false, w.Events, w.PropScratch);
+            Assert.AreEqual(0, w.Events.Count);
+            Assert.AreEqual(first.HalfSize.X + half, w.State.Fighter0.Position.X, 1e-5f);
+
+            w.State = snapshot;
+            PropInteraction.Resolve(ref w.State, arena, config, snapshot.Fighter0, snapshot.Fighter1, false, false, w.Events, w.PropScratch);
+            Assert.AreEqual(1, w.Events.Count);
+            Assert.AreEqual(SimEventType.BoxHit, w.Events[0].Type);
+            Assert.AreEqual(-1f, w.Events[0].Direction.X);
+            Assert.AreEqual(second.Center.X - second.HalfSize.X - half, w.State.Fighter0.Position.X, 1e-5f);
+        }
+
         /// <summary>던져진 캐릭터는 구조물과 운동량을 주고받고, 질량 4 이상 구조물에 세게 부딪히면 벽꽝.</summary>
         [Test]
         public void ThrownFighter_ExchangesMomentum_AndSplatsOnHeavyBlock()

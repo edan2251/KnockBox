@@ -42,6 +42,158 @@ namespace Knockbox.Tests.EditMode
             return n;
         }
 
+        static SimConfig GrabBoundaryConfig(bool release = true)
+        {
+            var combat = BrawlParams.Combat(CombatParams.Default, grip: true, slime: true);
+            combat.Rescue = BoundaryRescueParams.Default;
+            var rules = RuleSet.Brawl;
+            rules.ReleaseGrabAtBoundary = release;
+            return new SimConfig(BrawlParams.Movement(MovementParams.Default), MatchParams.Default, combat, rules);
+        }
+
+        static SimWorld HoldingAt(ArenaDef arena, SimConfig config, int holderSlot, Vec2 holderPosition, Vec2 heldPosition, Vec2 velocity)
+        {
+            var world = TestWorlds.CreateAt(holderSlot == 0 ? holderPosition : heldPosition,
+                holderSlot == 0 ? heldPosition : holderPosition, config, arena);
+            ref var holder = ref (holderSlot == 0 ? ref world.State.Fighter0 : ref world.State.Fighter1);
+            ref var held = ref (holderSlot == 0 ? ref world.State.Fighter1 : ref world.State.Fighter0);
+            holder.RestartAction(ActionState.Holding);
+            holder.AttackDir = holder.ThrowDirection = SimMath.Normalize(heldPosition - holderPosition);
+            holder.Velocity = velocity;
+            held.RestartAction(ActionState.Held);
+            return world;
+        }
+
+        [TestCase(0, true, false)]
+        [TestCase(0, false, true)]
+        [TestCase(1, true, true)]
+        [TestCase(1, false, false)]
+        public void GrabReleasesWhenEitherFighterTouches_AndOnlyThatFighterBounces(int holderSlot, bool holderTouches, bool immune)
+        {
+            var arena = Open();
+            var config = GrabBoundaryConfig();
+            float side = holderSlot == 0 ? 1f : -1f;
+            float edge = (arena.BoundaryHalfWidth - config.HalfBody - .05f) * side;
+            float carry = config.Movement.BodySize * .86f * side;
+            var holder = new Vec2(holderTouches ? edge : edge - carry, 2f);
+            var held = new Vec2(holderTouches ? edge - carry : edge, 2f);
+            var world = HoldingAt(arena, config, holderSlot, holder, held, new Vec2(12f * side, 0f));
+            int touchedSlot = holderTouches ? holderSlot : 1 - holderSlot;
+            ref var touched = ref (touchedSlot == 0 ? ref world.State.Fighter0 : ref world.State.Fighter1);
+            ref var other = ref (touchedSlot == 0 ? ref world.State.Fighter1 : ref world.State.Fighter0);
+            touched.BoundaryImmunityTicks = immune ? 10 : 0;
+
+            world.Step(default, default);
+
+            Assert.AreEqual(1, CountEvents(world, SimEventType.GrabRelease, 1 - holderSlot, out _));
+            Assert.AreEqual(ActionState.Airborne, touched.Action);
+            Assert.IsTrue(other.InMovementState);
+            Assert.AreEqual(1, CountEvents(world, SimEventType.BoundaryHit, touchedSlot, out var hit));
+            Assert.AreEqual(0, CountEvents(world, SimEventType.BoundaryHit, 1 - touchedSlot, out _));
+            Assert.AreEqual(-side, hit.Direction.X);
+            Assert.AreEqual(side * arena.BoundaryHalfWidth, hit.Position.X, 1e-4f);
+            Assert.AreEqual(-side * config.Combat.Rescue.InwardSpeed, touched.Velocity.X, 1e-4f);
+            int damage = immune ? 0 : config.Combat.Rescue.Damage;
+            Assert.AreEqual(damage, hit.Strength);
+            Assert.AreEqual(config.Combat.MaxHealth - damage, touched.Health);
+            Assert.AreEqual(config.Combat.MaxHealth, other.Health);
+        }
+
+        [Test]
+        public void SimultaneousBoundaryContact_ReleasesOnce_AndBouncesBothDespiteAThrowClick()
+        {
+            var arena = Open();
+            var config = GrabBoundaryConfig();
+            float x = arena.BoundaryHalfWidth - config.HalfBody - .05f;
+            var world = HoldingAt(arena, config, 0, new Vec2(x, 0f), new Vec2(x, config.Movement.BodySize * .86f), new Vec2(12f, 0f));
+
+            world.Step(new InputFrame(0, 0, InputButtons.Grab, 1), default);
+
+            Assert.AreEqual(1, CountEvents(world, SimEventType.GrabRelease, 1, out _));
+            Assert.AreEqual(0, CountEvents(world, SimEventType.Throw, 1, out _));
+            Assert.IsFalse(world.State.Fighter0.ThrowPending);
+            for (int k = 0; k < 2; k++)
+            {
+                var f = k == 0 ? world.State.Fighter0 : world.State.Fighter1;
+                Assert.AreEqual(1, CountEvents(world, SimEventType.BoundaryHit, k, out var hit));
+                Assert.AreEqual(config.Combat.Rescue.Damage, hit.Strength);
+                Assert.AreEqual(config.Combat.MaxHealth - config.Combat.Rescue.Damage, f.Health);
+                Assert.AreEqual(-config.Combat.Rescue.InwardSpeed, f.Velocity.X, 1e-4f);
+                Assert.AreEqual(ActionState.Airborne, f.Action);
+            }
+            world.Step(default, default);
+            Assert.AreEqual(0, CountEvents(world, SimEventType.GrabRelease, 1, out _));
+        }
+
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void CarryingIntoTopOrBottom_UsesThatBoundaryResponse(int sign)
+        {
+            var arena = Open();
+            var config = GrabBoundaryConfig();
+            float y = (arena.BoundaryHalfHeight - config.HalfBody - .05f) * sign;
+            float carry = config.Movement.BodySize * .86f * sign;
+            var world = HoldingAt(arena, config, 0, new Vec2(9f, y - carry), new Vec2(9f, y), new Vec2(0f, 15f * sign));
+
+            world.Step(default, default);
+
+            Assert.AreEqual(1, CountEvents(world, SimEventType.GrabRelease, 1, out _));
+            Assert.AreEqual(1, CountEvents(world, SimEventType.BoundaryHit, 1, out var hit));
+            Assert.AreEqual(0, CountEvents(world, SimEventType.BoundaryHit, 0, out _));
+            Assert.AreEqual(-sign, hit.Direction.Y);
+            Assert.AreEqual(sign > 0 ? 0 : config.Combat.Rescue.Damage, hit.Strength);
+            Assert.AreEqual(sign > 0 ? -config.Combat.Rescue.TopPushSpeed : config.Combat.Rescue.PopSpeed,
+                world.State.Fighter1.Velocity.Y, 1e-4f);
+        }
+
+        [Test]
+        public void AimBeyondBoundary_KeepsTheHoldUntilTheBodyMovesIntoTheEdge()
+        {
+            var arena = Open();
+            var config = GrabBoundaryConfig();
+            float x = arena.BoundaryHalfWidth - config.HalfBody - .3f;
+            var world = HoldingAt(arena, config, 0, new Vec2(x, 2f), new Vec2(x, 2f + config.Movement.BodySize * .86f), Vec2.Zero);
+            for (int i = 0; i < 12; i++)
+            {
+                world.Step(new InputFrame(0, 0, InputButtons.None, 1), default);
+                Assert.AreEqual(ActionState.Holding, world.State.Fighter0.Action);
+                Assert.AreEqual(ActionState.Held, world.State.Fighter1.Action);
+                Assert.AreEqual(0, CountEvents(world, SimEventType.BoundaryHit, 1, out _));
+            }
+        }
+
+        [Test]
+        public void TerrainBlocksTheHeldBodyBeforeItReachesTheBoundary()
+        {
+            var arena = new ArenaDef("WallBeforeBoundary", 36, 20, true,
+                new[] { new ArenaBox(TerrainKind.Solid, 16.92f, 1.4f, 17f, 4f) }, Vec2.Zero, Vec2.Zero);
+            var config = GrabBoundaryConfig();
+            float edge = arena.BoundaryHalfWidth - config.HalfBody;
+            var world = HoldingAt(arena, config, 0, new Vec2(edge - .4f, 0f), new Vec2(edge - .1f, 1.8f), new Vec2(14f, 0f));
+
+            world.Step(default, default);
+
+            Assert.AreEqual(ActionState.Holding, world.State.Fighter0.Action);
+            Assert.AreEqual(ActionState.Held, world.State.Fighter1.Action);
+            Assert.AreEqual(0, CountEvents(world, SimEventType.BoundaryHit, 1, out _));
+        }
+
+        [Test]
+        public void PreviousRules_StopTheHolderAtTheBoundaryWithoutReleasing()
+        {
+            var arena = Open();
+            var config = GrabBoundaryConfig(release: false);
+            float x = arena.BoundaryHalfWidth - config.HalfBody - .05f;
+            var world = HoldingAt(arena, config, 0, new Vec2(x, 2f), new Vec2(x - config.Movement.BodySize * .86f, 2f), new Vec2(12f, 0f));
+
+            world.Step(default, default);
+
+            Assert.AreEqual(ActionState.Holding, world.State.Fighter0.Action);
+            Assert.AreEqual(ActionState.Held, world.State.Fighter1.Action);
+            Assert.AreEqual(0f, world.State.Fighter0.Velocity.X);
+            Assert.AreEqual(0, CountEvents(world, SimEventType.BoundaryHit, 0, out _));
+        }
+
         [Test]
         public void BorderCells_AreNotTerrain()
         {

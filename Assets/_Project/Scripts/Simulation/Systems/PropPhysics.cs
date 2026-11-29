@@ -30,11 +30,25 @@ namespace Knockbox.Simulation
         public float Approach;
         /// <summary>한 면에서 나온 두 점 중 첫째(바로 다음 접촉이 짝). 두 순서로 풀어 평균한다.</summary>
         public bool Twin;
+
+        // 틱 시작에 정해지는 두 몸의 역질량·역관성. 짝을 두 순서로 풀어도 같다.
+        internal float InvMass, InvInertia, OtherInvMass, OtherInvInertia;
+        // 현재 두 몸의 자세에서 계산한 예측 속도와 밀어내기 계수.
+        internal float RelaxBias, PushBias, MassScale, ImpulseScale;
     }
 
     /// <summary>구조물 물리의 작업 공간. SimWorld가 한 번 만들고 매 틱 다시 쓴다(할당 없음).</summary>
     public sealed class PropScratch
     {
+        internal struct BodyPair
+        {
+            public int Body, Other;
+            public float Speculative;
+        }
+
+        // 모든 몸이 겹쳐도 몸 번호 순서대로 담을 수 있다. 스냅샷 복원 후에도 매 틱 새로 채운다.
+        internal readonly BodyPair[] NearPairs = new BodyPair[PropState.Capacity * (PropState.Capacity - 1) / 2];
+        internal int NearPairCount;
         public const int MaxContacts = 512;
         public readonly PropContact[] Contacts = new PropContact[MaxContacts];
         public int ContactCount;
@@ -47,6 +61,7 @@ namespace Knockbox.Simulation
         public readonly float[] RiderTorque = new float[PropState.Capacity];
         /// <summary>이번 틱 두 캐릭터가 몸마다 준 충격과 표시. PropInteraction.Resolve가 매 틱 비우고 채운 뒤 바로 적용한다.</summary>
         internal readonly PropInteraction.FighterImpulse[] FighterImpulses = new PropInteraction.FighterImpulse[PropState.Capacity];
+        internal readonly PropInteraction.FighterBounds[] FighterBounds = new PropInteraction.FighterBounds[PropState.Capacity];
         /// <summary>이번 틱이 시작할 때의 위치·회전(잠들기 판정은 실제로 움직인 양으로 한다).</summary>
         public readonly Vec2[] StartPosition = new Vec2[PropState.Capacity];
         public readonly Vec2[] StartRotation = new Vec2[PropState.Capacity];
@@ -234,7 +249,8 @@ namespace Knockbox.Simulation
             if (!anyAwake)
                 return;
             CacheBodies(ref props, arena, c, scratch);
-            WakeTouched(ref props, arena, c, scratch);
+            FindNearPairs(in props, c, scratch);
+            WakeTouched(ref props, arena, scratch);
             WakeLinked(ref props, arena);
             SyncGraphSleep(ref props, arena, true);
             scratch.JointedCount = 0;
@@ -262,10 +278,11 @@ namespace Knockbox.Simulation
                 if (kind == PropJointKind.Rope)
                     scratch.Roped[scratch.RopedCount++] = i;
             }
-            FindContacts(ref props, arena, c, scratch);
+            FindContacts(ref props, arena, c, !config.Combat.Rescue.ObjectsLeave, scratch);
             LoadBodies(in props, scratch);
-            PrepareContacts(ref props, arena, c, scratch);
             var soft = Softness.Make(SimMath.Min(c.ContactHertz, 0.25f / h), c.ContactDampingRatio, h);
+            float invH = 1f / h;
+            PrepareContacts(ref props, arena, c, scratch, soft, invH);
             for (int s = 0; s < substeps; s++)
             {
                 for (int i = 0; i < props.Count; i++)
@@ -293,7 +310,7 @@ namespace Knockbox.Simulation
                         SolveJoint(ref props, arena, c, scratch.Jointed[k], h, scratch, tick, events);
                     SolveGraph(ref props,arena,c,h,scratch,tick,events,false,it);
                     if (it >= c.Iterations - c.ContactIterations)
-                        SolveContacts(ref props, c, scratch, soft, h, true);
+                        SolveAll(ref props, c, scratch, soft, invH, SolveBiased);
                 }
                 for (int i = 0; i < props.Count; i++)
                 {
@@ -311,7 +328,7 @@ namespace Knockbox.Simulation
                     SolveGraph(ref props,arena,c,h,scratch,tick,events,true,it);
                 }
                 // 이완: 밀어내기 속도 없이 한 번 더 풀어, 겹침을 밀어낸 속도가 튕김으로 남지 않게 한다.
-                SolveContacts(ref props, c, scratch, soft, h, false);
+                SolveAll(ref props, c, scratch, soft, invH, SolveRelax);
                 for (int k = 0; k < scratch.ContactCount; k++)
                 {
                     ref readonly var contact = ref scratch.Contacts[k];
@@ -348,6 +365,39 @@ namespace Knockbox.Simulation
                 }
             }
             CheckBreaks(ref props, arena, scratch, tick, events);
+            if (config.Combat.Rescue.ObjectsLeave)
+                RetireOutside(ref props, arena, c);
+        }
+
+        /// <summary>경기장 끝에서 이만큼 넘게 옆·아래로 나간 구조물은 거둔다(지형 조각의 거두기와 같은 거리).</summary>
+        public const float ObjectExitMargin = 3f;
+
+        /// <summary>
+        /// 경기장 밖으로 날아간 구조물(조각 몸 제외)을 거둔다(2026-11-28, Rescue.ObjectsLeave). 연결 그래프가 있으면 그 몸을 없애 로프를 풀고,
+        /// 없으면 자기 연결과 이 몸에 걸린 연결을 끊은 뒤 그 자리에 재운다(화면 밖이라 다시 닿을 것이 없다). 위로 나간 몸은 떨어져 돌아오므로 거두지 않는다.
+        /// </summary>
+        static void RetireOutside(ref PropState props, ArenaDef arena, in PropParams c)
+        {
+            float limitX = arena.HalfWidth + ObjectExitMargin, limitY = arena.HalfHeight + ObjectExitMargin;
+            for (int i = 0; i < props.Count; i++)
+            {
+                if (props.IsDestroyed(i) || arena.IsFragmentBody(i))
+                    continue;
+                ref var b = ref PropState.Get(ref props, i);
+                if (Asleep(b, c) || (SimMath.Abs(b.Position.X) <= limitX && b.Position.Y >= -limitY))
+                    continue;
+                if (props.Graph.Enabled)
+                {
+                    ConnectorBodies.Destroy(ref props, arena, i);
+                    continue;
+                }
+                b.Broken = 1;
+                for (int k = 0; k < props.Count; k++)
+                    if (arena.GetJoint(k).OtherBody == i) { ref var o = ref PropState.Get(ref props, k); o.Broken = 1; o.SleepTicks = 0; }
+                b.Velocity = Vec2.Zero;
+                b.AngularVelocity = 0f;
+                b.SleepTicks = c.SleepTicks;
+            }
         }
 
         /// <summary>이번 틱에 받은 바깥 충격이 기준 이상이면 연결을 끊는다(끊어진 몸은 깨어 자유롭게 떨어진다).</summary>
@@ -609,52 +659,65 @@ namespace Knockbox.Simulation
             }
         }
 
-        /// <summary>두 몸이 이번 틱에 닿을 수 있을 만큼 가까운지(축 정렬 외곽 + 예측 거리, 틱 시작 정보로).</summary>
-        static bool NearCached(PropScratch scratch, int i, int j, in PropParams c)
+        /// <summary>틱 시작의 외곽과 예측 거리로 가까운 쌍을 고른다. 잠든 몸도 이 틱에 깨어날 수 있다.</summary>
+        static void FindNearPairs(in PropState props, in PropParams c, PropScratch scratch)
         {
-            float speculative = PairSpeculative(scratch, i, j, c);
-            var d = scratch.Center[i] - scratch.Center[j];
-            return SimMath.Abs(d.X) <= scratch.Reach[i].X + scratch.Reach[j].X + speculative
-                   && SimMath.Abs(d.Y) <= scratch.Reach[i].Y + scratch.Reach[j].Y + speculative;
+            int count = 0;
+            for (int i = 0; i < props.Count; i++)
+            {
+                if (props.IsDestroyed(i))
+                    continue;
+                var center = scratch.Center[i];
+                var reach = scratch.Reach[i];
+                float speed = scratch.Speed[i];
+                for (int j = i + 1; j < props.Count; j++)
+                {
+                    float speculative = (speed + scratch.Speed[j]) * SimConfig.Dt + c.SpeculativeDistance;
+                    var otherReach = scratch.Reach[j];
+                    float dx = center.X - scratch.Center[j].X;
+                    float dy = center.Y - scratch.Center[j].Y;
+                    if (SimMath.Abs(dx) <= reach.X + otherReach.X + speculative
+                        && SimMath.Abs(dy) <= reach.Y + otherReach.Y + speculative && !props.IsDestroyed(j))
+                    {
+                        scratch.NearPairs[count++] = new PropScratch.BodyPair { Body = i, Other = j, Speculative = speculative };
+                    }
+                }
+            }
+            scratch.NearPairCount = count;
         }
-
-        static float PairSpeculative(PropScratch scratch, int i, int j, in PropParams c) =>
-            (scratch.Speed[i] + scratch.Speed[j]) * SimConfig.Dt + c.SpeculativeDistance;
 
         /// <summary>
         /// 잠든 몸이 움직이는 몸과 닿아 있으면 깨운다(틱 시작 상태로 판단해 한 틱에 한 칸씩 전해진다).
         /// 거의 멈춘 몸끼리 맞닿아 있는 것은 깨우지 않는다(S-133: 서로 잠들기를 되돌리면 맞닿아 쉬는 상자가 영원히 잠들지 못한다).
         /// 받침이 빠지면 빠지는 받침이 움직이므로 그 위 상자가 깬다.
         /// </summary>
-        static void WakeTouched(ref PropState props, ArenaDef arena, in PropParams c, PropScratch scratch)
+        static void WakeTouched(ref PropState props, ArenaDef arena, PropScratch scratch)
         {
             scratch.ContactCount = 0;
-            for (int i = 0; i < props.Count; i++)
+            for (int k = 0; k < scratch.NearPairCount; k++)
             {
-                for (int j = i + 1; j < props.Count; j++)
-                {
-                    bool awakeA = scratch.Awake[i], awakeB = scratch.Awake[j];
-                    if (props.IsDestroyed(i) || props.IsDestroyed(j) || awakeA == awakeB || (awakeA ? scratch.Still[i] : scratch.Still[j]) || !NearCached(scratch, i, j, c)
-                        || Connected(arena, props, i, j) || LinkedShapes(arena, i, j))
-                        continue;
-                    ref var a = ref PropState.Get(ref props, i);
-                    ref var bb = ref PropState.Get(ref props, j);
-                    Collide(i, a, scratch.Half[i], j, j, bb, scratch.Half[j], PairSpeculative(scratch, i, j, c), -1f, scratch);
-                    bool touched = scratch.ContactCount > 0;
-                    scratch.ContactCount = 0;
-                    if (!touched)
-                        continue;
-                    // 깨어난 몸은 아직 멈춰 있으므로(속도 0) 이 틱에 다른 몸을 다시 깨우지 않는다(한 틱에 한 칸).
-                    int woken = awakeA ? j : i;
-                    PropState.Get(ref props, woken).SleepTicks = 0;
-                    scratch.Awake[woken] = true;
-                    scratch.Still[woken] = true;
-                }
+                ref readonly var pair = ref scratch.NearPairs[k];
+                int i = pair.Body, j = pair.Other;
+                bool awakeA = scratch.Awake[i], awakeB = scratch.Awake[j];
+                if (awakeA == awakeB || (awakeA ? scratch.Still[i] : scratch.Still[j])
+                    || Connected(arena, props, i, j) || LinkedShapes(arena, i, j))
+                    continue;
+                Collide(i, PropState.At(in props, i), scratch.Half[i], j, j, PropState.At(in props, j), scratch.Half[j], pair.Speculative, -1f, scratch);
+                bool touched = scratch.ContactCount > 0;
+                scratch.ContactCount = 0;
+                if (!touched)
+                    continue;
+                // 깨어난 몸은 아직 멈춰 있으므로 이 틱에 다음 몸을 다시 깨우지 않는다.
+                int woken = awakeA ? j : i;
+                PropState.Get(ref props, woken).SleepTicks = 0;
+                scratch.Awake[woken] = true;
+                scratch.Still[woken] = true;
             }
         }
 
         /// <summary>깨어 있는 몸의 지형·경계 접촉, 적어도 하나가 깨어 있는 강체 쌍의 접촉을 몸 번호·쌍 번호 순서로 찾고, 웜 스타트 충격량을 읽는다.</summary>
-        static void FindContacts(ref PropState props, ArenaDef arena, in PropParams c, PropScratch scratch)
+        /// <param name="boundary">경계를 벽처럼 막는지. 경계 구조 튕김 경기에서 구조물이 밖으로 날아가는 설정(Rescue.ObjectsLeave)이면 거짓.</param>
+        static void FindContacts(ref PropState props, ArenaDef arena, in PropParams c, bool boundary, PropScratch scratch)
         {
             scratch.ContactCount = 0;
             for (int i = 0; i < props.Count; i++)
@@ -681,17 +744,16 @@ namespace Knockbox.Simulation
                     var boxHalf = new Vec2((box.MaxX - box.MinX) * 0.5f, (box.MaxY - box.MinY) * 0.5f);
                     Collide(i, b, half, -1, TerrainKey + k, boxBody, boxHalf, speculative, -1f, scratch);
                 }
-                if (arena.HasBoundary)
+                if (boundary && arena.HasBoundary)
                     CollideBoundary(i, b, half, arena, speculative, c.BoundaryRestitution, scratch);
             }
-            for (int i = 0; i < props.Count; i++)
+            for (int k = 0; k < scratch.NearPairCount; k++)
             {
-                for (int j = i + 1; j < props.Count; j++)
-                {
-                    if (props.IsDestroyed(i) || props.IsDestroyed(j) || (!scratch.Awake[i] && !scratch.Awake[j]) || !NearCached(scratch, i, j, c) || Connected(arena, props, i, j) || LinkedShapes(arena, i, j))
-                        continue;
-                    Collide(i, PropState.At(in props, i), scratch.Half[i], j, j, PropState.At(in props, j), scratch.Half[j], PairSpeculative(scratch, i, j, c), -1f, scratch);
-                }
+                ref readonly var pair = ref scratch.NearPairs[k];
+                int i = pair.Body, j = pair.Other;
+                if ((!scratch.Awake[i] && !scratch.Awake[j]) || Connected(arena, props, i, j) || LinkedShapes(arena, i, j))
+                    continue;
+                Collide(i, PropState.At(in props, i), scratch.Half[i], j, j, PropState.At(in props, j), scratch.Half[j], pair.Speculative, -1f, scratch);
             }
             for (int k = 0; k < scratch.ContactCount; k++)
             {
@@ -889,7 +951,7 @@ namespace Knockbox.Simulation
         }
 
         /// <summary>접점의 몸 좌표, 고정 팔, 유효 질량, 마찰·반발, 찾을 때의 상대 속도.</summary>
-        static void PrepareContacts(ref PropState props, ArenaDef arena, in PropParams c, PropScratch scratch)
+        static void PrepareContacts(ref PropState props, ArenaDef arena, in PropParams c, PropScratch scratch, in Softness soft, float invH)
         {
             for (int k = 0; k < scratch.ContactCount; k++)
             {
@@ -914,6 +976,11 @@ namespace Knockbox.Simulation
                     contact.ROther = Vec2.Zero;
                     contact.LocalOther = Vec2.Zero;
                 }
+                contact.InvMass = invM;
+                contact.InvInertia = invI;
+                contact.OtherInvMass = invMO;
+                contact.OtherInvInertia = invIO;
+                PrepareBias(ref contact, scratch, c, soft, invH);
                 var n = contact.Normal;
                 var t = new Vec2(-n.Y, n.X);
                 float rn = PropBody.Cross(contact.RBody, n), ron = PropBody.Cross(contact.ROther, n);
@@ -1002,12 +1069,13 @@ namespace Knockbox.Simulation
                 ref readonly var second = ref scratch.Contacts[++k];
                 var impulse2 = n * second.NormalImpulse + t * second.TangentImpulse;
                 int i = contact.Body, j = contact.Other;
-                scratch.V[i] += (impulse + impulse2) * scratch.InvMass[i];
-                scratch.W[i] += scratch.InvInertia[i] * (PropBody.Cross(contact.RBody, impulse) + PropBody.Cross(second.RBody, impulse2));
+                var linear = impulse + impulse2;
+                scratch.V[i] += linear * contact.InvMass;
+                scratch.W[i] += contact.InvInertia * (PropBody.Cross(contact.RBody, impulse) + PropBody.Cross(second.RBody, impulse2));
                 if (j < 0)
                     continue;
-                scratch.V[j] -= (impulse + impulse2) * scratch.InvMass[j];
-                scratch.W[j] -= scratch.InvInertia[j] * (PropBody.Cross(contact.ROther, impulse) + PropBody.Cross(second.ROther, impulse2));
+                scratch.V[j] -= linear * contact.OtherInvMass;
+                scratch.W[j] -= contact.OtherInvInertia * (PropBody.Cross(contact.ROther, impulse) + PropBody.Cross(second.ROther, impulse2));
             }
             StoreBodies(ref props, scratch);
         }
@@ -1018,16 +1086,20 @@ namespace Knockbox.Simulation
             public float Vbx, Vby, Wb, Vox, Voy, Wo;
         }
 
-        const int SolveBiased = 0, SolveRelax = 1, SolveRestitution = 2;
+        // 한 순서에서 한 점을 푼 결과. 두 순서는 같은 접촉의 초기 충격량을 읽는다.
+        struct PointImpulse
+        {
+            public float Normal, Tangent, MaxNormal;
 
-        /// <summary>
-        /// 법선(부드러운 제약 또는 예측 접촉)과 마찰을 한 번 푼다. useBias가 false면 겹침을 밀어내지 않고 단단한 제약으로(이완 단계).
-        /// 틈은 찾을 때의 틈 + 두 접점이 법선 방향으로 움직인 양.
-        /// 한 면에서 나온 두 점(Twin)은 두 순서로 각각 풀어 평균한다: 차례로 푸는 순서가 좌우 거울상에서 뒤바뀌어,
-        /// 가운데 대칭인 상자도 한쪽으로 기울며 무너졌다(S-143). 속도는 충격량에 선형이라 평균한 충격량과 평균한 속도가 맞는다.
-        /// </summary>
-        static void SolveContacts(ref PropState props, in PropParams c, PropScratch scratch, in Softness soft, float h, bool useBias) =>
-            SolveAll(ref props, c, scratch, soft, 1f / h, useBias ? SolveBiased : SolveRelax);
+            public static void StoreAverage(ref PropContact contact, in PointImpulse forward, in PointImpulse reverse)
+            {
+                contact.NormalImpulse = 0.5f * (forward.Normal + reverse.Normal);
+                contact.TangentImpulse = 0.5f * (forward.Tangent + reverse.Tangent);
+                contact.MaxNormalImpulse = SimMath.Max(forward.MaxNormal, reverse.MaxNormal);
+            }
+        }
+
+        const int SolveBiased = 0, SolveRelax = 1, SolveRestitution = 2;
 
         /// <summary>
         /// 반발: 실제로 막힌(충격량 &gt; 0) 접촉 중 기준보다 빠르게 다가오던 것만, 다가오던 속도 × 반발 계수로 되튕긴다
@@ -1036,6 +1108,12 @@ namespace Knockbox.Simulation
         static void ApplyRestitution(ref PropState props, in PropParams c, PropScratch scratch) =>
             SolveAll(ref props, c, scratch, default, 0f, SolveRestitution);
 
+        /// <summary>
+        /// 법선(부드러운 제약 또는 예측 접촉)과 마찰을 한 번 푼다. 이완 단계에서는 겹침을 밀어내지 않고 단단한 제약으로 푼다.
+        /// 틈은 찾을 때의 틈 + 두 접점이 법선 방향으로 움직인 양.
+        /// 한 면에서 나온 두 점(Twin)은 두 순서로 각각 풀어 평균한다: 차례로 푸는 순서가 좌우 거울상에서 뒤바뀌어,
+        /// 가운데 대칭인 상자도 한쪽으로 기울며 무너졌다(S-143). 속도는 충격량에 선형이라 평균한 충격량과 평균한 속도가 맞는다.
+        /// </summary>
         static void SolveAll(ref PropState props, in PropParams c, PropScratch scratch, in Softness soft, float invH, int mode)
         {
             LoadBodies(in props, scratch);
@@ -1053,45 +1131,34 @@ namespace Knockbox.Simulation
                     v.Voy = V[j].Y;
                     v.Wo = W[j];
                 }
-                float sep1 = mode == SolveRestitution ? 0f : CurrentSeparation(scratch, first);
+                if (mode == SolveRelax)
+                    PrepareBias(ref first, scratch, c, soft, invH);
                 if (first.Twin && k + 1 < scratch.ContactCount)
                 {
                     ref var second = ref scratch.Contacts[k + 1];
-                    float sep2 = mode == SolveRestitution ? 0f : CurrentSeparation(scratch, second);
-                    var start = v;
-                    float n1 = first.NormalImpulse, t1 = first.TangentImpulse, m1 = first.MaxNormalImpulse;
-                    float n2 = second.NormalImpulse, t2 = second.TangentImpulse, m2 = second.MaxNormalImpulse;
-                    SolvePoint(ref first, ref v, scratch, c, soft, invH, sep1, mode);
-                    SolvePoint(ref second, ref v, scratch, c, soft, invH, sep2, mode);
-                    var a = v;
-                    float an1 = first.NormalImpulse, at1 = first.TangentImpulse, am1 = first.MaxNormalImpulse;
-                    float an2 = second.NormalImpulse, at2 = second.TangentImpulse, am2 = second.MaxNormalImpulse;
-                    v = start;
-                    first.NormalImpulse = n1;
-                    first.TangentImpulse = t1;
-                    first.MaxNormalImpulse = m1;
-                    second.NormalImpulse = n2;
-                    second.TangentImpulse = t2;
-                    second.MaxNormalImpulse = m2;
-                    SolvePoint(ref second, ref v, scratch, c, soft, invH, sep2, mode);
-                    SolvePoint(ref first, ref v, scratch, c, soft, invH, sep1, mode);
-                    first.NormalImpulse = 0.5f * (an1 + first.NormalImpulse);
-                    first.TangentImpulse = 0.5f * (at1 + first.TangentImpulse);
-                    first.MaxNormalImpulse = SimMath.Max(am1, first.MaxNormalImpulse);
-                    second.NormalImpulse = 0.5f * (an2 + second.NormalImpulse);
-                    second.TangentImpulse = 0.5f * (at2 + second.TangentImpulse);
-                    second.MaxNormalImpulse = SimMath.Max(am2, second.MaxNormalImpulse);
-                    v.Vbx = 0.5f * (a.Vbx + v.Vbx);
-                    v.Vby = 0.5f * (a.Vby + v.Vby);
-                    v.Wb = 0.5f * (a.Wb + v.Wb);
-                    v.Vox = 0.5f * (a.Vox + v.Vox);
-                    v.Voy = 0.5f * (a.Voy + v.Voy);
-                    v.Wo = 0.5f * (a.Wo + v.Wo);
+                    if (mode == SolveRelax)
+                        PrepareBias(ref second, scratch, c, soft, invH);
+                    var forward = v;
+                    SolvePoint(first, ref forward, c, mode, out var firstForward);
+                    SolvePoint(second, ref forward, c, mode, out var secondForward);
+                    SolvePoint(second, ref v, c, mode, out var secondReverse);
+                    SolvePoint(first, ref v, c, mode, out var firstReverse);
+                    PointImpulse.StoreAverage(ref first, firstForward, firstReverse);
+                    PointImpulse.StoreAverage(ref second, secondForward, secondReverse);
+                    v.Vbx = 0.5f * (forward.Vbx + v.Vbx);
+                    v.Vby = 0.5f * (forward.Vby + v.Vby);
+                    v.Wb = 0.5f * (forward.Wb + v.Wb);
+                    v.Vox = 0.5f * (forward.Vox + v.Vox);
+                    v.Voy = 0.5f * (forward.Voy + v.Voy);
+                    v.Wo = 0.5f * (forward.Wo + v.Wo);
                     k++;
                 }
                 else
                 {
-                    SolvePoint(ref first, ref v, scratch, c, soft, invH, sep1, mode);
+                    SolvePoint(first, ref v, c, mode, out var result);
+                    first.NormalImpulse = result.Normal;
+                    first.TangentImpulse = result.Tangent;
+                    first.MaxNormalImpulse = result.MaxNormal;
                 }
                 V[i] = new Vec2(v.Vbx, v.Vby);
                 W[i] = v.Wb;
@@ -1122,11 +1189,36 @@ namespace Knockbox.Simulation
             return (pbx - pox) * contact.Normal.X + (pby - poy) * contact.Normal.Y + contact.Separation;
         }
 
-        static void SolvePoint(ref PropContact contact, ref PairVelocity v, PropScratch scratch, in PropParams c, in Softness soft, float invH, float separation, int mode)
+        // 위치 적분과 줄의 위치 보정이 끝난 이완 단계에서 다음 속도 풀이까지 두 몸의 자세가 같다.
+        static void PrepareBias(ref PropContact contact, PropScratch scratch, in PropParams c, in Softness soft, float invH)
         {
-            int i = contact.Body, j = contact.Other;
-            float im = scratch.InvMass[i], ii = scratch.InvInertia[i];
-            float imo = j >= 0 ? scratch.InvMass[j] : 0f, iio = j >= 0 ? scratch.InvInertia[j] : 0f;
+            float separation = CurrentSeparation(scratch, contact);
+            if (separation > 0f)
+            {
+                contact.PushBias = contact.RelaxBias = separation * invH;
+                contact.MassScale = 1f;
+                contact.ImpulseScale = 0f;
+            }
+            else
+            {
+                contact.PushBias = SimMath.Max(soft.BiasRate * SimMath.Min(0f, separation + c.Slop), -c.ContactPushMaxSpeed);
+                contact.RelaxBias = 0f;
+                contact.MassScale = soft.MassScale;
+                contact.ImpulseScale = soft.ImpulseScale;
+            }
+        }
+
+        static void SolvePoint(in PropContact contact, ref PairVelocity v, in PropParams c, int mode, out PointImpulse result)
+        {
+            if (mode == SolveRestitution && (contact.Restitution <= 0f || contact.Approach > -c.RestitutionThreshold || contact.MaxNormalImpulse <= 0f))
+            {
+                result.Normal = contact.NormalImpulse;
+                result.Tangent = contact.TangentImpulse;
+                result.MaxNormal = contact.MaxNormalImpulse;
+                return;
+            }
+            float im = contact.InvMass, ii = contact.InvInertia;
+            float imo = contact.OtherInvMass, iio = contact.OtherInvInertia;
             float nx = contact.Normal.X, ny = contact.Normal.Y;
             float rbx = contact.RBody.X, rby = contact.RBody.Y;
             float rox = contact.ROther.X, roy = contact.ROther.Y;
@@ -1135,30 +1227,19 @@ namespace Knockbox.Simulation
             float vn = dvx * nx + dvy * ny;
             float impulse;
             if (mode == SolveRestitution)
-            {
-                if (contact.Restitution <= 0f || contact.Approach > -c.RestitutionThreshold || contact.MaxNormalImpulse <= 0f)
-                    return;
                 impulse = -contact.NormalMass * (vn + contact.Restitution * contact.Approach);
-            }
             else
             {
-                float bias = 0f, massScale = 1f, impulseScale = 0f;
-                if (separation > 0f)
-                {
-                    bias = separation * invH;
-                }
-                else if (mode == SolveBiased)
-                {
-                    bias = SimMath.Max(soft.BiasRate * SimMath.Min(0f, separation + c.Slop), -c.ContactPushMaxSpeed);
-                    massScale = soft.MassScale;
-                    impulseScale = soft.ImpulseScale;
-                }
+                bool biased = mode == SolveBiased;
+                float bias = biased ? contact.PushBias : contact.RelaxBias;
+                float massScale = biased ? contact.MassScale : 1f;
+                float impulseScale = biased ? contact.ImpulseScale : 0f;
                 impulse = -contact.NormalMass * massScale * (vn + bias) - impulseScale * contact.NormalImpulse;
             }
             float total = SimMath.Max(contact.NormalImpulse + impulse, 0f);
             impulse = total - contact.NormalImpulse;
-            contact.NormalImpulse = total;
-            contact.MaxNormalImpulse = SimMath.Max(contact.MaxNormalImpulse, impulse);
+            result.Normal = total;
+            result.MaxNormal = SimMath.Max(contact.MaxNormalImpulse, impulse);
             float px = nx * impulse, py = ny * impulse;
             v.Vbx += px * im;
             v.Vby += py * im;
@@ -1167,17 +1248,20 @@ namespace Knockbox.Simulation
             v.Voy -= py * imo;
             v.Wo -= iio * (rox * py - roy * px);
             if (mode == SolveRestitution)
+            {
+                result.Tangent = contact.TangentImpulse;
                 return;
+            }
 
             // 마찰: 접선 t = (−ny, nx).
             float tx = -ny, ty = nx;
             dvx = v.Vbx - v.Wb * rby - (v.Vox - v.Wo * roy);
             dvy = v.Vby + v.Wb * rbx - (v.Voy + v.Wo * rox);
             float vt = dvx * tx + dvy * ty;
-            float limit = contact.Friction * contact.NormalImpulse;
+            float limit = contact.Friction * result.Normal;
             float totalT = SimMath.Clamp(contact.TangentImpulse - contact.TangentMass * vt, -limit, limit);
             float impulseT = totalT - contact.TangentImpulse;
-            contact.TangentImpulse = totalT;
+            result.Tangent = totalT;
             px = tx * impulseT;
             py = ty * impulseT;
             v.Vbx += px * im;
@@ -1229,13 +1313,13 @@ namespace Knockbox.Simulation
         static void Apply(PropScratch scratch, in PropContact contact, Vec2 impulse)
         {
             int i = contact.Body;
-            scratch.V[i] += impulse * scratch.InvMass[i];
-            scratch.W[i] += scratch.InvInertia[i] * PropBody.Cross(contact.RBody, impulse);
+            scratch.V[i] += impulse * contact.InvMass;
+            scratch.W[i] += contact.InvInertia * PropBody.Cross(contact.RBody, impulse);
             int j = contact.Other;
             if (j < 0)
                 return;
-            scratch.V[j] -= impulse * scratch.InvMass[j];
-            scratch.W[j] -= scratch.InvInertia[j] * PropBody.Cross(contact.ROther, impulse);
+            scratch.V[j] -= impulse * contact.OtherInvMass;
+            scratch.W[j] -= contact.OtherInvInertia * PropBody.Cross(contact.ROther, impulse);
         }
     }
 }

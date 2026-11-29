@@ -1202,12 +1202,24 @@ namespace Knockbox.Tests.EditMode
             return top - start;
         }
 
+        /// <summary>오른쪽 경계에서 튕긴 뒤 안쪽(왼쪽)으로 날아간 거리(가로 속도가 다할 때까지).</summary>
+        static float InwardAfterPop(SimWorld w)
+        {
+            float start = w.State.Fighter1.Position.X, least = start;
+            for (int i = 0; i < 90 && (i < 3 || w.State.Fighter1.Velocity.X < 0f); i++)
+            {
+                w.Step(default, default);
+                least = SimMath.Min(least, w.State.Fighter1.Position.X);
+            }
+            return start - least;
+        }
+
         [Test]
-        public void Rescue_SideBoundary_FixedDamage_NoStun_SameHeightAtAnySpeed_AndInward()
+        public void Rescue_SideBoundary_FixedDamage_NoStun_SameDistanceAtAnySpeed_AndBouncesInward()
         {
             var config = Config();
             ref readonly var r = ref config.Combat.Rescue;
-            float? height = null;
+            float? distance = null;
             foreach (float speed in new[] { 20f, 48f })
             {
                 var w = TestWorlds.CreateAt(new Vec2(-2f, -6f + config.HalfBody), new Vec2(2f, -6f + config.HalfBody), config, OpenArena());
@@ -1218,13 +1230,16 @@ namespace Knockbox.Tests.EditMode
                 Assert.AreEqual(0, w.State.Fighter1.StunTicks, "긴 경직 없음");
                 Assert.AreEqual(ActionState.Airborne, w.State.Fighter1.Action, "곧바로 공중 조작 상태");
                 Assert.LessOrEqual(w.State.Fighter1.HitstopTicks, r.Hitstop, "짧은 히트스탑만");
-                Assert.AreEqual(-r.InwardSpeed, w.State.Fighter1.Velocity.X, 1e-3f, "안쪽으로 조금");
+                // 2026-11-28 사용자 요청: 옆 경계는 위로 띄우지 않고 반대쪽(안쪽)으로 튕긴다(살짝 위로).
+                Assert.AreEqual(-r.InwardSpeed, w.State.Fighter1.Velocity.X, 1e-3f, "안쪽으로 튕김");
+                Assert.AreEqual(r.SideLiftSpeed, w.State.Fighter1.Velocity.Y, 1e-3f, "위로는 살짝만");
+                Assert.Less(r.SideLiftSpeed, r.InwardSpeed, "위보다 옆으로 더 크게");
                 Assert.AreEqual(config.Movement.AirJumps, w.State.Fighter1.AirJumpsLeft, "공중 점프 회복");
-                float rise = RiseAfterPop(w);
-                if (height == null) height = rise;
-                else Assert.AreEqual(height.Value, rise, 0.05f, "튕겨 오르는 높이는 부딪힌 속도와 상관없음");
+                float travel = InwardAfterPop(w);
+                if (distance == null) distance = travel;
+                else Assert.AreEqual(distance.Value, travel, 0.05f, "튕겨 나가는 거리는 부딪힌 속도와 상관없음");
             }
-            Assert.That(height.Value, Is.InRange(4f, 8f), "주변 발판으로 돌아갈 만큼 높게");
+            Assert.That(distance.Value, Is.InRange(3f, 9f), "경계에서 충분히 떨어지게 안쪽으로");
         }
 
         [Test]
@@ -1236,8 +1251,9 @@ namespace Knockbox.Tests.EditMode
             {
                 var w = TestWorlds.CreateAt(new Vec2(-2f, -6f + config.HalfBody), new Vec2(2f, -6f + config.HalfBody), config, OpenArena());
                 SendToBoundary(w, new Vec2(13f, 0f), new Vec2(40f, 0f));
+                // 안쪽(왼쪽)으로 튕겨 나가는 중에 반대(오른쪽)로 누르면 곧바로 꺾인다.
                 for (int i = 0; i < 16; i++)
-                    w.Step(default, k == 0 ? default : In(InputButtons.None, 0, -1));
+                    w.Step(default, k == 0 ? default : In(InputButtons.None, 0, 1));
                 x[k] = w.State.Fighter1.Position.X;
                 if (k == 1)
                 {
@@ -1247,10 +1263,10 @@ namespace Knockbox.Tests.EditMode
                     Assert.AreEqual(SimEventType.BoundaryHit, again.Type);
                     Assert.AreEqual(0, (int)again.Strength, "면역 중엔 피해 없음");
                     Assert.AreEqual(100, w.State.Fighter1.Health);
-                    Assert.AreEqual(config.Combat.Rescue.PopSpeed, w.State.Fighter1.Velocity.Y, 1e-3f, "그래도 다시 띄움");
+                    Assert.AreEqual(-config.Combat.Rescue.InwardSpeed, w.State.Fighter1.Velocity.X, 1e-3f, "그래도 다시 안쪽으로 튕김");
                 }
             }
-            Assert.Less(x[1], x[0] - 0.3f, "튕겨 오른 직후 공중에서 방향 조작");
+            Assert.Greater(x[1], x[0] + 0.3f, "튕겨 나간 직후 공중에서 방향 조작");
         }
 
         [Test]
@@ -1262,6 +1278,7 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(SimEventType.BoundaryHit, bottom.Type, "아래 경계");
             Assert.AreEqual(config.Combat.Rescue.Damage, (int)bottom.Strength);
             Assert.AreEqual(config.Combat.Rescue.PopSpeed, w.State.Fighter1.Velocity.Y, 1e-3f, "아래 경계는 위로 구조");
+            Assert.That(RiseAfterPop(w), Is.InRange(4f, 8f), "주변 발판으로 돌아갈 만큼 높게");
 
             w = TestWorlds.CreateAt(new Vec2(-2f, -6f + config.HalfBody), new Vec2(2f, -6f + config.HalfBody), config, OpenArena());
             var top = SendToBoundary(w, new Vec2(0f, 6.5f), new Vec2(0f, 40f));
@@ -1270,6 +1287,39 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(100, w.State.Fighter1.Health);
             Assert.LessOrEqual(w.State.Fighter1.Velocity.Y, -config.Combat.Rescue.TopPushSpeed + 1e-3f, "부드럽게 아래로");
             Assert.AreEqual(0, w.State.Fighter1.BoundaryImmunityTicks, "위 경계는 면역도 쓰지 않음");
+        }
+
+        [Test]
+        public void Rescue_PhysicsBoxesFlyOutOfTheArena_AndAreRetiredOutside()
+        {
+            // 2026-11-28 사용자 요청: 구조물은 경계에 막히지 않고 경기장 밖으로 날아간다. 밖으로 멀리 나가면 거둔다(그 자리에 재움).
+            foreach (bool leave in new[] { true, false })
+            {
+                var combat = Config().Combat;
+                combat.Rescue.ObjectsLeave = leave;
+                var config = new SimConfig(MovementParams.Default, BrawlParams.Match(MatchParams.Default), combat, RuleSet.Brawl);
+                var box = new PropDef { Kind = PropKind.LooseBox, Center = new Vec2(10f, 0f), HalfSize = new Vec2(.5f, .5f), AnchorProp = -1, StartAwake = true };
+                var arena = OpenArena().WithProps(new[] { box });
+                var w = TestWorlds.CreateAt(new Vec2(-2f, -6f + config.HalfBody), new Vec2(2f, -6f + config.HalfBody), config, arena);
+                PropState.Get(ref w.State.Props, 0).Velocity = new Vec2(30f, 6f);
+                float most = 0f;
+                for (int i = 0; i < 60; i++)
+                {
+                    w.Step(default, default);
+                    most = SimMath.Max(most, PropState.At(w.State.Props, 0).Position.X);
+                }
+                var body = PropState.At(w.State.Props, 0);
+                if (leave)
+                {
+                    Assert.Greater(most, arena.HalfWidth + PropPhysics.ObjectExitMargin, "경계를 지나 경기장 밖으로 날아감");
+                    Assert.IsTrue(PropPhysics.Asleep(body, config.Combat.Props), "밖으로 나간 몸은 거둬 재운다");
+                    float x = body.Position.X;
+                    for (int i = 0; i < 30; i++) w.Step(default, default);
+                    Assert.AreEqual(x, PropState.At(w.State.Props, 0).Position.X, 1e-5f, "거둔 몸은 더 움직이지 않는다");
+                }
+                else
+                    Assert.LessOrEqual(most, arena.BoundaryHalfWidth + .05f, "끈 설정은 예전처럼 경계가 막는다");
+            }
         }
 
         [Test]

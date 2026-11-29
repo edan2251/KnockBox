@@ -208,6 +208,39 @@ namespace Knockbox.Presentation
         /// <summary>몸 그림의 월드 중심(떨림·변형 포함).</summary>
         public Vector2 BodyCenter => body.transform.position;
 
+        /// <summary>그림자 윤곽 점 수의 최대값(슬라임 외곽선 고리).</summary>
+        public const int ShadowOutlineCapacity = SlimeBodyView.ContourCount;
+        /// <summary>스프라이트 몸 그림자의 모서리 둥글기(외곽선 반폭 비율)와 모서리마다 넣는 점 수.</summary>
+        const float ShadowCornerRatio = .3f;
+        const int ShadowCornerSteps = 4;
+
+        /// <summary>
+        /// 그림자를 드리울 몸 윤곽(월드 좌표, 볼록에 가까운 고리). 슬라임이면 실제 바깥 외곽선, 아니면 몸 외곽선 둥근 상자를 Pose 변형 그대로 근사한다.
+        /// 깨진(KO 파편) 몸이나 숨은 슬라임은 0을 돌려 그림자를 드리우지 않는다. 2026-11-28: 예전에는 충돌 상자보다 큰 정사각형을 원점에 세워
+        /// 둥근 모서리 밖으로 그림자 끝이 삐져나왔다.
+        /// </summary>
+        public int ShadowOutline(Vector2[] buffer)
+        {
+            if (shattered || buffer == null) return 0;
+            if (slimeActive) return slime != null ? slime.CopyOutline(buffer) : 0;
+            int count = 4 * ShadowCornerSteps;
+            if (buffer.Length < count) return 0;
+            float hx = (BodyWidth + OutlinePad) * .5f, hy = (BodyHeight + OutlinePad) * .5f;
+            float r = Mathf.Min(hx, hy) * ShadowCornerRatio;
+            int n = 0;
+            for (int corner = 0; corner < 4; corner++)
+            {
+                float sx = corner == 0 || corner == 3 ? 1f : -1f, sy = corner < 2 ? 1f : -1f;
+                var c = new Vector2(sx * (hx - r), BodyCenterY + sy * (hy - r));
+                for (int s = 0; s < ShadowCornerSteps; s++)
+                {
+                    float a = (corner + s / (float)(ShadowCornerSteps - 1)) * Mathf.PI * .5f;
+                    buffer[n++] = pose.TransformPoint(new Vector3(c.x + Mathf.Cos(a) * r, c.y + Mathf.Sin(a) * r, 0f));
+                }
+            }
+            return n;
+        }
+
         /// <summary>KO 파편으로 깨진 동안 몸과 팔다리를 숨긴다.</summary>
         public void SetShattered(bool value)
         {

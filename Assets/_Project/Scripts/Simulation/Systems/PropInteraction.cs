@@ -44,12 +44,31 @@ namespace Knockbox.Simulation
                 return;
             }
             var before = s.Props;
+            BuildFighterBounds(before, arena, config.HalfBody, scratch.FighterBounds);
             var impulses = new PropImpulses(scratch.FighterImpulses);
-            ResolveFighter(ref s.Fighter0, prev0, frozen0, 0, before, ref impulses, arena, config, s.Tick, events);
-            ResolveFighter(ref s.Fighter1, prev1, frozen1, 1, before, ref impulses, arena, config, s.Tick, events);
+            ResolveFighter(ref s.Fighter0, prev0, frozen0, 0, before, scratch.FighterBounds, ref impulses, arena, config, s.Tick, events);
+            ResolveFighter(ref s.Fighter1, prev1, frozen1, 1, before, scratch.FighterBounds, ref impulses, arena, config, s.Tick, events);
             impulses.ApplyTo(ref s.Props, arena, config, scratch);
             // 캐릭터가 준 충격까지 더해 끊어짐을 판정(09 5절: 기준 충격 이상에서만).
             PropPhysics.CheckBreaks(ref s.Props, arena, scratch, s.Tick, events);
+        }
+
+        internal struct FighterBounds
+        {
+            public Vec2 Center, Reach;
+        }
+
+        // 두 선수는 같은 구조물 자세를 본다. 되감기 때도 적분이 끝난 현재 자세로 월드 X·Y축의 접촉 거리를 다시 구한다.
+        static void BuildFighterBounds(in PropState props, ArenaDef arena, float fighterHalf, FighterBounds[] bounds)
+        {
+            for (int i = 0; i < props.Count; i++)
+            {
+                ref readonly var b = ref PropState.At(in props, i);
+                var half = arena.GetProp(arena.DynamicProp(i)).HalfSize;
+                float x = SimMath.Abs(b.Rotation.X), y = SimMath.Abs(b.Rotation.Y);
+                bounds[i].Center = b.Position;
+                bounds[i].Reach = new Vec2(half.X * x + half.Y * y + fighterHalf, half.X * y + half.Y * x + fighterHalf);
+            }
         }
 
         /// <summary>한 몸이 이번 틱 두 캐릭터에게서 받은 충격과 표시. 상태가 아니며 틱 안에서만 쓴다.</summary>
@@ -185,8 +204,8 @@ namespace Knockbox.Simulation
             }
         }
 
-        static void ResolveFighter(ref FighterState f, in FighterState prev, bool frozen, int index, in PropState props, ref PropImpulses impulses,
-            ArenaDef arena, SimConfig config, int tick, SimEventBuffer events)
+        static void ResolveFighter(ref FighterState f, in FighterState prev, bool frozen, int index, in PropState props,
+            FighterBounds[] bounds, ref PropImpulses impulses, ArenaDef arena, SimConfig config, int tick, SimEventBuffer events)
         {
             ref readonly var c = ref config.Combat.Props;
             float half = config.HalfBody;
@@ -212,6 +231,11 @@ namespace Knockbox.Simulation
             var knockoutDirection = Vec2.Zero;
             for (int i = 0; i < props.Count; i++)
             {
+                // 앞 구조물이 선수를 밀 수 있으므로 매번 지금 위치로 검사한다. 꼭 맞닿은 경우는 기존 분리축 검사에 맡긴다.
+                ref readonly var bound = ref bounds[i];
+                if (SimMath.Abs(f.Position.X - bound.Center.X) > bound.Reach.X ||
+                    SimMath.Abs(f.Position.Y - bound.Center.Y) > bound.Reach.Y)
+                    continue;
                 ref readonly var b = ref PropState.At(in props, i);
                 ref readonly var def = ref arena.GetProp(arena.DynamicProp(i));
                 if (props.IsDestroyed(i) || def.PlayerPassThrough)

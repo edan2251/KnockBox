@@ -5,7 +5,7 @@ namespace Knockbox.Presentation
 {
     /// <summary>
     /// 카메라 프레이밍과 화면 흔들림(05-presentation.md 1·4절).
-    /// 프레이밍: 직교 크기 9(세로 18)로 32 × 18 경기장을 정확히 담고, 16:9보다 좁은 화면은 가로가 다 보이게 크기를 키운다.
+    /// 프레이밍: 직교 카메라에 맵을 담고, 경계가 있는 맵은 바깥 어둠에 필요한 여백을 잡는다.
     /// 남는 부분은 카메라 배경색(bgBase)으로 레터박스가 된다.
     /// 흔들림: 트라우마 방식. 오프셋 = 최대 진폭 0.35 × 트라우마² × 노이즈, 트라우마는 시간에 따라 줄어든다.
     /// 흔들림 줄이기(F7)를 켜면 30%로 줄인다.
@@ -44,6 +44,7 @@ namespace Knockbox.Presentation
         /// <summary>화면에 맞추는 경기장 반폭·반높이. 맵이 바뀌면 FitArena로 바꾼다.</summary>
         public float ArenaHalfWidth { get; private set; } = ArenaDef.ClassicColumns * 0.5f;
         public float ArenaHalfHeight { get; private set; } = ArenaDef.ClassicRows * 0.5f;
+        Vector2 outerBandStart;
 
         // 화면 전용 근접 구도(2026-11-21 메인 화면 공간): weight 0이면 경기장 전체, 1이면 closeCenter·closeSize. 판정과 무관하다.
         Vector2 closeCenter;
@@ -59,6 +60,9 @@ namespace Knockbox.Presentation
 
         /// <summary>지금 화면 크기 ÷ 경기장 전체 구도 크기(근접 구도면 1보다 작다). 머리 위 글자 크기를 맞추는 데 쓴다.</summary>
         public float FramingScale { get; private set; } = 1f;
+        public Vector2 ViewportHalfSize => cam != null
+            ? new Vector2(cam.aspect, 1f) * cam.orthographicSize : Vector2.zero;
+        public Vector2Int ViewportPixels => cam != null ? new Vector2Int(cam.pixelWidth, cam.pixelHeight) : Vector2Int.zero;
 
         /// <summary>지금 근접 구도가 섞인 정도(0~1).</summary>
         public float CloseWeight => closeWeight;
@@ -67,6 +71,7 @@ namespace Knockbox.Presentation
         {
             ArenaHalfWidth = arena.HalfWidth;
             ArenaHalfHeight = arena.HalfHeight;
+            outerBandStart = arena.HasBoundary ? BoundaryView.InnerHalfSize(arena) + Vector2.one * BoundaryView.InnerBandsDepth : Vector2.zero;
             if (cam != null)
                 Frame();
         }
@@ -191,9 +196,18 @@ namespace Knockbox.Presentation
         void Frame()
         {
             float aspect = cam.aspect;
-            // 세로는 경기장 전체, 가로는 좌우 벽이 SideWallShown만큼 보이도록. 32 × 18은 16:9에 꼭 맞는다.
+            // 세로는 경기장 전체, 가로는 좌우 벽이 SideWallShown만큼 보이도록 맞춘다.
             float sizeForWidth = (ArenaHalfWidth - 1f + SideWallShown) / Mathf.Max(aspect, 0.01f);
             float size = Mathf.Max(ArenaHalfHeight, sizeForWidth);
+            var pixels = ViewportPixels;
+            const float border = 2f * BoundaryView.OuterDarknessPixels;
+            if (outerBandStart != Vector2.zero && pixels.x > border && pixels.y > border)
+            {
+                // 화면의 양 끝에 바깥 어둠을 둘 수 있는 만큼만 직교 구도를 넓힌다.
+                float width = outerBandStart.x / (aspect * (1f - border / pixels.x));
+                float height = outerBandStart.y / (1f - border / pixels.y);
+                size = Mathf.Max(size, Mathf.Max(width, height));
+            }
             float full = size;
             // 근접 구도는 크기 비율(로그)로 섞어 확대 속도가 처음과 끝에서 같게 느껴진다.
             if (closeWeight > 0f) size = Mathf.Exp(Mathf.Lerp(Mathf.Log(size), Mathf.Log(closeSize), closeWeight));

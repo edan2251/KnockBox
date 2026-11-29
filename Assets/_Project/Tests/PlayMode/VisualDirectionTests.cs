@@ -139,7 +139,7 @@ namespace Knockbox.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator MainGoIlluminatesUnshadowedBackground_AndRestoresPreparedWorldBrightness()
+        public IEnumerator MainLightingStaysSteadyFromTheLastCountToGo()
         {
             yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single); yield return null;
             runner = Object.FindFirstObjectByType<MatchRunner>();
@@ -159,15 +159,15 @@ namespace Knockbox.Tests.PlayMode
                 yield return null; yield return new WaitForEndOfFrame();
                 var cue = view.Stage.Find(Knockbox.Presentation.SceneObjectName.Path("Round_start_cue")).GetComponent<UnityEngine.UI.Text>();
                 Assert.AreEqual(frame == 0 ? "1" : "GO", cue.text);
-                Assert.AreEqual(Color.white, cue.color, "조명이 꺼져도 카운트다운은 밝게 유지");
-                Assert.AreEqual(frame == 1, presenter.Background.RoundLightOn);
-                Assert.AreEqual(frame == 0 ? .65f : 1f, presenter.PreparedWorldBrightness, .0001f);
-                Assert.AreEqual(before, runner.World.ComputeChecksum(), "켜짐/그림자/암전은 표시만 변경");
+                Assert.AreEqual(Color.white, cue.color);
+                Assert.IsTrue(presenter.Background.RoundLightOn);
+                Assert.AreEqual(1f, presenter.PreparedWorldBrightness, .0001f);
+                Assert.AreEqual(before, runner.World.ComputeChecksum(), "조명과 그림자는 표시만 변경");
                 Assert.AreSame(texture, presenter.Background.ShadowMaterial.GetTexture("_BackgroundTex"));
                 int visibleMotes=0;
                 foreach(var sprite in presenter.Background.GetComponentsInChildren<SpriteRenderer>())
                     if(sprite.name=="Mote" && sprite.enabled && sprite.color.a>.1f)visibleMotes++;
-                Assert.Greater(visibleMotes,0,"Main의 불 꺼짐/켜짐 모두 반짝이는 입자가 남음");
+                Assert.Greater(visibleMotes,0,"카운트다운과 GO에 반짝이는 입자가 남음");
                 // 실제 GameView를 읽어 화면 전체 덮개에 의한 오염도 검출한다. 영상 촬영은 하지 않는다.
                 var pixels = ScreenCapture.CaptureScreenshotAsTexture();
                 try
@@ -180,17 +180,17 @@ namespace Knockbox.Tests.PlayMode
                         lit[frame, side] = ScreenLuma(pixels, new Vector2(direction * 8, 2));
                         shadow[frame, side] = ScreenLuma(pixels, new Vector2(direction * 4, 2));
                     }
-                    System.IO.File.WriteAllBytes(PlayModeSceneScope.CapturePath(System.DateTime.Now.ToString("HHmmssfff") + (frame == 0 ? "-round-shadow.png" : "-round-go.png")), pixels.EncodeToPNG());
+                    System.IO.File.WriteAllBytes(PlayModeSceneScope.CapturePath(System.DateTime.Now.ToString("HHmmssfff") + (frame == 0 ? "-round-one.png" : "-round-go.png")), pixels.EncodeToPNG());
                 }
                 finally { Object.Destroy(pixels); }
             }
-            Assert.Greater(terrain[1], terrain[0] * 1.12f, "준비 중 지형만 살짝 어두웠다가 GO에 원래 색으로 복귀");
-            Assert.Greater(fighter[1], fighter[0] * 1.12f, "준비 중 캐릭터도 함께 감광되고 GO에 원래 색으로 복귀");
+            Assert.AreEqual(terrain[0], terrain[1], .005f, "1에서 GO로 바뀔 때 지형 밝기가 일정하다");
+            Assert.AreEqual(fighter[0], fighter[1], .005f, "1에서 GO로 바뀔 때 선수 밝기가 일정하다");
             for (int side = 0; side < 2; side++)
             {
                 Assert.AreEqual(shadow[0, side], shadow[1, side], .005f, "그림자 영역은 GO에도 같은 어둠 유지");
-                Assert.AreEqual(shadow[0, side], lit[0, side], .005f, "점등 전에는 빛 영역도 그림자와 같은 명암");
-                Assert.Greater(lit[1, side], lit[0, side] * 2, "가려지지 않은 배경만 GO에서 밝아짐");
+                Assert.Greater(lit[0, side], shadow[0, side], "맵이 자리 잡으면 빛과 그림자가 구분된다");
+                Assert.AreEqual(lit[0, side], lit[1, side], .005f, "빛 받는 배경도 GO에서 밝기가 일정하다");
                 TestContext.WriteLine($"GO side {side}: lit {lit[0, side]:F4}->{lit[1, side]:F4}; shadow {shadow[0, side]:F4}->{shadow[1, side]:F4}");
             }
             TestContext.WriteLine($"GO terrain {terrain[0]:F4}->{terrain[1]:F4}; fighter {fighter[0]:F4}->{fighter[1]:F4}");
@@ -199,7 +199,7 @@ namespace Knockbox.Tests.PlayMode
 
 
         [UnityTest]
-        public IEnumerator MainGoPulse_BrightensOnlyLitBackground_ThenSettlesWithinPointTwoSeconds()
+        public IEnumerator MainGoDoesNotBoostLitBackground()
         {
             yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single); yield return null;
             runner = Object.FindFirstObjectByType<MatchRunner>();
@@ -210,7 +210,7 @@ namespace Knockbox.Tests.PlayMode
             yield return StartLightingPractice(view);
             int go = view.IntroRevealTick + CardCollectionRules.RebuildTicks + 3 * CardCollectionRules.CountBeatTicks;
             var lit = new float[4, 2]; var shadow = new float[4, 2]; var terrain = new float[4];
-            var pulse = new float[4]; var offsets = new[] { 0, 6, 12, 20 };
+            var offsets = new[] { 0, 6, 12, 20 };
             var motes = new List<SpriteRenderer>();
             foreach (var sprite in presenter.Background.GetComponentsInChildren<SpriteRenderer>())
                 if (sprite.name == "Mote") motes.Add(sprite);
@@ -222,8 +222,9 @@ namespace Knockbox.Tests.PlayMode
                 runner.World.State.Match.PhaseTick = go + offsets[frame];
                 uint checksum = runner.World.ComputeChecksum();
                 yield return null; yield return new WaitForEndOfFrame();
-                Assert.AreEqual(checksum, runner.World.ComputeChecksum(), "점등 플래시는 경기 상태에 쓰지 않는다");
-                pulse[frame] = presenter.Background.RoundLightPulse;
+                Assert.AreEqual(checksum, runner.World.ComputeChecksum(), "장면 밝기는 경기 상태에 쓰지 않는다");
+                Assert.AreEqual(0f, presenter.Background.RoundLightPulse, "GO의 배경 밝기 펄스는 0이다");
+                Assert.AreEqual(0f, presenter.Background.SurfaceBackground.GetFloat("_LightBoost"));
                 Assert.AreEqual(0, presenter.Background.ShadowMaterial.GetFloat("_LightBoost"), "공유 그림자 재질은 밝히지 않는다");
                 if (frame == 0)
                 {
@@ -251,21 +252,14 @@ namespace Knockbox.Tests.PlayMode
                 finally { Object.Destroy(pixels); }
             }
             Assert.Greater(motes.Count, 0); Assert.Greater(texts.Length, 0);
-            Assert.Greater(pulse[0], .13f, "GO에서 약 18% 밝기 오버슈트");
-            Assert.Less(pulse[1], pulse[0] * .3f, "등속 페이드 대신 초반에 빠르게 돌아오며 완만하게 멎는다");
-            Assert.AreEqual(0, pulse[2], .00001f); Assert.AreEqual(0, pulse[3], .00001f);
             for (int frame = 0; frame < 4; frame++)
             {
-                Assert.AreEqual(terrain[3], terrain[frame], .005f, "지형을 밝히지 않는다");
+                Assert.AreEqual(terrain[3], terrain[frame], .005f, "GO 동안 지형 밝기 유지");
                 for (int side = 0; side < 2; side++)
+                {
                     Assert.AreEqual(shadow[3, side], shadow[frame, side], .005f, "실제 그림자 픽셀의 명암 유지");
-            }
-            for (int side = 0; side < 2; side++)
-            {
-                Assert.Greater(lit[0, side], lit[3, side] * 1.08f, "빛 받는 배경만 순간적으로 밝아짐");
-                Assert.Greater(lit[0, side], lit[1, side]);
-                Assert.AreEqual(lit[2, side], lit[3, side], .005f, "0.2초 후 정상 밝기로 정착");
-                TestContext.WriteLine($"GO pulse side {side}: lit {lit[0, side]:F4}->{lit[1, side]:F4}->{lit[2, side]:F4}; shadow {shadow[0, side]:F4}->{shadow[3, side]:F4}");
+                    Assert.AreEqual(lit[3, side], lit[frame, side], .005f, "GO 동안 빛 받는 배경의 실제 밝기 유지");
+                }
             }
             presenter.Background.SetRoundLight(false);
             presenter.Background.SetRoundLightPulse(0);

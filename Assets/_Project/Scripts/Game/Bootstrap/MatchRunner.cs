@@ -676,7 +676,9 @@ namespace Knockbox.Game
         public SimConfig PreviewConfig(bool includeFrontend)
         {
             // 무기/총알은 현재 경기에서 보류. 호환용 CreateConfig 기본값과 구 기록은 보존한다.
-            var config = CreateConfig(combatTuning, rules, OnlineRematch, weaponsEnabled: false,
+            var matchRules = rules;
+            matchRules.ReleaseGrabAtBoundary = matchRules.Switches.GrabEnabled;
+            var config = CreateConfig(combatTuning, matchRules, OnlineRematch, weaponsEnabled: false,
                 smoothBoxes: combatTuning == null || combatTuning.SmoothBoxRelease,
                 stableConnectors: combatTuning == null || combatTuning.StableConnectorContacts,
                 grip: gripControls && brawlExperiment, destruct: destructibleTerrain && brawlExperiment, cells: voronoiCells,

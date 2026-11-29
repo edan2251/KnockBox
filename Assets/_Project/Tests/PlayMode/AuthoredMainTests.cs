@@ -10,6 +10,8 @@ using Knockbox.Presentation;
 using Knockbox.Simulation;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
@@ -146,6 +148,35 @@ namespace Knockbox.Tests.PlayMode
             var texture=ScreenCapture.CaptureScreenshotAsTexture();
             File.WriteAllBytes(path,texture.EncodeToPNG());Object.Destroy(texture);
         }
+        static void AssertBoundaryFollowsFrame(MatchPresenter presenter)
+        {
+            var edge = presenter.GetComponentInChildren<BoundaryView>(true);
+            var arena = presenter.GetComponentInChildren<ArenaView>(true);
+            Assert.IsTrue(edge.VignetteVisible && edge.gameObject.activeInHierarchy);
+            Assert.That(edge.EntranceAway, Is.GreaterThan(0f).And.LessThan(1f));
+            Assert.AreEqual(arena.BorderRoot.localScale, edge.transform.Find("Boundary_Vignette").localScale);
+        }
+        static void AssertOuterDarknessWidth(MatchPresenter presenter, string space)
+        {
+            var edge = presenter.GetComponentInChildren<BoundaryView>(true);
+            Assert.IsTrue(edge.VignetteVisible && edge.gameObject.activeInHierarchy);
+            var vignette = edge.transform.Find("Boundary_Vignette");
+            var camera = presenter.CameraRig.GetComponent<Camera>();
+            Vector3 Project(Vector2 point)
+            {
+                int sample = edge.NearestVignetteSample(point);
+                return camera.WorldToViewportPoint(vignette.TransformPoint(edge.BandInner(sample, BoundaryView.Bands - 1)));
+            }
+            float halfWidth = presenter.BuiltArena.HalfWidth;
+            float halfHeight = presenter.BuiltArena.HalfHeight;
+            float left = Mathf.Max(0f, Project(Vector2.left * halfWidth).x) * camera.pixelWidth;
+            float right = Mathf.Max(0f, 1f - Project(Vector2.right * halfWidth).x) * camera.pixelWidth;
+            float top = Mathf.Max(0f, 1f - Project(Vector2.up * halfHeight).y) * camera.pixelHeight;
+            Assert.AreEqual(21f, left, .75f, "왼쪽의 바깥 어둠 폭(픽셀)");
+            Assert.AreEqual(21f, right, .75f, "오른쪽의 바깥 어둠 폭(픽셀)");
+            Assert.AreEqual(21f, top, .75f, "위쪽의 바깥 어둠 폭(픽셀)");
+            TestContext.WriteLine($"{space} outer darkness: left={left:F2}px top={top:F2}px right={right:F2}px");
+        }
         void Idle()
         {
             runner.Running=false;runner.Player1Input=runner.RouteFrontendInput(new IdleInputSource(),0);
@@ -153,6 +184,55 @@ namespace Knockbox.Tests.PlayMode
         }
         void Until(MatchPhase phase)
         {for(int i=0;i<650&&runner.World.State.Match.Phase!=phase;i++)runner.StepOnce();Assert.AreEqual(phase,runner.World.State.Match.Phase);}
+        void AdvanceWithPresentation(MatchPresenter presenter, int ticks)
+        {
+            for (int i = 0; i < ticks; i++)
+            {
+                Assert.IsTrue(runner.StepOnce());
+                presenter.RenderFrame();
+            }
+        }
+
+        /// <summary>2026-11-28 사용자 버그: 연습에서 Esc로 메인 화면에 나온 뒤 메인 화면의 Esc가 방금 나온 연습으로 되돌아갔다.</summary>
+        [UnityTest]
+        public IEnumerator ActualMain_EscFromPracticeGoesToMain_AndEscOnMainStaysOnMain()
+        {
+            yield return Load();
+            var lobby=runner.GetComponent<OnlineLobby>();
+            lobby.StartPractice();yield return null;yield return null;
+            Assert.IsFalse(lobby.IsOpen,"연습 중");
+            // 프로젝트 입력 설정은 Game 창에 초점이 있을 때만 키보드를 받는다. 검사 동안만 두 값을 바꿔 초점과 상관없이 Esc가 들어가게 하고 끝나면 되돌린다.
+            // (설정 물체를 바꿔 끼우면 입력 시스템이 원래 물체를 지운다. 값만 바꾼다.)
+            var settings=InputSystem.settings;
+            var previousEditorInput=settings.editorInputBehaviorInPlayMode;var previousBackground=settings.backgroundBehavior;
+            settings.editorInputBehaviorInPlayMode=InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            settings.backgroundBehavior=InputSettings.BackgroundBehavior.IgnoreFocus;
+            var previousKeyboard=Keyboard.current;var keyboard=InputSystem.AddDevice<Keyboard>();
+            try
+            {
+                keyboard.MakeCurrent();
+                IEnumerator PressEscape()
+                {
+                    InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.Escape));yield return null;
+                    InputSystem.QueueStateEvent(keyboard,new KeyboardState());yield return null;yield return null;
+                }
+                yield return PressEscape();
+                Assert.IsTrue(lobby.IsOpen,"연습 중 Esc는 메인 화면으로");
+                Assert.AreEqual(FrontendScreen.Main,View.Screen);
+                yield return PressEscape();
+                Assert.IsTrue(lobby.IsOpen,"메인 화면의 Esc는 방금 나온 연습으로 되돌아가지 않는다");
+                Assert.AreEqual(FrontendScreen.Main,View.Screen);
+                Assert.IsFalse(runner.Running,"연습은 멈춘 채");
+                yield return PressEscape();
+                Assert.IsTrue(lobby.IsOpen,"몇 번 눌러도 메인 화면");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(keyboard);
+                if(previousKeyboard!=null&&previousKeyboard.added)previousKeyboard.MakeCurrent();
+                settings.editorInputBehaviorInPlayMode=previousEditorInput;settings.backgroundBehavior=previousBackground;
+            }
+        }
 
         [UnityTest]
         public IEnumerator ActualMain_PracticeUsesEveryRegisteredArenaOncePerCycle()
@@ -176,6 +256,107 @@ namespace Knockbox.Tests.PlayMode
                 }
                 CollectionAssert.AreEquivalent(registered, played);
             }
+        }
+
+        [UnityTest]
+        public IEnumerator ActualMain_BoundaryContactCarriesTheFighterColorToTheOuterVignette()
+        {
+            yield return Load();
+            runner.GetComponent<OnlineLobby>().StartPractice();
+            var config = runner.World.Config;
+            var available = runner.PrepareMatchArenas(config);
+            var well = available.Single(arena => arena.Name == "map:f4021ff1d92b524a8ef1dfb4833216b8");
+            var arenas = new[] { well }.Concat(available.Skip(SimState.RotationCount(config, available))).ToArray();
+            runner.Begin(config, arenas, SimState.CreateMatch(config, arenas, 1u, MatchPhase.Countdown));
+            Idle();
+            var presenter = runner.GetComponent<MatchPresenter>();
+            presenter.ReduceFlash = false;
+            presenter.CameraRig.ReduceMotion = false;
+            var edge = presenter.GetComponentInChildren<BoundaryView>(true);
+            const int outer = BoundaryView.Bands - 1;
+            Until(MatchPhase.Fighting);
+            AdvanceWithPresentation(presenter, 40);
+            Assert.AreSame(well, presenter.BuiltArena);
+            AssertOuterDarknessWidth(presenter, "Well arena");
+            yield return null;
+            Assert.AreEqual(FrontendScreen.Hidden, View.Screen);
+            yield return new WaitForEndOfFrame();
+            CaptureEvidence("well-before-contact");
+
+            // 실제 우물 맵의 오른쪽 벽을 뚫고 경계에 닿게 한다.
+            var thrown = runner.World.State.Fighter0;
+            thrown.Position = new Vec2(well.HalfWidth - 1f - config.HalfBody - .6f, 1f);
+            thrown.Velocity = new Vec2(config.Combat.Grab.ThrowSpeed, 0f);
+            thrown.RestartAction(ActionState.Thrown);
+            thrown.HitstopTicks = 0;
+            thrown.StunTicks = 45;
+            thrown.Grounded = false;
+            runner.World.State.Fighter0 = thrown;
+            bool broke = false, contacted = false;
+            Vector2 contact = Vector2.zero;
+            for (int i = 0; i < 24 && !contacted; i++)
+            {
+                AdvanceWithPresentation(presenter, 1);
+                var events = runner.World.Events;
+                for (int n = 0; n < events.Count; n++)
+                {
+                    var e = events[n];
+                    if (e.Fighter != 0) continue;
+                    if (e.Type == SimEventType.TerrainBreak) broke = true;
+                    if (e.Type != SimEventType.BoundaryHit) continue;
+                    contacted = true;
+                    contact = new Vector2(e.Position.X, e.Position.Y);
+                    Assert.Greater(e.Strength, 0f);
+                }
+            }
+            Assert.IsTrue(broke && contacted, "외벽이 깨지고 P1이 경계에 닿는다");
+
+            // 처음의 사건 파동이 바깥 구간에서 지나간 뒤에 국소 색만 비교한다.
+            AdvanceWithPresentation(presenter, 8);
+            int near = edge.NearestVignetteSample(contact + Vector2.up * 1.75f);
+            int opposite = edge.NearestVignetteSample(new Vector2(-contact.x, contact.y + 1.75f));
+            var player = presenter.Palette.FighterBody(0);
+            if (QualitySettings.activeColorSpace == ColorSpace.Linear) player = player.linear;
+            float DistanceToPlayer(Color c) => Mathf.Abs(c.r - player.r) + Mathf.Abs(c.g - player.g) + Mathf.Abs(c.b - player.b);
+            float outerTint = DistanceToPlayer(edge.BandOuterColor(opposite, outer)) - DistanceToPlayer(edge.BandOuterColor(near, outer));
+            float innerTint = DistanceToPlayer(edge.BandOuterColor(opposite, outer - 1)) - DistanceToPlayer(edge.BandOuterColor(near, outer - 1));
+            Assert.Greater(outerTint, .005f, "접촉 근처의 화면 끝까지 P1 색이 닿는다");
+            Assert.Less(outerTint, innerTint, "가장 바깥 구간에서는 선수 색이 더 옅다");
+            yield return new WaitForEndOfFrame();
+            CaptureEvidence("arena-boundary-hit");
+
+            // 열린 틈으로 잡힌 P2를 옮긴다. P1은 같은 틱에 아직 경계에 닿지 않는다.
+            AdvanceWithPresentation(presenter, SimConfig.TickRate);
+            var world = runner.World;
+            var holder = world.State.Fighter0;
+            var held = world.State.Fighter1;
+            held.Position = new Vec2(contact.x - config.HalfBody - .04f, contact.y);
+            held.Velocity = Vec2.Zero;
+            held.Grounded = false;
+            held.RestartAction(ActionState.Held);
+            holder.Position = held.Position - new Vec2(config.Movement.BodySize * .86f, 0f);
+            holder.Velocity = new Vec2(4f, 0f);
+            holder.Grounded = false;
+            holder.AttackDir = holder.ThrowDirection = new Vec2(1f, 0f);
+            holder.RestartAction(ActionState.Holding);
+            world.State.Fighter0 = holder;
+            world.State.Fighter1 = held;
+            AdvanceWithPresentation(presenter, 1);
+
+            Assert.IsTrue(world.State.Fighter0.InMovementState);
+            Assert.AreEqual(holder.Health, world.State.Fighter0.Health);
+            Assert.AreEqual(ActionState.Airborne, world.State.Fighter1.Action);
+            Assert.AreEqual(held.Health - config.Combat.Rescue.Damage, world.State.Fighter1.Health);
+            Assert.AreEqual(-config.Combat.Rescue.InwardSpeed, world.State.Fighter1.Velocity.X, 1e-4f);
+            var flash = edge.GetComponentsInChildren<SpriteRenderer>().Single(s => s.name == "Boundary_Flash" && s.enabled);
+            var p2 = presenter.Palette.FighterBody(1);
+            Assert.AreEqual(new Vector3(p2.r, p2.g, p2.b), new Vector3(flash.color.r, flash.color.g, flash.color.b));
+            AdvanceWithPresentation(presenter, 8);
+            Assert.AreEqual(holder.Health, world.State.Fighter0.Health);
+            Assert.Less(world.State.Fighter1.Position.X, held.Position.X, "경계에서 튕겨 나와 경기장 안쪽으로 이동한다");
+            yield return new WaitForEndOfFrame();
+            CaptureEvidence("arena-grab-boundary-hit");
+            LogAssert.NoUnexpectedReceived();
         }
 
         [UnityTest]
@@ -488,6 +669,9 @@ namespace Knockbox.Tests.PlayMode
             Assert.IsTrue(config.Match.LobbySpace,"Main에는 로비 맵이 연결되어 있어야 함");
             runner.StartSoloLobby(config,arenas,3u);runner.Running=false;runner.MenuInputBlocked=false;
             Assert.AreEqual(1,runner.AbsentSlot);Assert.IsTrue(runner.World.InLobby);
+            for(int i=0;i<CardCollectionRules.RebuildTicks/2;i++)runner.StepOnce();
+            yield return null;
+            AssertBoundaryFollowsFrame(presenter);
             for(int i=0;i<config.Match.ResultsUnlockTick+5;i++)runner.StepOnce();
             yield return null;yield return null;
             Assert.IsFalse(runner.World.State.Fighter0.Arriving,"P1 착지");Assert.IsTrue(runner.World.State.Fighter0.Grounded);
@@ -496,6 +680,52 @@ namespace Knockbox.Tests.PlayMode
             Assert.That(presenter.Fighter(0).transform.localScale.x,Is.GreaterThan(.9f));
             LogAssert.NoUnexpectedReceived();
         }
+        IEnumerator CheckSoloRoomVignetteBeat(MatchPresenter presenter)
+        {
+            bool wasRunning = runner.Running;
+            bool reducedFlash = presenter.ReduceFlash;
+            bool reducedMotion = presenter.CameraRig.ReduceMotion;
+            runner.Running = false;
+            presenter.ReduceFlash = false;
+            presenter.CameraRig.ReduceMotion = false;
+            try
+            {
+                var edge = presenter.GetComponentInChildren<BoundaryView>(true);
+                int top = edge.NearestVignetteSample(Vector2.up * presenter.BuiltArena.HalfHeight);
+                const int outer = BoundaryView.Bands - 1;
+                float OuterAlpha() => edge.BandOuterColor(top, outer).a;
+                float InnerAlpha() => edge.BandColor(top, 0).a;
+                edge.ReduceMotion = true;
+                edge.Tick(0f);
+                float outerRest = OuterAlpha(), innerRest = InnerAlpha();
+                AdvanceWithPresentation(presenter, 1);
+                for (int i = 0; i < 30 && OuterAlpha() > outerRest; i++) AdvanceWithPresentation(presenter, 1);
+                Assert.AreEqual(outerRest, OuterAlpha());
+                yield return new WaitForEndOfFrame();
+                CaptureEvidence("solo-room-beat-01-rest");
+
+                for (int i = 0; i < 70 && OuterAlpha() <= outerRest; i++) AdvanceWithPresentation(presenter, 1);
+                Assert.Greater(OuterAlpha(), outerRest);
+                Assert.AreEqual(innerRest, InnerAlpha());
+                yield return new WaitForEndOfFrame();
+                CaptureEvidence("solo-room-beat-02-outside");
+
+                AdvanceWithPresentation(presenter, 10);
+                Assert.Greater(InnerAlpha(), innerRest);
+                yield return new WaitForEndOfFrame();
+                CaptureEvidence("solo-room-beat-03-inside");
+                AdvanceWithPresentation(presenter, 18);
+                Assert.AreEqual(outerRest, OuterAlpha());
+                Assert.AreEqual(innerRest, InnerAlpha());
+            }
+            finally
+            {
+                presenter.ReduceFlash = reducedFlash;
+                presenter.CameraRig.ReduceMotion = reducedMotion;
+                runner.Running = wasRunning;
+            }
+        }
+
         /// <summary>
         /// 로비 입장 A안 화면 확인(2026-11-17, 실제 Photon). 실제 Main의 방 만들기로 혼자 로비에 착지한 뒤 손님이 들어와도
         /// 방장 화면은 로비 화면 그대로, 맵 입장 연출(지형 솟음)이 다시 돌지 않고, P1은 한 프레임도 사라지지 않으며 P2만 나타난다.
@@ -519,6 +749,8 @@ namespace Knockbox.Tests.PlayMode
                 while(Time.realtimeSinceStartupAsDouble<until)yield return null;
                 Assert.IsFalse(runner.World.State.Fighter0.Arriving,"P1 혼자 착지");
                 Assert.AreEqual(FrontendScreen.Lobby,View.Screen);
+                AssertOuterDarknessWidth(presenter, "Lobby");
+                yield return CheckSoloRoomVignetteBeat(presenter);
                 int began=0;runner.MatchBegan+=_=>began++;
                 // 손님: 방장과 같은 설정·맵(직렬화 값 복사)을 가진 화면 없는 실행기.
                 guest=new GameObject("LobbyJoin_Guest");guest.SetActive(false);
@@ -551,7 +783,26 @@ namespace Knockbox.Tests.PlayMode
                 Assert.IsTrue(sceneSettled,"맵 입장 연출(지형 솟음)을 다시 돌리지 않음");
                 Assert.That(minP1,Is.GreaterThan(.9f),"P1이 사라졌다 다시 나타나지 않음");
                 Assert.That(maxP2,Is.GreaterThan(.9f),"P2가 나타남");
+                AssertOuterDarknessWidth(presenter, "Shared lobby");
+                yield return new WaitForEndOfFrame();
+                CaptureEvidence("room-lobby-outer-darkness");
                 TestContext.WriteLine($"minP1={minP1:0.00} maxP2={maxP2:0.00} carry=({online.Prediction.Journal.Carry.Position.X:0.00},{online.Prediction.Journal.Carry.Position.Y:0.00})");
+
+                var lobbyArena = presenter.BuiltArena;
+                var keyboard = InputSystem.AddDevice<Keyboard>();
+                try
+                {
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
+                    yield return null; yield return new WaitForEndOfFrame();
+                    Assert.AreEqual(FrontendScreen.Main, View.Screen);
+                    Assert.AreSame(lobbyArena, presenter.BuiltArena, "Esc 뒤에도 퇴장 중에는 로비 맵을 그린다");
+                    yield return new WaitForSecondsRealtime(.10f);
+                    AssertBoundaryFollowsFrame(presenter);
+                    yield return new WaitForSecondsRealtime(.32f);
+                    Assert.AreSame(runner.World.Arena, presenter.BuiltArena);
+                    Assert.AreNotSame(lobbyArena, presenter.BuiltArena);
+                }
+                finally { InputSystem.RemoveDevice(keyboard); }
             }
             finally
             {
@@ -648,6 +899,11 @@ namespace Knockbox.Tests.PlayMode
             yield return Load();runner.GetComponent<OnlineLobby>().StartPractice();Idle();
             var presenter=runner.GetComponent<MatchPresenter>();
             Assert.NotNull(runner.World.ResultsArena);
+            Until(MatchPhase.Fighting);
+            yield return null;
+            presenter.CameraRig.ResetEffects();
+            yield return null;
+            AssertOuterDarknessWidth(presenter, "Match");
             void FinishMatch()
             {
                 Until(MatchPhase.Fighting);
@@ -658,12 +914,21 @@ namespace Knockbox.Tests.PlayMode
             }
             FinishMatch();yield return null;
             Assert.AreEqual(FrontendScreen.Podium,View.Screen);Assert.IsTrue(runner.World.InResultsSpace);
+            for (int i = 0; i < CardCollectionRules.RebuildTicks / 2; i++) runner.StepOnce();
+            yield return null;
+            Assert.Less(runner.World.State.Match.PhaseTick, runner.World.FreeSpaceUnlockTick);
+            AssertBoundaryFollowsFrame(presenter);
             // 결과 발표(2026-11-20)가 끝나 조작이 풀리는 틱(Main은 결과 맵의 unlockTick)까지.
             for(int i=0;i<runner.World.FreeSpaceUnlockTick+5;i++)runner.StepOnce();
             yield return null;yield return null;
             Assert.AreSame(runner.World.Arena,presenter.BuiltArena,"결과 공간 맵을 그림");
             Assert.IsFalse(runner.World.State.Fighter0.Arriving||runner.World.State.Fighter1.Arriving,"두 선수 모두 착지");
             Assert.IsTrue(View.PodiumReadyVisible);
+            presenter.CameraRig.ResetEffects();
+            yield return null;
+            AssertOuterDarknessWidth(presenter, "Results");
+            yield return new WaitForEndOfFrame();
+            CaptureEvidence("matched-vignette-results");
             // 결과 발표부터 화면의 O/X 대신 머리 위 "[R] 재대전"과 왼쪽 아래 "[Esc] 나가기"를 쓴다. 숨긴 버튼의 처리는 R·Esc와 같으므로 그 이벤트로 부른다.
             var ready=ButtonAt("Shared_VS_and_cards/Ready_for_rematch");
             Assert.IsFalse(ready.gameObject.activeInHierarchy,"결과 발표 화면에는 O 버튼 대신 머리 위 [R] 재대전");
@@ -679,14 +944,22 @@ namespace Knockbox.Tests.PlayMode
             Assert.AreEqual(1,runner.World.State.Match.Round);
             Assert.AreNotSame(runner.World.ResultsArena,runner.World.Arena);
             Assert.NotNull(runner.MapCatalog.Find(runner.World.Arena.Name),"재경기 맵은 등록 목록의 맵");
-            yield return null;
+            Assert.AreSame(runner.World.ResultsArena, presenter.BuiltArena, "재대전이 확정된 뒤 이전 결과 공간을 퇴장시킨다");
+            yield return new WaitForSecondsRealtime(.10f);
+            AssertBoundaryFollowsFrame(presenter);
+            yield return new WaitForSecondsRealtime(.32f);
             Assert.AreSame(runner.World.Arena,presenter.BuiltArena,"화면도 경기 맵을 다시 그림");
             Assert.IsFalse(ready.gameObject.activeInHierarchy,"결과 공간 버튼은 새 경기로 돌아오면 숨김");
             Assert.AreEqual(PodiumButtonFontRestored(),true,"기존 결과 화면 버튼 글자 크기를 되돌림");
             FinishMatch();for(int i=0;i<runner.World.FreeSpaceUnlockTick+5;i++)runner.StepOnce();
             yield return null;yield return null;
             ButtonAt("Shared_VS_and_cards/Return_to_menu").onClick.Invoke();yield return null;
-            Assert.AreEqual(FrontendScreen.Main,View.Screen);LogAssert.NoUnexpectedReceived();
+            Assert.AreEqual(FrontendScreen.Main,View.Screen);
+            yield return new WaitForSecondsRealtime(.10f);
+            AssertBoundaryFollowsFrame(presenter);
+            yield return new WaitForSecondsRealtime(.32f);
+            Assert.IsFalse(presenter.GetComponentInChildren<BoundaryView>(true).gameObject.activeInHierarchy);
+            LogAssert.NoUnexpectedReceived();
         }
         [UnityTest]
         public IEnumerator SavedSceneUIEdits_SurviveRuntimeMotionAndLobbyRoundTrip()

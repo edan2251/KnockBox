@@ -301,10 +301,11 @@ namespace Knockbox.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator RoundRebuildAndThreeTwoOneKeepLightOff_GoRevealsShadows()
+        public IEnumerator RoundRebuildOpensLight_CountdownAndMatchStartStaySteady()
         {
             root.GetComponent<OnlineLobby>().StartPractice();runner.Running=false;
             var presenter=root.GetComponent<MatchPresenter>();
+            var edge=presenter.GetComponentInChildren<BoundaryView>(true);
             var arena=Arena;
             var cue=View.Stage.Find(Knockbox.Presentation.SceneObjectName.Path("Round_start_cue")).GetComponent<Text>();
             foreach(int round in new[]{1,2})
@@ -314,25 +315,31 @@ namespace Knockbox.Tests.PlayMode
                 runner.World.State.Match.PhaseTick=rebuildStart+27;yield return null;yield return new WaitForEndOfFrame();
                 Assert.IsFalse(arena.TransitionSettled);Assert.AreEqual(0,presenter.Background.ShadowVisibility);
                 Assert.IsFalse(presenter.Background.RoundLightOn);
+                Assert.That(presenter.Background.RoundLightLevel, Is.GreaterThan(0f).And.LessThan(1f));
                 Assert.IsFalse(cue.gameObject.activeInHierarchy);
+                edge.Tick(.6f);
                 for(int beat=0;beat<4;beat++)
                 {
                     runner.World.State.Match.PhaseTick=rebuildStart+CardCollectionRules.RebuildTicks+beat*60;yield return null;yield return new WaitForEndOfFrame();
                     Assert.IsTrue(arena.TransitionSettled);
-                    Assert.AreEqual(beat==3?1:0,presenter.Background.ShadowVisibility);
-                    Assert.AreEqual(beat==3,presenter.Background.RoundLightOn);
+                    Assert.AreEqual(1f,presenter.Background.ShadowVisibility);
+                    Assert.IsTrue(presenter.Background.RoundLightOn);
                     int visibleMotes=0;
                     foreach(var sprite in presenter.Background.GetComponentsInChildren<SpriteRenderer>())
                         if(sprite.name=="Mote" && sprite.enabled && sprite.color.a>.1f)visibleMotes++;
-                    Assert.Greater(visibleMotes,0,"불이 꺼진 3·2·1과 GO 모두 배경 입자가 남음");
+                    Assert.Greater(visibleMotes,0,"3·2·1과 GO에 배경 입자가 남음");
                     Assert.AreEqual(Vector3.one,arena.BorderRoot.localScale);
                     Assert.AreEqual(beat==3?"GO":(3-beat).ToString(),cue.text);
+                    Assert.AreEqual(0f, edge.PulseLevel, "3·2·1·GO에서 비네트 밝기 파동이 없다");
+                    Assert.AreEqual(0f, presenter.Background.RoundLightPulse);
                     Assert.IsTrue(cue.gameObject.activeInHierarchy);
                     Assert.AreEqual(MatchPhase.Countdown,runner.World.State.Match.Phase);
-                    Assert.AreEqual(beat==3,Object.FindFirstObjectByType<FighterShadowView>(FindObjectsInactive.Include).gameObject.activeSelf);
+                    Assert.IsTrue(Object.FindFirstObjectByType<FighterShadowView>(FindObjectsInactive.Include).gameObject.activeSelf);
                 }
                 Until(MatchPhase.Fighting);yield return null;yield return new WaitForEndOfFrame();Assert.IsFalse(cue.gameObject.activeInHierarchy);
                 Assert.IsTrue(presenter.Background.RoundLightOn);
+                Assert.AreEqual(0f, edge.PulseLevel, "선수 조작이 열리는 순간에도 비네트 밝기가 튀지 않는다");
+                Assert.AreEqual(0f, presenter.Background.RoundLightPulse);
             }
             LogAssert.NoUnexpectedReceived();
         }

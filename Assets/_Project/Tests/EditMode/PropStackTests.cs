@@ -290,6 +290,42 @@ namespace Knockbox.Tests.EditMode
 
         // CP16-6 (관문 부분) ----------------------------------------------------------
 
+        [Test]
+        public void FortyBoxes_KeepRecordedTickChecksumsAndImpactOrder()
+        {
+            // 접촉 계산을 재사용하기 전 같은 120틱에서 기록한 값. 시간 측정과 분리한다.
+            var w = World(FortyBoxLab(), Config());
+            for (int i = 30; i < 40; i++)
+                Push(w, i, Vec2.Zero, 0f);
+            var states = Hasher.Create();
+            var events = Hasher.Create();
+            var none = new InputFrame();
+            for (int t = 0; t < 120; t++)
+            {
+                if (t == 20)
+                    Push(w, 2, new Vec2(-40f, 2f), 4f);
+                w.Step(none, none);
+                states.AddUInt(w.ComputeChecksum());
+                events.AddInt(w.Events.Count);
+                events.AddInt(w.Events.Dropped);
+                for (int i = 0; i < w.Events.Count; i++)
+                {
+                    ref readonly var e = ref w.Events[i];
+                    events.AddInt(e.Tick);
+                    events.AddInt((int)e.Type);
+                    events.AddByte(unchecked((byte)e.Fighter));
+                    events.AddInt(e.PropIndex);
+                    events.AddFloat(e.Position.X);
+                    events.AddFloat(e.Position.Y);
+                    events.AddFloat(e.Direction.X);
+                    events.AddFloat(e.Direction.Y);
+                    events.AddFloat(e.Strength);
+                }
+            }
+            Assert.AreEqual(0x75ED8937u, states.Hash, "120틱의 상태 체크섬");
+            Assert.AreEqual(0x66F488A8u, events.Hash, "틱별 이벤트 순서와 각 이벤트의 값");
+        }
+
         /// <summary>
         /// 상자 40개: 흩어진 상자 10개가 떨어지는 동안 기둥 하나를 쳐서 무너뜨리고(동시에 깨어 있는 상자 16개 근처), 600틱에 다른 기둥을 무너뜨리는 1200틱(파이터는 가만히). Step 평균 0.25 ms 이하, 롤백 8틱(복원 + 다시 계산) 2 ms 이하,
         /// Step 할당 0. 동시에 깨어 있던 상자 수의 최대를 기록한다(09 8절은 16개 이하를 가정). 모두 깨운 최악 장면은 기록만.
