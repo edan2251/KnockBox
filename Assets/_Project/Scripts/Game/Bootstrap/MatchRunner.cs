@@ -334,11 +334,12 @@ namespace Knockbox.Game
                                         for (int cells = 0; cells < (destruct == 1 ? 2 : 1); cells++)
                                         // 2026-11-26부터 정사각 슬라임 조작 기록(리워크 조작과 함께만 켠다).
                                         for (int slime = 0; slime < (grip == 1 ? 2 : 1); slime++)
+                                        for (int cursorCarry = 0; cursorCarry < (slime == 1 && destruct == 1 ? 2 : 1); cursorCarry++)
                                         {
                                             var config = CreateConfig(tuning, candidate, online == 1,
                                                 controls != 2, weapons == 0, controls == 0, weapons == 0 && throwing == 0,
                                                 controls == 0 && balance == 0, smoothBoxes: boxResponse == 0, stableConnectors: connectorResponse == 0,
-                                                grip: grip == 1, destruct: destruct == 1, cells: cells == 1, slime: slime == 1);
+                                                grip: grip == 1, destruct: destruct == 1, cells: cells == 1, slime: slime == 1, cursorCarry: cursorCarry == 1);
                                             if (config.ComputeChecksum() == recording.ConfigChecksum)
                                                 return config;
                                             if (!candidate.LegacyMatch)
@@ -677,12 +678,14 @@ namespace Knockbox.Game
         {
             // 무기/총알은 현재 경기에서 보류. 호환용 CreateConfig 기본값과 구 기록은 보존한다.
             var matchRules = rules;
+            bool grip = gripControls && brawlExperiment;
+            bool destruct = destructibleTerrain && brawlExperiment;
             matchRules.ReleaseGrabAtBoundary = matchRules.Switches.GrabEnabled;
+            matchRules.LandThrowsAtTopBoundary = matchRules.Switches.GrabEnabled && grip && destruct;
             var config = CreateConfig(combatTuning, matchRules, OnlineRematch, weaponsEnabled: false,
                 smoothBoxes: combatTuning == null || combatTuning.SmoothBoxRelease,
                 stableConnectors: combatTuning == null || combatTuning.StableConnectorContacts,
-                grip: gripControls && brawlExperiment, destruct: destructibleTerrain && brawlExperiment, cells: voronoiCells,
-                slime: slimeCharacter && gripControls && brawlExperiment);
+                grip: grip, destruct: destruct, cells: voronoiCells, slime: slimeCharacter && grip, cursorCarry: true);
             return includeFrontend && brawlExperiment
                 ? CardCollectionRules.Apply(config, resultsSpace: resultsMap != null, lobbySpace: lobbyMap != null, vsIntro: false, lobbyExit: true,
                     resultsCeremonyTicks: ResultsCeremonyTicksFor(resultsMap), resultsPropReleaseTick: ResultsPropReleaseTickFor(resultsMap)) : config;
@@ -713,7 +716,7 @@ namespace Knockbox.Game
         SimConfig CreateConfig(CombatTuning combat, in RuleSet ruleSet, bool onlineRematch = false,
             bool separateChargeInput = true, bool weaponsEnabled = true, bool combinedAttackInput = true,
             bool throwEnabled = true, bool revisedBalance = true, bool smoothBoxes = false, bool stableConnectors = false, bool grip = false,
-            bool destruct = false, bool cells = false, bool slime = false)
+            bool destruct = false, bool cells = false, bool slime = false, bool cursorCarry = false)
         {
             var match = movementTuning != null ? movementTuning.Match : MatchParams.Default;
             var movement = movementTuning != null ? movementTuning.Movement : MovementParams.Default;
@@ -732,6 +735,7 @@ namespace Knockbox.Game
             {
                 brawlCombat.Destruct = DestructParams.Default;
                 brawlCombat.Destruct.Cells = cells;
+                brawlCombat.Destruct.CursorCarry = cursorCarry && brawlCombat.Grip.SlimeHandling;
                 // 2026-11-26: 지형이 부서지는 경기는 경계 구조 튕김(밖으로 나가면 위로 띄워 다시 들어옴).
                 brawlCombat.Rescue = BoundaryRescueParams.Default;
             }

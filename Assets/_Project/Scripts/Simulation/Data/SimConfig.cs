@@ -367,6 +367,8 @@ namespace Knockbox.Simulation
             v.Value("EnergyEnabled", false); // 기록 호환용 고정값
             if (Rules.ReleaseGrabAtBoundary)
                 v.Value(nameof(Rules.ReleaseGrabAtBoundary), true);
+            if (Rules.LandThrowsAtTopBoundary)
+                v.Value(nameof(Rules.LandThrowsAtTopBoundary), true);
         }
     }
 }

@@ -49,14 +49,19 @@ namespace Knockbox.Presentation
         }
 
         /// <summary>count개(2~4)를 바닥을 따라 옆으로 흩뿌린다. direction은 주로 퍼질 방향(0이면 양쪽).</summary>
-        public void Burst(Vector2 position, int count, float spread, float direction)
+        public void Burst(Vector2 position, int count, float spread, float direction) =>
+            Burst(position, count, spread, direction, Vector2.up);
+
+        /// <summary>접점 바깥에서 시작해 면을 따라 먼지를 흘린다. direction의 부호는 접선 방향이다.</summary>
+        public void Burst(Vector2 position, int count, float spread, float direction, Vector2 normal)
         {
+            var tangent = new Vector2(normal.y, -normal.x);
             for (int i = 0; i < count; i++)
             {
                 float side = direction != 0f ? Mathf.Sign(direction) : (i % 2 == 0 ? -1f : 1f);
                 ref var p = ref puffs[next];
-                p.Position = position + new Vector2(side * random.Range(0.05f, 0.25f), random.Range(0f, 0.08f));
-                p.Velocity = new Vector2(side * spread * random.Range(0.6f, 1.2f), random.Range(0.3f, 1.1f));
+                p.Position = position + tangent * (side * random.Range(0.05f, 0.25f)) + normal * random.Range(0f, 0.08f);
+                p.Velocity = tangent * (side * spread * random.Range(0.6f, 1.2f)) + normal * random.Range(0.3f, 1.1f);
                 p.Size = random.Range(0.18f, 0.32f);
                 p.Age = 0f;
                 // 이번 프레임의 Tick이 이미 지났어도 처음 그려지는 모습이 제자리·제 크기가 되게 바로 맞춘다(2026-11-20 결과 공간 깜빡임).

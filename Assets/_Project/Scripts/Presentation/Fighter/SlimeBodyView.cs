@@ -22,6 +22,7 @@ namespace Knockbox.Presentation
         public float Lean;
         /// <summary>손에 든 파편의 위치(몸 중심 기준, 없으면 0). 몸을 그쪽으로 늘여 감싼다.</summary>
         public Vector2 Carry;
+        public Vector2 FragmentPull;
 
         /// <summary>기본 표정(다 뜬 눈, 시선·기울기·파편 없음).</summary>
         public static SlimeLook Plain => new SlimeLook { Open = 1f, Wide = 1f };
@@ -70,6 +71,7 @@ namespace Knockbox.Presentation
         float peelPlane;
         int previousWall;
         Vector2 look, reachDirection = Vector2.right;
+        Vector2 fragmentThrust;
         /// <summary>눈을 몸 안으로 들이는 보정(눈마다, 부드럽게 따라감). 첫 프레임에는 바로 맞춘다.</summary>
         readonly Vector2[] eyeFit = new Vector2[2];
         bool eyeFitReady;
@@ -191,6 +193,7 @@ namespace Knockbox.Presentation
             tracking = false;
             angle = travelAngle = stretch = lean = 0f;
             look = Vector2.zero;
+            fragmentThrust = Vector2.zero;
             eyeFit[0] = eyeFit[1] = Vector2.zero;
             eyeFitReady = false;
             steering = floorPress = wallPress = wallStride = lift = landing = peel = 0f;
@@ -215,6 +218,9 @@ namespace Knockbox.Presentation
                     lift = 0f;
                     peel = 0f;
                     landing = Mathf.Lerp(.4f, 1f, Mathf.Clamp01(e.Strength / 24f));
+                    break;
+                case SimEventType.FragmentThrow:
+                    fragmentThrust = new Vector2(e.Direction.X, e.Direction.Y).normalized;
                     break;
             }
         }
@@ -300,6 +306,12 @@ namespace Knockbox.Presentation
             float floorSquash = grounded && (f.InMovementState || ready)
                 ? Mathf.Max(.11f * floorPress, locomotion ? .15f * landing : 0f)
                 : grounded && f.Action == ActionState.Charge ? chargeSquash : 0f;
+            bool canThrow = !coupled && (locomotion || f.Action == ActionState.Charge);
+            if (!canThrow) fragmentThrust = Vector2.zero;
+            var pull = canThrow ? style.FragmentPull : Vector2.zero;
+            if (grounded) floorSquash += .18f * pull.magnitude;
+            // 발 또는 벽 쪽은 붙여 두고 몸의 자유로운 쪽으로 힘을 싣고 내민다.
+            Vector2 throwShift = half * (.65f * fragmentThrust - .45f * pull);
             float takeoff = !grounded && !wall && locomotion ? lift : 0f;
             float wallSquash = wallContact && (locomotion || ready) ? .11f * wallPress : 0f;
             float sway = grounded && locomotion ? steering : 0f;
@@ -347,7 +359,12 @@ namespace Knockbox.Presentation
             {
                 // 파편을 든 쪽으로 두 어깨를 늘여 감싼다(팔 대신).
                 reachDirection = style.Carry.normalized;
-                targetStretch = .24f;
+                targetStretch = config.Combat.Destruct.CursorCarry ? .5f : .24f;
+            }
+            else if (fragmentThrust.sqrMagnitude > .0001f)
+            {
+                reachDirection = fragmentThrust.normalized;
+                targetStretch = .65f * fragmentThrust.magnitude;
             }
             else if (f.Action == ActionState.Charge && FighterCombat.IsLungeReady(f, config))
             {
@@ -467,12 +484,20 @@ namespace Knockbox.Presentation
                     if (grounded) v.y = Mathf.Max(-half, v.y);
                     if (wall) v.x = f.WallSide > 0 ? Mathf.Min(wallX, v.x) : Mathf.Max(wallX, v.x);
                 }
+                if (throwShift != Vector2.zero)
+                {
+                    float free = grounded ? Mathf.Clamp01((v.y + half) / (2f * half))
+                        : wall ? Mathf.Clamp01((wallX - v.x) * f.WallSide / (2f * half)) : 1f;
+                    v += throwShift * free;
+                }
                 points[Outer + i] = v;
             }
             if (coupled) Unfold();
 
             center.y += half * (.05f * takeoff - floorSquash);
             center.x += f.WallSide * half * wallSquash + (wall ? 0f : half * .03f * sway);
+            center += throwShift * (grounded || wall ? .5f : 1f);
+            fragmentThrust = Vector2.MoveTowards(fragmentThrust, Vector2.zero, dt / .14f);
             // 화면 1픽셀(월드). 모든 가장자리를 이 폭으로 번지게 해 확대해도 흐려지지 않고 축소해도 계단이 지지 않는다.
             float px = Mathf.Min(PixelSize(), half * .2f);
             var feather = rim; feather.a = 0f;

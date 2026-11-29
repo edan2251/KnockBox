@@ -504,7 +504,7 @@ namespace Knockbox.Presentation
         /// <summary>경계에 닿은 순간: 닿은 점에 짧은 막대가 번쩍였다 사라진다(그 선수 색).</summary>
         public void Hit(Vector2 point, Vector2 normal) => Hit(point, normal, palette.flash);
 
-        /// <param name="strength">사건 파동·물결 세기(피해가 있는 충돌 1, 면역·위 경계는 작게).</param>
+        /// <param name="strength">파동과 물결의 세기. 강한 경계 충돌은 1, 면역 중이거나 일반 이동으로 위 경계에 닿으면 0.4.</param>
         public void Hit(Vector2 point, Vector2 normal, Color color, float strength = 1f)
         {
             int i = nextFlash;

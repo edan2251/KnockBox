@@ -215,6 +215,77 @@ namespace Knockbox.Tests.EditMode
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RoundBrightness_RestoresBodyAndGlowAtFullLightOrStageRebuild(bool rebuildDuringFade)
+        {
+            var shapes = AssetDatabase.LoadAssetAtPath<ShapeLibrary>("Assets/_Project/Art/ShapeLibrary.asset");
+            var bodyMaterial = new Material(shapes.unlitMaterial);
+            var body = new GameObject("Brightness_Fighter").AddComponent<MeshRenderer>();
+            var glow = new GameObject("Glow").AddComponent<SpriteRenderer>();
+            glow.transform.SetParent(body.transform, false);
+            body.sharedMaterial = bodyMaterial;
+            glow.sharedMaterial = shapes.unlitMaterial;
+            var brightness = new WorldRendererBrightness();
+            try
+            {
+                brightness.Rebuild(body.transform);
+                brightness.SetBrightness(.65f);
+                const float almostFull = .9999995f;
+                brightness.SetBrightness(almostFull);
+                Assert.AreNotSame(bodyMaterial, body.sharedMaterial);
+                Assert.AreNotSame(shapes.unlitMaterial, glow.sharedMaterial);
+
+                if (rebuildDuringFade) brightness.Rebuild(body.transform);
+                else brightness.SetBrightness(1f);
+                Assert.AreEqual(1f, brightness.Brightness);
+                Assert.AreSame(bodyMaterial, body.sharedMaterial);
+                Assert.AreSame(shapes.unlitMaterial, glow.sharedMaterial);
+
+                brightness.SetBrightness(almostFull);
+                Assert.AreEqual(almostFull, brightness.Brightness);
+                Assert.AreNotSame(bodyMaterial, body.sharedMaterial);
+                brightness.Rebuild(body.transform);
+                Assert.AreSame(bodyMaterial, body.sharedMaterial);
+                Assert.AreSame(shapes.unlitMaterial, glow.sharedMaterial);
+            }
+            finally
+            {
+                brightness.Dispose();
+                Object.DestroyImmediate(body.gameObject);
+                Object.DestroyImmediate(bodyMaterial);
+            }
+        }
+
+        [Test]
+        public void RoundBrightness_DisposeRestoresOnlySlotsStillUsingTemporaryMaterials()
+        {
+            var shapes = AssetDatabase.LoadAssetAtPath<ShapeLibrary>("Assets/_Project/Art/ShapeLibrary.asset");
+            var original = shapes.unlitMaterial;
+            var replacement = new Material(original);
+            var renderer = new GameObject("Brightness_Slots").AddComponent<MeshRenderer>();
+            renderer.sharedMaterials = new[] { original, replacement };
+            var brightness = new WorldRendererBrightness();
+            try
+            {
+                brightness.Rebuild(renderer.transform);
+                brightness.SetBrightness(.65f);
+                var temporary = renderer.sharedMaterial;
+                brightness.SetBrightness(1f);
+                // 무대가 새로 지정한 재질과 이전 임시 재질이 같은 렌더러에 남은 경우.
+                renderer.sharedMaterials = new[] { replacement, temporary };
+                brightness.Dispose();
+                CollectionAssert.AreEqual(new[] { replacement, original }, renderer.sharedMaterials);
+                Assert.IsTrue(temporary == null);
+            }
+            finally
+            {
+                brightness.Dispose();
+                Object.DestroyImmediate(renderer.gameObject);
+                Object.DestroyImmediate(replacement);
+            }
+        }
+
         [Test]
         public void Entrance_TallestFirst_CoveredInPlayerColor_LightFadesThenSnapsOn_AndSettlesBeforeAutoPick()
         {

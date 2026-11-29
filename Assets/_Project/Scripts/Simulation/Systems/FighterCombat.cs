@@ -333,7 +333,7 @@ namespace Knockbox.Simulation
         }
 
         /// <summary>조준 방향. 조준이 없으면 8방향 입력, 그것도 없으면 바라보는 쪽.</summary>
-        static Vec2 AimOrMove(in FighterState f, in InputFrame input)
+        public static Vec2 AimOrMove(in FighterState f, in InputFrame input)
         {
             if (AimDirections.TryGet(input.Aim, out var aim))
                 return aim;
@@ -720,7 +720,7 @@ namespace Knockbox.Simulation
         {
             if (config.Combat.Grip.SlimeHandling)
             {
-                KeepCarried(ref grabber, ref victim, config, arena);
+                CarryFighter(ref grabber, ref victim, false, config, arena);
                 return;
             }
             victim.Position = new Vec2(grabber.Position.X + config.Combat.Grab.HoldOffset * grabber.Facing, grabber.Position.Y);
@@ -738,41 +738,49 @@ namespace Knockbox.Simulation
         /// <summary>휘두르던 상대가 조준과 이만큼(칸) 안에 들어오면 놓는다(11.25도).</summary>
         const int ThrowReleaseSteps = 2;
 
-        static void KeepCarried(ref FighterState grabber, ref FighterState victim, SimConfig config, ArenaDef arena) =>
-            Carry(ref grabber, ref victim, config, arena, CarryTurnSteps, false, out _);
+        static bool CarryFighter(ref FighterState holder, ref FighterState victim, bool throwing, SimConfig config, ArenaDef arena)
+        {
+            int current = ClosestCarryAim(holder.AttackDir);
+            bool ready = TurnCarry(holder, ref victim.Position, ref current, ClosestCarryAim(holder.ThrowDirection),
+                config.HalfBody, throwing, config, arena);
+            holder.AttackDir = AimDirections.Direction(current);
+            victim.Velocity = Vec2.Zero;
+            return ready;
+        }
+
+        internal static int SeatCarry(in FighterState holder, ref Vec2 position, Vec2 fallbackAim, float half, SimConfig config, ArenaDef arena)
+        {
+            var incoming = position - holder.Position;
+            int index = ClosestCarryAim(incoming.LengthSquared > .000001f ? incoming : fallbackAim);
+            if (TryCarryPoint(ref position, CarryPoint(holder.Position, index, config.HalfBody + half), half, config, arena))
+                return index;
+            return Reseat(holder, ref position, index, index, half, config, arena);
+        }
 
         /// <summary>
-        /// 슬라임 조작의 들고 돌기: 잡힌 쪽은 잡은 쪽 몸 둘레의 64방향 자리 중 하나에 붙어 있고(AttackDir = 실제 자리),
-        /// 조준(ThrowDirection) 쪽으로 틱마다 최대 steps칸씩 돈다. 벽·발판·경계에 막히면 더 돌지 않는다.
+        /// 상대와 파편을 몸 둘레의 64방향 중 현재 자리에서 조준 쪽으로 돌린다. 벽·발판·경계에 막히면 더 돌지 않는다.
         /// 지금 자리가 막히면(낮은 천장 아래로 걸어감, 벽으로 밀고 감) 잡은 쪽 몸에서 열린 가장 가까운 자리로 옮기고,
         /// 둘레 어디에도 자리가 없으면 예전 규칙처럼 몸 앞에 붙인다. 잡힌 쪽이 제자리에 남아 둘이 멀어지거나 겹치지 않는다.
         /// </summary>
-        /// <param name="overTop">던지려고 휘두를 때: 90도보다 크게 돌아야 하면 머리 위로 넘기는 쪽으로 돈다(발밑 바닥을 뚫으려다 막혀 반대로 놓이지 않게).</param>
-        /// <returns>조준까지 도는 길로 남은 칸 수.</returns>
-        static int Carry(ref FighterState grabber, ref FighterState victim, SimConfig config, ArenaDef arena, int steps, bool overTop, out bool turned)
+        /// <returns>목표에 충분히 가까워졌거나 지형에 막혀 지금 자리에서 놓을 수 있는지.</returns>
+        internal static bool TurnCarry(in FighterState holder, ref Vec2 position, ref int current, int target,
+            float half, bool throwing, SimConfig config, ArenaDef arena)
         {
-            turned = false;
-            int current = ClosestCarryAim(grabber.AttackDir);
-            var position = victim.Position;
-            if (TryCarryPoint(ref position, CarryPoint(grabber.Position, current, config), config, arena))
-                victim.Position = position;
-            else
-                current = Reseat(ref grabber, ref victim, current, config, arena);
-            int target = ClosestCarryAim(grabber.ThrowDirection);
-            int left = TurnPath(current, target, overTop, out int sign);
-            position = victim.Position;
+            float reach = config.HalfBody + half;
+            if (!TryCarryPoint(ref position, CarryPoint(holder.Position, current, reach), half, config, arena))
+                current = Reseat(holder, ref position, current, target, half, config, arena);
+            int left = TurnPath(current, target, throwing, out int sign);
+            int steps = throwing ? ThrowSwingSteps : CarryTurnSteps;
+            bool turned = false;
             for (int i = 0; i < steps && i < left; i++)
             {
                 int next = (current + sign + AimDirections.Count) % AimDirections.Count;
-                if (!TryCarryPoint(ref position, CarryPoint(grabber.Position, next, config), config, arena))
+                if (!TryCarryPoint(ref position, CarryPoint(holder.Position, next, reach), half, config, arena))
                     break;
                 current = next;
-                victim.Position = position;
                 turned = true;
             }
-            grabber.AttackDir = AimDirections.Direction(current);
-            victim.Velocity = Vec2.Zero;
-            return TurnPath(current, target, overTop, out _);
+            return !turned || TurnPath(current, target, throwing, out _) <= ThrowReleaseSteps;
         }
 
         /// <summary>
@@ -803,32 +811,32 @@ namespace Knockbox.Simulation
         /// <summary>
         /// 지금 자리가 막혔을 때: 잡은 쪽 몸 중심에서 쓸어 보아 열린 가장 가까운 자리(조준 쪽 먼저)를 찾는다. 없으면 몸 앞(예전 붙잡기 위치).
         /// </summary>
-        static int Reseat(ref FighterState grabber, ref FighterState victim, int current, SimConfig config, ArenaDef arena)
+        static int Reseat(in FighterState holder, ref Vec2 position, int current, int target, float half, SimConfig config, ArenaDef arena)
         {
-            int preferred = TurnDelta(current, ClosestCarryAim(grabber.ThrowDirection)) < 0 ? -1 : 1;
+            int preferred = TurnDelta(current, target) < 0 ? -1 : 1;
             for (int k = 1; k <= AimDirections.Count / 2; k++)
             {
                 for (int s = 0; s < 2; s++)
                 {
                     int index = (current + (s == 0 ? preferred : -preferred) * k + AimDirections.Count) % AimDirections.Count;
-                    var position = grabber.Position;
-                    if (TryCarryPoint(ref position, CarryPoint(grabber.Position, index, config), config, arena))
+                    var candidate = holder.Position;
+                    if (TryCarryPoint(ref candidate, CarryPoint(holder.Position, index, config.HalfBody + half), half, config, arena))
                     {
-                        victim.Position = position;
+                        position = candidate;
                         return index;
                     }
                 }
             }
-            victim.Position = new Vec2(grabber.Position.X + config.Combat.Grab.HoldOffset * grabber.Facing, grabber.Position.Y);
+            position = new Vec2(holder.Position.X + config.Combat.Grab.HoldOffset * holder.Facing, holder.Position.Y);
             if (arena != null)
             {
-                TerrainCollision.ResolveX(ref victim.Position, grabber.Facing, config.HalfBody, arena, grabber.Position.X);
-                TerrainCollision.ClampToBoundary(ref victim.Position, config.HalfBody, arena);
+                TerrainCollision.ResolveX(ref position, holder.Facing, half, arena, holder.Position.X);
+                TerrainCollision.ClampToBoundary(ref position, half, arena);
             }
-            return grabber.Facing < 0 ? AimDirections.Count / 2 : 0;
+            return holder.Facing < 0 ? AimDirections.Count / 2 : 0;
         }
 
-        static int ClosestCarryAim(Vec2 direction)
+        internal static int ClosestCarryAim(Vec2 direction)
         {
             int best = 0;
             float score = float.MinValue;
@@ -841,26 +849,26 @@ namespace Knockbox.Simulation
         }
 
         /// <summary>들고 있는 자리: 정면·위·아래는 몸에 바짝(몸 폭 0.86배), 대각선은 모서리끼리 닿을 만큼 조금 더 멀리.</summary>
-        static Vec2 CarryPoint(Vec2 center, int index, SimConfig config)
+        static Vec2 CarryPoint(Vec2 center, int index, float reach)
         {
             var dir = AimDirections.Direction(index);
             float corner = 1f - SimMath.Max(SimMath.Abs(dir.X), SimMath.Abs(dir.Y));
-            return center + dir * (config.Movement.BodySize * (.86f + .94f * corner));
+            return center + dir * (reach * (.86f + .94f * corner));
         }
 
         /// <summary>
         /// 지형 이동 판정을 그대로 써서 얇은 벽·경사·단방향 발판·경계가 들고 도는 자리를 막게 한다. 못 가면 false(자리는 그대로).
         /// </summary>
-        static bool TryCarryPoint(ref Vec2 position, Vec2 target, SimConfig config, ArenaDef arena)
+        static bool TryCarryPoint(ref Vec2 position, Vec2 target, float half, SimConfig config, ArenaDef arena)
         {
             if (arena != null)
             {
                 var test = position;
                 var velocity = (target - position) * (1f / SimConfig.Dt);
                 MoveContacts contacts = default;
-                TerrainCollision.Move(ref test, ref velocity, config.HalfBody, arena,
+                TerrainCollision.Move(ref test, ref velocity, half, arena,
                     config.Movement.SubstepMaxDistance, ref contacts);
-                if ((test - target).LengthSquared > .000025f || TerrainCollision.OverlapsSolid(target, config.HalfBody, arena))
+                if ((test - target).LengthSquared > .000025f || TerrainCollision.OverlapsSolid(target, half, arena))
                     return false;
             }
             position = target;
@@ -886,11 +894,8 @@ namespace Knockbox.Simulation
             {
                 // 잡힌 쪽은 실제로 닿은 쪽(위·아래·대각선 포함)에 붙는다. 앞에 기억해 둔 좌클릭은 지워 던진 뒤 다시 잡지 않는다.
                 grabber.AttackBuffer = 0;
-                var incoming = victim.Position - grabber.Position;
-                int index = ClosestCarryAim(incoming.LengthSquared > .000001f ? incoming : grabber.AttackDir);
+                int index = SeatCarry(grabber, ref victim.Position, grabber.AttackDir, config.HalfBody, config, arena);
                 grabber.AttackDir = grabber.ThrowDirection = AimDirections.Direction(index);
-                if (!TryCarryPoint(ref victim.Position, CarryPoint(grabber.Position, index, config), config, arena))
-                    grabber.AttackDir = grabber.ThrowDirection = AimDirections.Direction(Reseat(ref grabber, ref victim, index, config, arena));
                 events.Add(new SimEvent(tick, SimEventType.Grab, victimIndex, victim.Position, grabber.AttackDir, 0f));
                 return;
             }
@@ -903,7 +908,11 @@ namespace Knockbox.Simulation
             events.Add(new SimEvent(tick, SimEventType.Grab, victimIndex, victim.Position, new Vec2(grabber.Facing, 0f), 0f));
         }
 
-        /// <summary>던지기: 속도 28, 데미지 6, 24틱 던져진 상태. 뒤로 던지면 상대를 등 뒤로 옮겨서 던진다.</summary>
+        // 막혔을 때 조준이 반대편이면 몸을 관통하지 않도록 실제로 들고 있는 방향에서 놓는다.
+        internal static Vec2 ReleaseDirection(Vec2 aim, Vec2 bearing) =>
+            Vec2.Dot(aim, bearing) <= 0f || Vec2.Dot(SimMath.Normalize(aim), bearing) > .98f ? bearing : aim;
+
+        /// <summary>휘두르기가 끝난 위치에서 잡기 설정의 속도로 상대를 던진다.</summary>
         static void Throw(ref FighterState thrower, ref FighterState victim, int victimIndex, SimConfig config, ArenaDef arena, int tick, SimEventBuffer events)
         {
             ref readonly var g = ref config.Combat.Grab;
@@ -913,18 +922,12 @@ namespace Knockbox.Simulation
             {
                 // 슬라임 조작: 클릭한 조준 쪽으로 몸 둘레를 빠르게 휘둘러(틱당 4칸) 그 방향에 닿으면 놓는다.
                 // 실제로 들고 있는 방향으로 날아가므로 상대가 던진 쪽 몸을 뚫고 지나가지 않는다. 벽에 막혀 더 못 돌면 그 자리 방향으로 놓는다.
-                int left = Carry(ref thrower, ref victim, config, arena, ThrowSwingSteps, true, out bool turned);
-                if (left > ThrowReleaseSteps && turned)
+                if (!CarryFighter(ref thrower, ref victim, true, config, arena))
                     return;
             }
             var direction = thrower.ThrowDirection;
             if (slime && (direction.X != 0f || direction.Y != 0f))
-            {
-                // 조준까지 휘둘렀으면 들고 있는 방향, 막혀 못 갔으면 상대가 조준 쪽 반원에 있을 때만 조준 방향(내 몸을 지나지 않음), 아니면 들고 있는 방향.
-                var bearing = thrower.AttackDir;
-                if (Vec2.Dot(direction, bearing) <= 0f || Vec2.Dot(SimMath.Normalize(direction), bearing) > .98f)
-                    direction = bearing;
-            }
+                direction = ReleaseDirection(direction, thrower.AttackDir);
             thrower.ThrowPending = false;
             thrower.RestartAction(ActionState.Airborne);
             if (victim.Action != ActionState.Held)

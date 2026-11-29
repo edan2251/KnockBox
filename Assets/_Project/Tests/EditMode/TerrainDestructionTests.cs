@@ -17,12 +17,13 @@ namespace Knockbox.Tests.EditMode
         const float Floor = -8f;
         const float WallTop = -3f;
 
-        static SimConfig Config(bool destruct = true)
+        static SimConfig Config(bool destruct = true, bool cursorCarry = false)
         {
-            var combat = BrawlParams.Combat(CombatParams.Default, revisedBalance: true, grip: true);
+            var combat = BrawlParams.Combat(CombatParams.Default, revisedBalance: true, grip: true, slime: cursorCarry);
             if (destruct)
             {
                 combat.Destruct = DestructParams.Default;
+                combat.Destruct.CursorCarry = cursorCarry;
                 combat.Rescue = BoundaryRescueParams.Default;
             }
             return new SimConfig(MovementParams.Default, BrawlParams.Match(MatchParams.Default), combat, RuleSet.Brawl);
@@ -464,7 +465,7 @@ namespace Knockbox.Tests.EditMode
         }
 
         /// <summary>P0이 앞(-5.4)의 조각을 집고 새 눌림으로 당긴 뒤 던질 때까지 진행한다(던진 틱까지).</summary>
-        static void PickUpAndThrow(SimWorld w, ArenaDef arena, SimConfig config)
+        static void PickUpAndThrow(SimWorld w, ArenaDef arena, SimConfig config, int aim = 0)
         {
             PlaceFragment(w, arena, new Vec2(-5.4f, Floor + 0.3f), 0.3f);
             w.Step(In(InputButtons.Grab, 0), default);
@@ -473,7 +474,7 @@ namespace Knockbox.Tests.EditMode
             w.Step(In(InputButtons.Grab, 0), default);
             Assert.AreEqual(FragmentMode.Windup, w.State.Terrain.GetFragment(0).Mode, "새 눌림으로 당김");
             for (int i = 0; i < config.Combat.Destruct.ShotWindupTicks; i++)
-                w.Step(In(InputButtons.None, 0), default);
+                w.Step(In(InputButtons.None, aim), default);
             Assert.AreEqual(FragmentMode.Shot, w.State.Terrain.GetFragment(0).Mode, "당김이 끝나면 던짐");
         }
 
@@ -532,6 +533,180 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(FragmentMode.None, w.State.Terrain.GetFragment(0).Mode, "튕기거나 바닥에 남지 않음");
             Assert.IsFalse(Has(w, SimEventType.TerrainBreak), "조각은 지형을 부수지 않음");
             Assert.IsTrue(Solid(w, arena, new Vec2(2.5f, Floor + 0.6f), 0.1f), "벽 그대로");
+        }
+
+        [TestCase(0, -1, 0)]
+        [TestCase(60, 0, 1)]
+        public void Fragment_ShatterUsesTheStruckFaceForDebris(int aim, int nx, int ny)
+        {
+            var config = Config();
+            var arena = Arena(config);
+            var w = World(config, arena, -6f, 10f);
+            PickUpAndThrow(w, arena, config, aim);
+            for (int tick = 0; tick < 30; tick++)
+            {
+                w.Step(default, default);
+                for (int i = 0; i < w.Events.Count; i++)
+                {
+                    ref readonly var e = ref w.Events[i];
+                    if (e.Type != SimEventType.FragmentShatter) continue;
+                    Assert.AreEqual(nx, e.SurfaceNormal.X, .001f);
+                    Assert.AreEqual(ny, e.SurfaceNormal.Y, .001f);
+                    Assert.AreEqual(ny == 0 ? 2f : Floor, ny == 0 ? e.Position.X : e.Position.Y, .001f);
+                    Assert.Greater(e.Direction.X, .8f, "화면은 입사 방향과 맞은 면 방향을 각각 받는다");
+                    return;
+                }
+            }
+            Assert.Fail("첫 접촉에 파편이 깨져야 한다");
+        }
+
+        [Test]
+        public void Fragment_LegacyThrowMatchesRecordedConfigAndState()
+        {
+            var config = Config();
+            var arena = Arena(config);
+            var w = World(config, arena, -6f, 10f);
+            PickUpAndThrow(w, arena, config);
+            Assert.AreEqual(4085673559u, config.ComputeChecksum());
+            Assert.AreEqual(607422445u, w.ComputeChecksum());
+        }
+
+        [TestCase(6)]
+        [TestCase(22)]
+        [TestCase(32)]
+        public void Fragment_MatchesOpponentCarryAndLaunchWithTheSameCursor(int throwAim)
+        {
+            var config = Config(cursorCarry: true);
+            var arena = Arena(config);
+            var rock = World(config, arena, -6f, 10f);
+            PlaceFragment(rock, arena, rock.State.Fighter0.Position + new Vec2(.7f, 0f), .3f);
+            rock.Step(In(InputButtons.Grab, 0), default);
+            Assert.AreEqual(AimDirections.Encode(0), rock.State.Terrain.GetFragment(0).CarryAim);
+
+            var opponent = World(config, Arena(config), -6f, -5f);
+            opponent.Step(In(InputButtons.Grab, 0), default);
+            for (int t = 0; t < 20 && opponent.State.Fighter0.Action != ActionState.Holding; t++)
+                opponent.Step(In(InputButtons.None, 0), default);
+            Assert.AreEqual(ActionState.Holding, opponent.State.Fighter0.Action);
+
+            for (int tick = 1; tick <= 3; tick++)
+            {
+                var up = In(InputButtons.None, 16);
+                rock.Step(up, default);
+                opponent.Step(up, default);
+                var held = rock.State.Terrain.GetFragment(0);
+                Assert.AreEqual(AimDirections.Encode(tick * 2), held.CarryAim);
+                var offset = held.CarryPosition - rock.State.Fighter0.Position;
+                Assert.Greater(Vec2.Dot(SimMath.Normalize(offset), opponent.State.Fighter0.AttackDir), .999f);
+            }
+            for (int tick = 0; tick < 12; tick++)
+            {
+                // 클릭 뒤 커서를 되돌려도 두 대상은 클릭한 쪽까지 같은 속도로 휘둘러진다.
+                var input = tick == 0 ? In(InputButtons.Grab, throwAim) : In(InputButtons.None, 0);
+                rock.Step(input, default);
+                opponent.Step(input, default);
+                var frag = rock.State.Terrain.GetFragment(0);
+                bool launched = Has(opponent, SimEventType.Throw);
+                Assert.AreEqual(launched, Has(rock, SimEventType.FragmentThrow), "두 대상이 같은 틱에 손을 떠남");
+                if (!launched)
+                {
+                    Assert.AreEqual(FragmentMode.Windup, frag.Mode);
+                    Assert.AreEqual(AimDirections.Encode(throwAim), frag.TargetAim);
+                    Assert.Greater(Vec2.Dot(AimDirections.Direction(AimDirections.Index(frag.CarryAim)), opponent.State.Fighter0.AttackDir), .999f);
+                    Assert.Greater(frag.CarryPosition.Y, rock.State.Fighter0.Position.Y, "머리 위로 휘두름");
+                    continue;
+                }
+                Assert.AreEqual(throwAim == 6, tick == 0, "이미 조준에 닿아 있으면 클릭한 틱에 놓음");
+                Assert.AreEqual(FragmentMode.Shot, frag.Mode);
+                var shot = PropState.At(rock.State.Props, arena.FragmentBody(0));
+                var carried = opponent.State.Fighter1;
+                Assert.AreEqual(carried.Velocity, shot.Velocity);
+                Assert.AreEqual(opponent.State.Fighter0.Facing, rock.State.Fighter0.Facing);
+                Assert.AreEqual(config.Combat.Grab.ThrowSpeed, SimMath.Length(shot.Velocity), .001f);
+                Assert.Greater(Vec2.Dot(shot.Position - rock.State.Fighter0.Position, shot.Velocity), 0f);
+                if (throwAim != 32)
+                {
+                    for (int t = 0; t < 4; t++)
+                    {
+                        rock.Step(default, default);
+                        opponent.Step(default, default);
+                        var flying = PropState.At(rock.State.Props, arena.FragmentBody(0)).Position - shot.Position;
+                        var travelled = opponent.State.Fighter1.Position - carried.Position;
+                        Assert.AreEqual(travelled.X, flying.X, .001f);
+                        Assert.AreEqual(travelled.Y, flying.Y, .001f);
+                    }
+                }
+                return;
+            }
+            Assert.Fail("휘두르기가 끝나면 파편과 상대가 모두 발사되어야 함");
+        }
+
+        [Test]
+        public void Fragment_CursorSwingAtWall_ReleasesOnTheOpenSideAndShattersOnce()
+        {
+            var config = Config(cursorCarry: true);
+            var arena = Arena(config);
+            var rock = World(config, arena, 1.5f, -8f);
+            PlaceFragment(rock, arena, rock.State.Fighter0.Position + new Vec2(-.7f, 0f), .3f);
+            rock.Step(In(InputButtons.Grab, 32), default);
+            rock.Step(In(InputButtons.None, 32), default);
+            int launches = 0, impacts = 0;
+            for (int t = 0; t < 18; t++)
+            {
+                rock.Step(In(t == 0 ? InputButtons.Grab : InputButtons.None, 0), default);
+                var frag = rock.State.Terrain.GetFragment(0);
+                if (frag.CarryAim != 0)
+                    Assert.IsFalse(Solid(rock, arena, frag.CarryPosition, .25f));
+                for (int e = 0; e < rock.Events.Count; e++)
+                {
+                    ref readonly var ev = ref rock.Events[e];
+                    if (ev.Type == SimEventType.FragmentThrow)
+                    {
+                        launches++;
+                        Assert.Less(ev.Position.X, 2f);
+                        Assert.Greater(Vec2.Dot(ev.Position - rock.State.Fighter0.Position, ev.Direction), 0f);
+                    }
+                    if (ev.Type == SimEventType.FragmentShatter)
+                    {
+                        impacts++;
+                        Assert.AreEqual(2f, ev.Position.X, .001f);
+                        Assert.Less(ev.SurfaceNormal.X, -.99f);
+                    }
+                }
+            }
+            Assert.AreEqual(1, launches);
+            Assert.AreEqual(1, impacts);
+        }
+
+        [Test]
+        public void Fragment_SwingRestoresMidTurnAndDropsFromTheHandOnInterrupt()
+        {
+            var config = Config(cursorCarry: true);
+            var arena = Arena(config);
+            var w = World(config, arena, 10f, -6f);
+            PlaceFragment(w, arena, w.State.Fighter1.Position + new Vec2(.7f, 0f), .3f);
+            w.Step(default, In(InputButtons.Grab, 0));
+            w.Step(default, In(InputButtons.None, 0));
+            w.Step(default, In(InputButtons.Grab, 32));
+            var held = w.State.Terrain.GetFragment(0);
+            Assert.AreEqual(FragmentMode.Windup, held.Mode);
+            Assert.AreEqual(1, held.Holder);
+            var snapshot = Knockbox.Game.Online.FusionWorldSnapshot.Capture(w.State).Restore();
+            var copy = new SimWorld(config, Arena(config), snapshot);
+            for (int t = 0; t < 16; t++)
+            {
+                var input = In(InputButtons.None, 0);
+                w.Step(default, input);
+                copy.Step(default, input);
+                Assert.AreEqual(w.ComputeChecksum(), copy.ComputeChecksum());
+            }
+            var interrupted = new SimWorld(config, arena, snapshot);
+            interrupted.State.Fighter1.RestartAction(ActionState.Hitstun);
+            interrupted.State.Fighter1.StunTicks = 12;
+            interrupted.Step(default, default);
+            Assert.AreEqual(FragmentMode.Loose, interrupted.State.Terrain.GetFragment(0).Mode);
+            Assert.AreEqual(held.CarryPosition, PropState.At(interrupted.State.Props, arena.FragmentBody(0)).Position);
+            Assert.IsFalse(Has(interrupted, SimEventType.FragmentThrow));
         }
 
         [Test]

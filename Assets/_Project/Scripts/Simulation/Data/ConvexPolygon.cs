@@ -61,13 +61,25 @@ namespace Knockbox.Simulation
         }
         public bool Contains(Vec2 p,float epsilon=0)
         {for(int i=0;i<Count;i++)if(Vec2.Dot(normals[i],p-points[i])>epsilon)return false;return true;}
-        public Vec2 ClosestBoundary(Vec2 p)
+        public Vec2 ClosestBoundary(Vec2 p) => ClosestBoundary(p, out _);
+
+        public Vec2 ClosestBoundary(Vec2 p, out Vec2 normal)
         {
-            Vec2 nearest=points[0];float best=float.MaxValue;
-            for(int i=0;i<Count;i++)
+            Vec2 nearest = points[0];
+            normal = normals[0];
+            float best = float.MaxValue;
+            for (int i = 0; i < Count; i++)
             {
-                var edge=points[(i+1)%Count]-points[i];float t=SimMath.Clamp(Vec2.Dot(p-points[i],edge)/edge.LengthSquared,0,1);
-                var q=points[i]+edge*t;float d=(p-q).LengthSquared;if(d<best){best=d;nearest=q;}
+                var edge = points[(i + 1) % Count] - points[i];
+                float t = SimMath.Clamp(Vec2.Dot(p - points[i], edge) / edge.LengthSquared, 0f, 1f);
+                var q = points[i] + edge * t;
+                float distance = (p - q).LengthSquared;
+                if (distance < best)
+                {
+                    best = distance;
+                    nearest = q;
+                    normal = normals[i];
+                }
             }
             return nearest;
         }

@@ -9,7 +9,7 @@ namespace Knockbox.Presentation
     /// - 금: 맞은 자리마다 판정과 같은 갈래(TerrainDestruction.Rays)를 지형 안쪽에만 그린다. 지형 색을 어둡게 한 색으로,
     ///   맞은 쪽은 굵고 끝은 가늘게, 곧은 선 둘레를 조금만 들쭉날쭉하게(갈라질 선과 어긋나지 않게) 긋고, 새 금·길어진 금은 빠르게 뻗어 나간다.
     ///   금이 넉넉히 길면 맞은 점 둘레에 짧은 고리 금이 생긴다. 이미 갈라져 지형 가장자리가 된 갈래는 그리지 않는다.
-    /// - 떨어진 조각: 구조물 물리 몸의 위치·회전에 잘려 나온 모양 그대로 지형 색 덩어리(외곽선 없음)로 그린다. 든 조각은 손 앞에 그린다.
+    /// - 떨어진 조각은 실제 위치·회전에 잘려 나온 모양대로 그린다. 든 파편은 두 틱의 손 위치를 보간한다.
     /// 지형 그림·구조물 그림은 라운드 동안 바뀌지 않는 정의를 그리므로, 바뀌는 모양·금·조각은 이 표시가 맡는다.
     /// </summary>
     public sealed class TerrainBreakView : MonoBehaviour
@@ -34,6 +34,8 @@ namespace Knockbox.Presentation
         readonly int[] segmentBox = new int[SegmentPool];
         readonly Vector3[] segmentBase = new Vector3[SegmentPool];
         readonly Vector3[] fragmentBase = new Vector3[Fragments];
+        readonly (Vector2 Offset, Vector2 Pull)[] heldPoses = new (Vector2, Vector2)[2];
+
         int drawingBox;
         readonly float[] shownReach = new float[Impacts];
         readonly int[] impactKey = new int[Impacts];
@@ -49,6 +51,20 @@ namespace Knockbox.Presentation
         int used;
 
         PaletteAsset palette;
+
+        /// <summary>이번 프레임에 그린 파편 중심과 당김을 슬라임 몸에도 적용한다.</summary>
+        public (Vector2 Offset, Vector2 Pull) HeldPose(int fighter) => heldPoses[fighter];
+
+        /// <summary>온라인 예측에서 손에 든 파편도 그 선수 그림과 같은 거리만큼 보정한다.</summary>
+        public void OffsetCarried(in TerrainState terrain, Vector2 offset0, Vector2 offset1)
+        {
+            for (int i = 0; i < Fragments; i++)
+            {
+                var f = terrain.GetFragment(i);
+                if (f.CarryAim != 0 && fragmentFill[i].enabled)
+                    fragmentFill[i].transform.position = fragmentBase[i] + (Vector3)(f.Holder == 0 ? offset0 : offset1);
+            }
+        }
 
         public void Setup(PaletteAsset palette, ShapeLibrary shapes)
         {
@@ -82,7 +98,8 @@ namespace Knockbox.Presentation
             for (int i = 0; i < Fragments; i++) fragmentKey[i] = 0;
         }
 
-        public void Render(ArenaView view, ArenaDef arena, in SimState previous, in SimState current, float alpha, Color terrain, SimConfig config, float dt)
+        public void Render(ArenaView view, ArenaDef arena, in SimState previous, in SimState current, float alpha, Color terrain, SimConfig config, float dt,
+            InputFrame input0 = default, InputFrame input1 = default)
         {
             bool pieces = arena != null && arena.PieceCount > 0;
             if (pieces)
@@ -116,8 +133,9 @@ namespace Knockbox.Presentation
                 RenderCellCracks(arena, current, terrain);
             for (int k = used; k < SegmentPool; k++)
                 if (segments[k].enabled) segments[k].enabled = false;
+            heldPoses[0] = heldPoses[1] = default;
             for (int i = 0; i < Fragments; i++)
-                RenderFragment(i, arena, previous, current, alpha, terrain, config, active);
+                RenderFragment(i, arena, previous, current, alpha, terrain, config, active, input0, input1);
         }
 
         // 금 --------------------------------------------------------------------------------------
@@ -461,7 +479,12 @@ namespace Knockbox.Presentation
                     fragmentFill[i].transform.position = fragmentBase[i] + propOffset;
         }
 
-        void RenderFragment(int i, ArenaDef arena, in SimState previous, in SimState current, float alpha, Color terrain, SimConfig config, bool active)
+        static float CarryAngle(byte aim) => AimDirections.Index(aim) * (360f / AimDirections.Count);
+        static float Angle(Vec2 rotation) => Mathf.Atan2(rotation.Y, rotation.X) * Mathf.Rad2Deg;
+        static Vector2 ToView(Vec2 point) => new Vector2(point.X, point.Y);
+
+        void RenderFragment(int i, ArenaDef arena, in SimState previous, in SimState current, float alpha, Color terrain, SimConfig config, bool active,
+            in InputFrame input0, in InputFrame input1)
         {
             var f = active && i < arena.FragmentBodyCount ? current.Terrain.GetFragment(i) : default;
             bool shown = active && f.Mode != FragmentMode.None && f.VertexCount >= 3;
@@ -493,43 +516,68 @@ namespace Knockbox.Presentation
             }
             Vector2 at;
             float angle;
+            int body = arena.FragmentBody(i);
+            var pf = previous.Terrain.Enabled ? previous.Terrain.GetFragment(i) : default;
             if (FragmentMode.InHand(f.Mode))
             {
                 var holderNow = current.GetFighter(f.Holder);
                 var holderBefore = previous.GetFighter(f.Holder);
                 var now = TerrainDestruction.HandPosition(holderNow, f, config);
                 var before = TerrainDestruction.HandPosition(holderBefore, f, config);
-                at = Vector2.LerpUnclamped(new Vector2(before.X, before.Y), new Vector2(now.X, now.Y), alpha);
                 angle = 0f;
-                if (f.Mode == FragmentMode.Windup)
+                var pull = Vector2.zero;
+                if (f.CarryAim != 0)
                 {
-                    // 던지기 전 당김(2026-11-26): 몸 뒤쪽 위로 조금 당기며 기운다(화면 전용).
-                    int windup = Mathf.Max(1, config.Combat.Destruct.ShotWindupTicks);
-                    float pull = Mathf.Clamp01((f.Ticks + alpha) / windup);
-                    pull = 1f - (1f - pull) * (1f - pull);
-                    at += new Vector2(-holderNow.Facing * 0.35f * pull, 0.18f * pull);
-                    angle = holderNow.Facing * 18f * pull;
+                    float startAngle = CarryAngle(f.CarryAim);
+                    if (pf.CarryAim != 0 && pf.Holder == f.Holder)
+                    {
+                        before = pf.CarryPosition;
+                        startAngle = CarryAngle(pf.CarryAim);
+                    }
+                    else if (pf.Mode == FragmentMode.Loose && body < previous.Props.Count)
+                    {
+                        var loose = PropState.At(previous.Props, body);
+                        before = loose.Position;
+                        startAngle = Angle(loose.Rotation);
+                    }
+                    angle = Mathf.LerpAngle(startAngle, CarryAngle(f.CarryAim), alpha);
                 }
+                at = Vector2.LerpUnclamped(ToView(before), ToView(now), alpha);
+                if (f.CarryAim == 0 && f.Mode == FragmentMode.Windup)
+                {
+                    // 준비 앞부분에 힘을 싣고 마지막 두 틱에 실제 발사점까지 밀어 낸다.
+                    var aim = FighterCombat.AimOrMove(holderNow, f.Holder == 0 ? input0 : input1);
+                    float t = Mathf.Clamp01((f.Ticks - 1f + alpha) / Mathf.Max(1, config.Combat.Destruct.ShotWindupTicks));
+                    float load = Mathf.SmoothStep(0f, 1f, Mathf.Min(t / .66f, (1f - t) / .34f));
+                    pull = new Vector2(aim.X, aim.Y) * load;
+                    at += config.HalfBody * (-.95f * pull + Vector2.up * (.32f * load));
+                    angle = holderNow.Facing * 24f * load;
+                }
+                var center = Vector2.LerpUnclamped(new Vector2(holderBefore.Position.X, holderBefore.Position.Y),
+                    new Vector2(holderNow.Position.X, holderNow.Position.Y), alpha);
+                heldPoses[f.Holder] = (at - center, pull);
             }
             else
             {
-                int body = arena.FragmentBody(i);
                 var b = PropState.At(current.Props, body);
                 // 방금 생긴(또는 다시 놓인) 조각은 직전 위치가 경기장 밖 쉬는 자리라 보간하지 않는다.
-                var pf = previous.Terrain.Enabled ? previous.Terrain.GetFragment(i) : default;
                 bool continuous = key == fragmentKey[i] && pf.Mode != FragmentMode.None && !FragmentMode.InHand(pf.Mode) && body < previous.Props.Count;
                 var a = continuous ? PropState.At(previous.Props, body) : b;
-                at = Vector2.LerpUnclamped(new Vector2(a.Position.X, a.Position.Y), new Vector2(b.Position.X, b.Position.Y), alpha);
+                at = Vector2.LerpUnclamped(ToView(pf.CarryAim != 0 ? pf.CarryPosition : a.Position), ToView(b.Position), alpha);
                 if (f.Mode == FragmentMode.Shot)
                 {
-                    // 던진 조각(2026-11-26): 몸 회전에는 날아가는 방향이 들어 있다. 그림은 손에서 놓은 모양 그대로 나는 방향으로 빠르게 돈다.
+                    // 첫 틱에도 발사점에서 지금 위치까지 보간한다. 큰 조각의 그림은 더 천천히 돈다.
+                    if (!config.Combat.Destruct.CursorCarry && f.Ticks == 1 && FragmentMode.InHand(pf.Mode))
+                        at -= new Vector2(b.Velocity.X, b.Velocity.Y) * (SimConfig.Dt * (1f - alpha));
                     float ticks = Mathf.Lerp(pf.Mode == FragmentMode.Shot ? pf.Ticks : 0f, f.Ticks, alpha);
-                    angle = -(b.Rotation.X < 0f ? -1f : 1f) * 16f * ticks;
+                    float spin = Mathf.Lerp(17f, 7f, Mathf.InverseLerp(.12f, 1.3f, TerrainDestruction.FragmentArea(f)));
+                    angle = -(b.Rotation.X < 0f ? -1f : 1f) * spin * ticks;
+                    if (config.Combat.Destruct.CursorCarry)
+                        angle += pf.CarryAim != 0 ? Mathf.LerpAngle(CarryAngle(pf.CarryAim), Angle(b.Rotation), alpha) : Angle(b.Rotation);
                 }
                 else
                 {
-                    float from = Mathf.Atan2(a.Rotation.Y, a.Rotation.X), to = Mathf.Atan2(b.Rotation.Y, b.Rotation.X);
-                    angle = Mathf.LerpAngle(from * Mathf.Rad2Deg, to * Mathf.Rad2Deg, alpha);
+                    angle = Mathf.LerpAngle(pf.CarryAim != 0 ? CarryAngle(pf.CarryAim) : Angle(a.Rotation), Angle(b.Rotation), alpha);
                 }
             }
             fragmentKey[i] = key;

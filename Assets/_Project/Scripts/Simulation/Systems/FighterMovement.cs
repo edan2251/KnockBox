@@ -245,6 +245,9 @@ namespace Knockbox.Simulation
             f.Velocity.X = vx;
         }
 
+        internal static float ThrownVerticalSpeed(float speedY, float elapsed, SimConfig config) =>
+            SimMath.Max(speedY - config.Movement.RiseGravity * config.Movement.FallGravityMultiplier * config.Combat.Body.ThrownGravityScale * elapsed, -config.Movement.MaxFallSpeed);
+
         /// <summary>
         /// 전투 상태의 속도. 가드: 최대 속도 GuardMaxSpeed, 점프·대시 불가. 공격: 지상은 감속만, 공중은 조작 × 0.5.
         /// 충전(모드 A): 최대 속도 3, 공중 낙하 최대 4. 돌진: 조작 없음, 공중에서 중력 × 0.3.
@@ -274,7 +277,7 @@ namespace Knockbox.Simulation
                 case ActionState.Thrown when c.Body.Enabled:
                     // CR-004: 던져진 몸은 낮은 중력으로 일직선에 가깝게 멀리 날아간다. 바닥을 따라 던져져도 던져진 동안은 마찰 없이 미끄러진다.
                     if (!f.Grounded)
-                        f.Velocity.Y = SimMath.Max(f.Velocity.Y - m.RiseGravity * m.FallGravityMultiplier * c.Body.ThrownGravityScale * dt, -m.MaxFallSpeed);
+                        f.Velocity.Y = ThrownVerticalSpeed(f.Velocity.Y, dt, config);
                     break;
                 case ActionState.Hitstun:
                 case ActionState.Thrown:
@@ -1118,7 +1121,8 @@ namespace Knockbox.Simulation
         }
 
         /// <summary>
-        /// 경계 구조 튕김(2026-11-26, CombatParams.Rescue). 위 경계: 피해 없이 아래로 부드럽게. 좌우·아래: 고정 피해(면역 중 0), 짧은 히트스탑,
+        /// 위 경계는 아래로 밀어낸다. 새 규칙에서는 던져진 몸만 이 접촉에서 비행을 끝내고 면역이 없으면 짧게 멈춘다.
+        /// 좌우·아래는 고정 피해(면역 중 0), 짧은 히트스탑,
         /// 닿은 경계의 반대쪽으로 일정한 속도로 튕기고 곧바로 공중 조작(경직 없음, 공중 점프·대시 회복, 점프 끊기 중력 없음).
         /// 아래는 위로 PopSpeed, 좌우는 안쪽으로 InwardSpeed(+ 살짝 위로 SideLiftSpeed, 2026-11-28 사용자 요청: 예전에는 좌우도 위로 띄웠다).
         /// 모서리는 가로는 안쪽, 세로는 아래 모서리면 위로·위 모서리면 아래로.
@@ -1127,26 +1131,32 @@ namespace Knockbox.Simulation
         {
             ref readonly var r = ref config.Combat.Rescue;
             ref readonly var m = ref config.Movement;
-            if (contacts.BoundaryY > 0 && contacts.BoundaryX == 0)
-            {
-                if (f.Velocity.Y > -r.TopPushSpeed)
-                    f.Velocity.Y = -r.TopPushSpeed;
-                events.Add(new SimEvent(tick, SimEventType.BoundaryHit, index, point, normal, 0f));
-                return;
-            }
+            bool topOnly = contacts.BoundaryY > 0 && contacts.BoundaryX == 0;
             bool immune = f.BoundaryImmunityTicks > 0;
-            float vx = contacts.BoundaryX != 0 ? -contacts.BoundaryX * r.InwardSpeed : f.Velocity.X * 0.3f;
-            float vy = contacts.BoundaryY < 0 || contacts.BoundaryX == 0 ? r.PopSpeed
-                : contacts.BoundaryY > 0 ? SimMath.Min(f.Velocity.Y, -r.TopPushSpeed) : r.SideLiftSpeed;
-            f.Velocity = new Vec2(vx, vy);
             int damage = 0;
-            if (!immune)
+            if (topOnly)
             {
-                damage = r.Damage;
-                f.Health = SimMath.Max(0, f.Health - damage);
-                f.HitstopTicks = SimMath.Max(f.HitstopTicks, r.Hitstop);
-                f.BoundaryImmunityTicks = r.ImmunityTicks;
+                f.Velocity.Y = SimMath.Min(f.Velocity.Y, -r.TopPushSpeed);
+                if (f.Action != ActionState.Thrown || !config.Rules.LandThrowsAtTopBoundary)
+                {
+                    events.Add(new SimEvent(tick, SimEventType.BoundaryHit, index, point, normal, 0f));
+                    return;
+                }
             }
+            else
+            {
+                float vx = contacts.BoundaryX != 0 ? -contacts.BoundaryX * r.InwardSpeed : f.Velocity.X * 0.3f;
+                float vy = contacts.BoundaryY < 0 ? r.PopSpeed
+                    : contacts.BoundaryY > 0 ? SimMath.Min(f.Velocity.Y, -r.TopPushSpeed) : r.SideLiftSpeed;
+                f.Velocity = new Vec2(vx, vy);
+                if (!immune)
+                {
+                    damage = r.Damage;
+                    f.Health = SimMath.Max(0, f.Health - damage);
+                    f.BoundaryImmunityTicks = r.ImmunityTicks;
+                }
+            }
+            if (!immune) f.HitstopTicks = SimMath.Max(f.HitstopTicks, r.Hitstop);
             // 경직 없이 곧바로 공중 조작.
             f.StunTicks = 0;
             f.ComboHits = 0;
@@ -1158,7 +1168,7 @@ namespace Knockbox.Simulation
             f.DashCharges = m.DashCharges;
             f.Grounded = false;
             f.GroundBox = FighterState.NoBox;
-            events.Add(new SimEvent(tick, SimEventType.BoundaryHit, index, point, normal, damage));
+            events.Add(new SimEvent(tick, SimEventType.BoundaryHit, index, point, normal, damage) { TopThrowImpact = topOnly && !immune });
         }
 
         public static int BoundaryDamage(float normalSpeed, in CombatParams c) =>

@@ -206,7 +206,8 @@ namespace Knockbox.Simulation
     /// <summary>
     /// 경계 구조 튕김(2026-11-26 Rescue Pop): 경기장 밖으로 나가면 속도와 상관없는 고정 피해 Damage, 짧은 히트스탑 Hitstop만(경직 없음),
     /// 아래 경계는 일정한 속도 PopSpeed로 위로, 좌우 경계는 안쪽으로 InwardSpeed(+ 살짝 위로 SideLiftSpeed, 2026-11-28) 튕기고 곧바로 공중 조작(공중 점프·대시 회복), 피해 면역 ImmunityTicks,
-    /// 면역 중 다시 닿으면 피해 없이 다시 띄움. 위 경계는 피해 없이 TopPushSpeed로 부드럽게 밀어 내린다. 켜지면(파괴 지형 경기) 기존 경계 튕김 대신 쓴다.
+    /// 면역 중 다시 닿으면 피해 없이 다시 띄움. 위 경계는 경계 피해 없이 TopPushSpeed로 밀어 내린다. 던져진 몸의 명중 시점은 경기 규칙에 따른다.
+    /// 켜지면(파괴 지형 경기) 기존 경계 튕김 대신 쓴다.
     /// 꺼져 있으면(기본) 설정 체크섬에 들어가지 않는다.
     /// </summary>
     [Serializable]
@@ -361,7 +362,7 @@ namespace Knockbox.Simulation
         /// <summary>떨어져 날아가던 조각이 이 속력 아래로 느려지면 다시 쉬는 조각(Loose)이 된다.</summary>
         public float SettleSpeed;
         /// <summary>
-        /// 조각 던지기(2026-11-26 개편): 잡기를 누르면 ShotWindupTicks 동안 손에서 당겼다가(그동안 맞으면 떨어뜨림) 조준 방향으로
+        /// 커서 회전 도입 전의 조각 던지기: 잡기를 누르면 ShotWindupTicks 동안 손에서 당겼다가(그동안 맞으면 떨어뜨림) 조준 방향으로
         /// ShotSpeed의 거의 일직선(중력 ShotGravity)으로 날아간다. 구조물 물리로 굴러다니지 않는 한 번 쓰는 투사체다:
         /// 지형·구조물·다른 조각·경계·상대 중 어디에든 처음 닿으면 가루가 되어 사라진다. 상대에게는 넓이에 따른 피해
         /// (넓이 × ShotDamagePerArea, ShotDamageMin~Max)와 ShotKnockback 넉백. ShotMaxTicks가 지나도 사라진다.
@@ -369,6 +370,8 @@ namespace Knockbox.Simulation
         public int ShotWindupTicks;
         public float ShotSpeed;
         public float ShotGravity;
+        /// <summary>현재 경기의 파편은 상대 잡기의 커서 회전·휘두르기·발사 속도·중력을 공유한다. 이전 기록은 고정 선딜을 쓴다.</summary>
+        public bool CursorCarry;
         public float ShotDamagePerArea;
         public int ShotDamageMin;
         public int ShotDamageMax;
@@ -500,6 +503,7 @@ namespace Knockbox.Simulation
             v.Value(nameof(ShotDamageMax), ShotDamageMax);
             v.Value(nameof(ShotKnockback), ShotKnockback);
             v.Value(nameof(ShotMaxTicks), ShotMaxTicks);
+            if (CursorCarry) v.Value(nameof(CursorCarry), true);
             v.Value(nameof(SmashHitstop), SmashHitstop);
         }
     }

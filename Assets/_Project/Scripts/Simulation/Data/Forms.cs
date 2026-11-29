@@ -27,12 +27,15 @@ namespace Knockbox.Simulation
     public struct RuleSet
     {
         const string BoundaryReleaseSuffix = " grab-boundary";
+        const string TopThrowSuffix = " throw-top";
 
         public FeatureSwitches Switches;
         /// <summary>참이면 라운드 RoundsToWin 선승, 선택 없음. 거짓이면 라운드·세트·경기와 세트 패자 선택(카드 흐름, D-049~D-052).</summary>
         public bool LegacyMatch;
         /// <summary>바깥 경계 충돌 때 잡기를 푼다. 새 경기와 해당 규칙으로 저장한 기록에서 켠다.</summary>
         [NonSerialized] public bool ReleaseGrabAtBoundary;
+        /// <summary>던져진 상대가 위 경계에 닿은 틱에 던지기를 끝낸다.</summary>
+        [NonSerialized] public bool LandThrowsAtTopBoundary;
 
         /// <summary>CR-004 경기(D-061·D-062): 몸 폼, 라운드 선승 흐름, 잡기 켬.</summary>
         public static RuleSet Brawl => new RuleSet
@@ -44,7 +47,8 @@ namespace Knockbox.Simulation
         /// <summary>예: "Body g0 r1 e0 legacy"(가드·잡기·에너지 표기는 기록 호환을 위해 유지, 가드·에너지는 항상 0).</summary>
         public readonly string Format() =>
             $"Body g0 r{(Switches.GrabEnabled ? 1 : 0)} e0" + (LegacyMatch ? " legacy" : "")
-            + (ReleaseGrabAtBoundary ? BoundaryReleaseSuffix : "");
+            + (ReleaseGrabAtBoundary ? BoundaryReleaseSuffix : "")
+            + (LandThrowsAtTopBoundary ? TopThrowSuffix : "");
 
         /// <summary>현재 형식만 읽는다. 폼 시대 문자열(다른 폼, 가드·에너지 켬, 보유 폼)은 거부한다.</summary>
         public static bool TryParse(string text, out RuleSet rules)
@@ -52,9 +56,8 @@ namespace Knockbox.Simulation
             rules = default;
             if (string.IsNullOrEmpty(text))
                 return false;
-            bool releaseGrabAtBoundary = text.EndsWith(BoundaryReleaseSuffix, StringComparison.Ordinal);
-            if (releaseGrabAtBoundary)
-                text = text.Substring(0, text.Length - BoundaryReleaseSuffix.Length);
+            bool landThrowsAtTopBoundary = ReadSuffix(ref text, TopThrowSuffix);
+            bool releaseGrabAtBoundary = ReadSuffix(ref text, BoundaryReleaseSuffix);
             string[] parts = text.Split(' ');
             bool legacy = parts.Length == 5 && parts[4] == "legacy";
             if (parts.Length != 4 && !legacy)
@@ -68,7 +71,15 @@ namespace Knockbox.Simulation
                 Switches = new FeatureSwitches { GrabEnabled = grab },
                 LegacyMatch = legacy,
                 ReleaseGrabAtBoundary = releaseGrabAtBoundary,
+                LandThrowsAtTopBoundary = landThrowsAtTopBoundary,
             };
+            return true;
+        }
+
+        static bool ReadSuffix(ref string text, string suffix)
+        {
+            if (!text.EndsWith(suffix, StringComparison.Ordinal)) return false;
+            text = text.Substring(0, text.Length - suffix.Length);
             return true;
         }
 

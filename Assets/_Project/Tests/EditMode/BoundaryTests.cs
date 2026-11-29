@@ -42,12 +42,13 @@ namespace Knockbox.Tests.EditMode
             return n;
         }
 
-        static SimConfig GrabBoundaryConfig(bool release = true)
+        static SimConfig GrabBoundaryConfig(bool release = true, bool landTopThrows = true)
         {
             var combat = BrawlParams.Combat(CombatParams.Default, grip: true, slime: true);
             combat.Rescue = BoundaryRescueParams.Default;
             var rules = RuleSet.Brawl;
             rules.ReleaseGrabAtBoundary = release;
+            rules.LandThrowsAtTopBoundary = landTopThrows;
             return new SimConfig(BrawlParams.Movement(MovementParams.Default), MatchParams.Default, combat, rules);
         }
 
@@ -144,6 +145,98 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(sign > 0 ? 0 : config.Combat.Rescue.Damage, hit.Strength);
             Assert.AreEqual(sign > 0 ? -config.Combat.Rescue.TopPushSpeed : config.Combat.Rescue.PopSpeed,
                 world.State.Fighter1.Velocity.Y, 1e-4f);
+        }
+
+        static SimWorld ThrowAtBoundary(SimConfig config, int aim, bool immune = false)
+        {
+            var arena = Open();
+            var direction = AimDirections.Direction(aim);
+            var held = direction.X == 0f
+                ? new Vec2(8f, direction.Y * (arena.BoundaryHalfHeight - config.HalfBody - 2f))
+                : new Vec2(direction.X * (arena.BoundaryHalfWidth - config.HalfBody - 2f), 2f);
+            var holder = held - direction * (config.Movement.BodySize * .86f);
+            var world = HoldingAt(arena, config, 0, holder, held, Vec2.Zero);
+            if (immune) world.State.Fighter1.BoundaryImmunityTicks = config.Combat.Rescue.ImmunityTicks;
+            world.Step(new InputFrame(0, 0, InputButtons.Grab, AimDirections.Encode(aim)), default);
+            Assert.AreEqual(1, CountEvents(world, SimEventType.Throw, 1, out _));
+            for (int i = 0; i < 12; i++)
+            {
+                world.Step(default, default);
+                if (CountEvents(world, SimEventType.BoundaryHit, 1, out _) > 0) break;
+            }
+            Assert.AreEqual(1, CountEvents(world, SimEventType.BoundaryHit, 1, out _));
+            return world;
+        }
+
+        [TestCase(0, false)]
+        [TestCase(16, false)]
+        [TestCase(32, false)]
+        [TestCase(48, false)]
+        [TestCase(16, true)]
+        [TestCase(32, true)]
+        public void ThrowIntoBoundary_LandsOnceOnContactWithMatchingHitstopAndFeedback(int aim, bool immune)
+        {
+            var config = GrabBoundaryConfig();
+            var world = ThrowAtBoundary(config, aim, immune);
+            CountEvents(world, SimEventType.BoundaryHit, 1, out var hit);
+            Assert.AreEqual(1, CountEvents(world, SimEventType.ThrowLanded, 1, out var landed));
+            Assert.AreEqual(hit.Tick, landed.Tick);
+            Assert.AreEqual(!immune, hit.IsStrongBoundaryHit);
+            int boundaryDamage = aim == 16 || immune ? 0 : config.Combat.Rescue.Damage;
+            Assert.AreEqual(boundaryDamage, hit.Strength);
+            Assert.AreEqual(config.Combat.Grab.ThrowDamage, landed.Strength);
+            var victim = world.State.Fighter1;
+            Assert.AreEqual(config.Combat.MaxHealth - boundaryDamage - config.Combat.Grab.ThrowDamage, victim.Health);
+            Assert.AreEqual(immune ? 0 : config.Combat.Rescue.Hitstop, victim.HitstopTicks);
+            Assert.AreEqual(ActionState.Airborne, victim.Action);
+            Assert.AreEqual(0, victim.PendingThrowDamage);
+            if (aim == 16)
+            {
+                Assert.AreEqual(-config.Combat.Rescue.TopPushSpeed, victim.Velocity.Y);
+                Assert.AreEqual(immune, victim.BoundaryImmunityTicks > 0);
+            }
+            for (int i = 0; i <= config.Combat.Grab.ThrownTicks; i++)
+            {
+                world.Step(default, default);
+                Assert.AreEqual(0, CountEvents(world, SimEventType.ThrowLanded, 1, out _));
+            }
+        }
+
+        [Test]
+        public void TopBoundary_OrdinaryAscentKeepsSoftPush()
+        {
+            var config = GrabBoundaryConfig();
+            var arena = Open();
+            var start = new Vec2(8f, arena.BoundaryHalfHeight - config.HalfBody - .05f);
+            var world = TestWorlds.CreateAt(Vec2.Zero, start, config, arena);
+            world.State.Fighter1.Velocity = new Vec2(0f, 20f);
+            world.Step(default, default);
+            Assert.AreEqual(1, CountEvents(world, SimEventType.BoundaryHit, 1, out var hit));
+            Assert.IsFalse(hit.IsStrongBoundaryHit);
+            Assert.AreEqual(0, CountEvents(world, SimEventType.ThrowLanded, 1, out _));
+            Assert.AreEqual(0, world.State.Fighter1.HitstopTicks);
+            Assert.AreEqual(config.Combat.MaxHealth, world.State.Fighter1.Health);
+            Assert.AreEqual(-config.Combat.Rescue.TopPushSpeed, world.State.Fighter1.Velocity.Y);
+        }
+
+        [Test]
+        public void PreviousTopBoundaryRule_KeepsThrowDamagePendingUntilFlightEnds()
+        {
+            var config = GrabBoundaryConfig(landTopThrows: false);
+            var world = ThrowAtBoundary(config, 16);
+            CountEvents(world, SimEventType.BoundaryHit, 1, out var hit);
+            Assert.IsFalse(hit.IsStrongBoundaryHit);
+            Assert.AreEqual(0, CountEvents(world, SimEventType.ThrowLanded, 1, out _));
+            Assert.AreEqual(ActionState.Thrown, world.State.Fighter1.Action);
+            Assert.AreEqual(config.Combat.Grab.ThrowDamage, world.State.Fighter1.PendingThrowDamage);
+            Assert.AreEqual(0, world.State.Fighter1.HitstopTicks);
+            int landings = 0;
+            for (int i = 0; i <= config.Combat.Grab.ThrownTicks; i++)
+            {
+                world.Step(default, default);
+                landings += CountEvents(world, SimEventType.ThrowLanded, 1, out _);
+            }
+            Assert.AreEqual(1, landings);
         }
 
         [Test]

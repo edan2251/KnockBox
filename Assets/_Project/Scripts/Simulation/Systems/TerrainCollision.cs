@@ -209,16 +209,19 @@ namespace Knockbox.Simulation
         }
 
         /// <summary>몸 상자가 지형과 겹치는가.</summary>
-        public static bool OverlapsSolid(Vec2 position, float half, ArenaDef arena)
+        public static bool OverlapsSolid(Vec2 position, float half, ArenaDef arena) =>
+            FirstSolidOverlap(position, half, arena) >= 0;
+
+        internal static int FirstSolidOverlap(Vec2 position, float half, ArenaDef arena)
         {
             for (int i = 0; i < arena.BoxCount; i++)
             {
                 if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸은 지형이 아니다.
                 ref readonly var b = ref arena.GetBox(i);
                 if (Overlaps(position, half, b))
-                    return true;
+                    return i;
             }
-            return false;
+            return -1;
         }
 
         /// <summary>

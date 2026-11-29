@@ -234,7 +234,44 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(0, foundEarlier.Match.LobbyExitTicks);
         }
 
+        [Test]
+        public void ConfigLookup_SelectsTheRecordedFragmentThrow()
+        {
+            runner.GripControls = runner.DestructibleTerrain = runner.VoronoiCells = true;
+            var current = runner.CreateConfig();
+            Assert.IsTrue(current.Combat.Destruct.CursorCarry);
+            var combat = current.Combat;
+            combat.Destruct.CursorCarry = false;
+            var legacy = new SimConfig(current.Movement, current.Match, combat, current.Rules, current.Augments);
+            foreach (var config in new[] { current, legacy })
+            {
+                var found = runner.FindRecordedConfig(InputRecording.FromBytes(Recording(config).ToBytes()));
+                Assert.IsNotNull(found);
+                Assert.AreEqual(config.Combat.Destruct.CursorCarry, found.Combat.Destruct.CursorCarry);
+                Assert.AreEqual(config.ComputeChecksum(), found.ComputeChecksum());
+            }
+        }
+
         static Knockbox.Game.Maps.MapDefinition Map() => AssetDatabase.LoadAssetAtPath<Knockbox.Game.Maps.MapDefinition>("Assets/_Project/Data/Maps/Results/Results_Stage.asset");
+
+        [Test]
+        public void ConfigLookup_RestoresRecordedTopBoundaryThrowTiming()
+        {
+            runner.GripControls = runner.DestructibleTerrain = true;
+            var current = runner.CreateConfig();
+            Assert.IsTrue(current.Rules.LandThrowsAtTopBoundary);
+            var rules = current.Rules;
+            rules.LandThrowsAtTopBoundary = false;
+            var previous = new SimConfig(current.Movement, current.Match, current.Combat, rules, current.Augments);
+            Assert.AreNotEqual(previous.ComputeChecksum(), current.ComputeChecksum());
+            foreach (var config in new[] { previous, current })
+            {
+                var found = runner.FindRecordedConfig(InputRecording.FromBytes(Recording(config).ToBytes()));
+                Assert.IsNotNull(found);
+                Assert.AreEqual(config.Rules.LandThrowsAtTopBoundary, found.Rules.LandThrowsAtTopBoundary);
+                Assert.AreEqual(config.ComputeChecksum(), found.ComputeChecksum());
+            }
+        }
 
         [Test]
         public void V8CombinedAttackAndThrowing_RoundTripWithoutChangingFrameSize()

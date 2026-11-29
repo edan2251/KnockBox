@@ -31,7 +31,7 @@ namespace Knockbox.Simulation
         GrabStart,
         /// <summary>잡기 풀기: 서로 잡아 반대로 튕김.</summary>
         GrabBreak,
-        /// <summary>경계 튕김(CR-002). Position은 닿은 점, Direction은 경계 안쪽 법선, Strength는 데미지(면역 중 0).</summary>
+        /// <summary>경계 튕김(CR-002). Position은 닿은 점, Direction은 안쪽 법선, Strength는 경계 자체의 피해. 던지기 피해는 ThrowLanded가 알린다.</summary>
         BoundaryHit,
         /// <summary>구조물에 맞음(CP14). Fighter는 맞은 쪽, Direction은 넉백 방향, Strength는 데미지.</summary>
         PropHit,
@@ -96,7 +96,7 @@ namespace Knockbox.Simulation
         ThrowLanded,
         /// <summary>리워크(2026-11-26): 지형에 부딪혔지만 지형은 그대로(1단 박치기·느린 넉백). 짧은 소리·가벼운 먼지만. Strength = 부딪힌 속도.</summary>
         TerrainBump,
-        /// <summary>2026-11-26: 던진 파편이 지형·경계·구조물에 닿아 가루가 됨. Fighter는 던진 선수, Direction은 날던 방향, Strength는 넓이.</summary>
+        /// <summary>던진 파편이 가루가 됨. Position·SurfaceNormal은 맞은 면의 접점·법선, Direction은 날던 방향, Strength는 넓이.</summary>
         FragmentShatter,
         /// <summary>2026-11-26: 박치기·날아가는 몸이 떨어진 파편을 부숨(피해 없음, 부순 몸이 짧게 멈춤). Fighter는 부순 선수, Direction은 진행 방향, Strength는 넓이.</summary>
         FragmentSmash,
@@ -118,7 +118,12 @@ namespace Knockbox.Simulation
         public sbyte Fighter;
         public Vec2 Position;
         public Vec2 Direction;
+        /// <summary>파편이 맞은 면에서 빈 공간 쪽으로 향하는 연출용 법선. 접촉면이 없으면 0.</summary>
+        public Vec2 SurfaceNormal;
         public float Strength;
+        /// <summary>상단에 던져진 선수가 경계 피해 없이도 강한 충돌 연출을 받는 경우.</summary>
+        public bool TopThrowImpact;
+        public readonly bool IsStrongBoundaryHit => Type == SimEventType.BoundaryHit && (Strength > 0f || TopThrowImpact);
         /// <summary>연출 대상 구조물 번호. -1은 없음. 경기 상태·기록 입력 형식에는 포함하지 않는다.</summary>
         public int PropIndex;
 
@@ -129,7 +134,9 @@ namespace Knockbox.Simulation
             Fighter = (sbyte)fighter;
             Position = position;
             Direction = direction;
+            SurfaceNormal = Vec2.Zero;
             Strength = strength;
+            TopThrowImpact = false;
             PropIndex = -1;
         }
 
@@ -179,6 +186,7 @@ namespace Knockbox.Simulation
             {
                 items[i].Position = SpiderMovement.ToWorld(items[i].Position, g);
                 items[i].Direction = SpiderMovement.ToWorld(items[i].Direction, g);
+                items[i].SurfaceNormal = SpiderMovement.ToWorld(items[i].SurfaceNormal, g);
             }
         }
     }

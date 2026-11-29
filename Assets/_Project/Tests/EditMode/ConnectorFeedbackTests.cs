@@ -65,6 +65,26 @@ namespace Knockbox.Tests.EditMode
             fx.Shards(Vector2.zero,Vector2.up,90,8,palette.hit,4,.1f);fx.Tick(.01f,Vector2.zero);Assert.Greater(fx.ActiveCount,0);
             fx.Clear();Assert.AreEqual(0,fx.ActiveCount);
         }
+        [TestCase(-1f, 0f)]
+        [TestCase(0f, 1f)]
+        [TestCase(-.6f, .8f)]
+        public void FragmentChipsStayOnTheOpenSideOfTheImpact(float nx, float ny)
+        {
+            var normal = new Vector2(nx, ny);
+            var point = new Vector2(2f, 1f);
+            fx.FragmentImpact(point, normal, -normal, 1f, palette.hit);
+            var chips = fx.GetComponentsInChildren<SpriteRenderer>().Where(r => r.enabled).ToArray();
+            Assert.Greater(chips.Length, 3);
+            for (int frame = 0; frame < 40; frame++)
+            {
+                fx.Tick(1f / 60f, Vector2.zero);
+                foreach (var chip in chips)
+                    if (chip.enabled)
+                        Assert.GreaterOrEqual(Vector2.Dot((Vector2)chip.transform.localPosition - point, normal), -.001f);
+            }
+            Assert.AreEqual(0, fx.ActiveCount);
+        }
+
         [Test] public void FirstSlowRenderStillShowsAnIntactImpactOutline()
         {
             fx.ConnectorShatter(Vector2.zero,new Vector2(.65f,.65f),0,Vector2.zero,Vector2.right,PropView.ConnectorColor);

@@ -33,6 +33,8 @@ namespace Knockbox.Presentation
             public float Life;
             public float Size;
             public float Gravity;
+            public Vector2 SurfaceNormal;
+            public float SurfacePlane;
             public bool Streak;
             public bool FramePiece;
             public bool FrameShown;
@@ -163,7 +165,8 @@ namespace Knockbox.Presentation
         }
 
         /// <summary>삼각 파편 count개를 direction 둘레 spreadDegrees 안으로 흩뿌린다.</summary>
-        public void Shards(Vector2 position, Vector2 direction, float spreadDegrees, int count, Color color, float speed, float size, float life = 0.45f)
+        public void Shards(Vector2 position, Vector2 direction, float spreadDegrees, int count, Color color, float speed, float size,
+            float life = 0.45f, Vector2 surfaceNormal = default)
         {
             float baseAngle = direction.sqrMagnitude > 1e-6f ? Mathf.Atan2(direction.y, direction.x) : Mathf.PI * 0.5f;
             for (int i = 0; i < count; i++)
@@ -178,11 +181,32 @@ namespace Knockbox.Presentation
                 s.Life = life * random.Range(0.75f, 1.2f);
                 s.Size = size * random.Range(0.6f, 1.2f);
                 s.Gravity = ShardGravity;
+                s.SurfaceNormal = surfaceNormal;
+                s.SurfacePlane = Vector2.Dot(position, surfaceNormal);
                 s.Streak = false;
                 s.FramePiece = false;
                 s.Color = color;
                 Activate(nextShard);
                 nextShard = (nextShard + 1) % ShardCapacity;
+            }
+        }
+
+        /// <summary>정면 충돌은 굵은 돌이 면 밖으로 튀고, 비껴 맞을 때는 잘게 깨진 돌이 진행하던 쪽으로 쓸린다.</summary>
+        public void FragmentImpact(Vector2 point, Vector2 normal, Vector2 incoming, float amount, Color color)
+        {
+            var tangent = new Vector2(normal.y, -normal.x);
+            float slide = Vector2.Dot(incoming, tangent);
+            float direct = Mathf.Clamp01(-Vector2.Dot(incoming, normal));
+            var origin = point + normal * .055f;
+            var rebound = normal * (.65f + direct * .65f) + tangent * slide;
+            Shards(origin, rebound, 54f, 3 + Mathf.RoundToInt(amount * 2f), color,
+                6f + amount * 3.5f, .23f + amount * .15f, .48f, normal);
+            var grit = Color.Lerp(color, palette.flash, .28f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var spray = normal * .42f + tangent * (side + 1.55f * slide);
+                Shards(origin, spray, 24f, 3 + Mathf.RoundToInt(amount * 2f), grit,
+                    8f + amount * 3.5f, .08f + amount * .045f, .28f, normal);
             }
         }
 
@@ -201,6 +225,7 @@ namespace Knockbox.Presentation
                 s.Life = random.Range(0.14f, 0.24f);
                 s.Size = random.Range(0.05f, 0.08f);
                 s.Gravity = 6f;
+                s.SurfaceNormal = Vector2.zero;
                 s.Streak = true;
                 s.FramePiece = false;
                 s.Color = palette.energy;
@@ -226,6 +251,7 @@ namespace Knockbox.Presentation
                     +radial.normalized*random.Range(4f,6f)+Vector2.up*2f;
                 shard.Angle=angle;shard.Spin=random.Range(-340,340);shard.Age=0;shard.Life=random.Range(.45f,.6f);
                 shard.Size=thickness;shard.Gravity=16;shard.Streak=true;shard.FramePiece=true;shard.FrameShown=false;shard.Color=color;
+                shard.SurfaceNormal = Vector2.zero;
                 shard.Dimensions=horizontal?new Vector2(size.x*.5f,thickness):new Vector2(thickness,size.y*.5f);
                 Activate(nextShard);nextShard=(nextShard+1)%ShardCapacity;
             }
@@ -353,6 +379,16 @@ namespace Knockbox.Presentation
                 s.Velocity.y -= s.Gravity * motionDt;
                 s.Velocity *= Mathf.Exp(-2.5f * motionDt);
                 s.Position += s.Velocity * motionDt;
+                if (s.SurfaceNormal != Vector2.zero)
+                {
+                    float gap = Vector2.Dot(s.Position, s.SurfaceNormal) - s.SurfacePlane;
+                    if (gap < 0f)
+                    {
+                        s.Position -= s.SurfaceNormal * gap;
+                        s.Velocity = Vector2.Reflect(s.Velocity, s.SurfaceNormal) * .32f;
+                        s.Spin *= .5f;
+                    }
+                }
                 s.Angle += s.Spin * motionDt;
                 float t = s.Age / s.Life;
                 sr.transform.localPosition = s.Position;

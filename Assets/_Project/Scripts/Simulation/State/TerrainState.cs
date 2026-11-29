@@ -76,7 +76,7 @@ namespace Knockbox.Simulation
 
     /// <summary>
     /// 파편 상태: 없음(몸은 경기장 밖에 쉬어 있음), 구조물 물리로 굴러다님(집을 수 있음), 선수가 듦, 부서져 날아감(구조물 물리, 느려지면 Loose),
-    /// 던지려고 당김(손에 든 채 DestructParams.ShotWindupTicks), 던진 투사체(구조물 물리 밖에서 거의 일직선, 처음 닿으면 가루).
+    /// 던지려고 휘두름(예전 기록은 고정 선딜), 던진 투사체(구조물 물리 밖에서 거의 일직선, 처음 닿으면 가루).
     /// </summary>
     public static class FragmentMode
     {
@@ -224,7 +224,7 @@ namespace Knockbox.Simulation
     }
 
     /// <summary>
-    /// 떨어져 나온 조각 하나(2026-11-25 물리 조각). 몸은 구조물 물리의 예비 몸(ArenaDef.FragmentBody)이고, 여기에는 모양과 소유만 둔다.
+    /// 떨어져 나온 조각 하나. 물리 몸은 ArenaDef.FragmentBody에 있고 손에 든 동안의 위치와 조준은 조각에 둔다.
     /// 모양은 몸 기준 볼록 다각형(꼭짓점 최대 여섯, 1/256칸)이며, 구조물 물리는 그것을 감싸는 상자로, 캐릭터 충돌은 다각형 그대로 판정한다.
     /// </summary>
     [Serializable]
@@ -240,6 +240,9 @@ namespace Knockbox.Simulation
         /// <summary>지금 상태로 지난 틱(오래된 조각부터 부서진다).</summary>
         public short Ticks;
         public short V0X, V0Y, V1X, V1Y, V2X, V2Y, V3X, V3Y, V4X, V4Y, V5X, V5Y;
+        /// <summary>AimDirections로 저장한 현재 방향과 목표 방향. 던지기를 누르면 목표 방향을 고정한다. 0은 회전 상태 없음.</summary>
+        public byte CarryAim, TargetAim;
+        public Vec2 CarryPosition;
 
         public readonly Vec2 Vertex(int i)
         {
@@ -288,6 +291,14 @@ namespace Knockbox.Simulation
             v.Value(nameof(VertexCount), VertexCount);
             v.Value(nameof(Tint), Tint);
             v.Value(nameof(Ticks), Ticks);
+            // 이전 기록의 기본 블록은 생략하고, 복원된 상태에 값이 하나라도 있으면 전부 해시한다.
+            if (CarryAim != 0 || TargetAim != 0 || !CarryPosition.Equals(Vec2.Zero))
+            {
+                v.Value(nameof(CarryAim), CarryAim);
+                v.Value(nameof(TargetAim), TargetAim);
+                v.Value("CarryPosition.X", CarryPosition.X);
+                v.Value("CarryPosition.Y", CarryPosition.Y);
+            }
             v.Value(nameof(V0X), V0X); v.Value(nameof(V0Y), V0Y); v.Value(nameof(V1X), V1X); v.Value(nameof(V1Y), V1Y);
             v.Value(nameof(V2X), V2X); v.Value(nameof(V2Y), V2Y); v.Value(nameof(V3X), V3X); v.Value(nameof(V3Y), V3Y);
             v.Value(nameof(V4X), V4X); v.Value(nameof(V4Y), V4Y); v.Value(nameof(V5X), V5X); v.Value(nameof(V5Y), V5Y);

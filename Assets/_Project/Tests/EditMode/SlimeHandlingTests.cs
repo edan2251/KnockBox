@@ -809,6 +809,33 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(Vector3.zero, v.Slime.Root.transform.localPosition, "찌그러짐은 그림 윤곽만(위치 그대로)");
         }
 
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void Slime_FragmentThrowsLoadAndExtendInTheAimDirection(int side)
+        {
+            var config = Config();
+            using var v = new View();
+            var idle = new FighterState { Action = ActionState.Idle, Grounded = true, Facing = 1 };
+            var look = SlimeLook.Plain;
+            look.Carry = Vector2.right;
+            v.Slime.Render(Vector2.zero, idle, default, .1f, config, default, default, default,
+                Vector2.zero, default, 0f, Vector2.one, Vector2.zero, look);
+            var held = v.Slime.Mesh.vertices;
+            look.FragmentPull = Vector2.right * side;
+            v.Slime.Render(Vector2.zero, idle, default, .1f, config, default, default, default,
+                Vector2.zero, default, 0f, Vector2.one, Vector2.zero, look);
+            var loaded = v.Slime.Mesh.vertices;
+            Assert.Less(Bounds(loaded).maxY, Bounds(held).maxY - config.HalfBody * .1f);
+            Assert.Less((MidX(loaded) - MidX(held)) * side, -config.HalfBody * .10f);
+
+            v.Slime.OnMovementEvent(new SimEvent { Type = SimEventType.FragmentThrow, Direction = new Vec2(side * 30f, 0f) });
+            var released = Render(v, idle, 1f / 60f, config);
+            Assert.Greater((MidX(released) - MidX(loaded)) * side, .25f * config.HalfBody);
+            Assert.AreEqual(-config.HalfBody, Bounds(released).minY, .001f);
+            for (int i = 0; i < 30; i++) Render(v, idle, 1f / 60f, config);
+            Assert.AreEqual(0f, MidX(v.Slime.Mesh.vertices), .005f);
+        }
+
         static Vector2 EyeCenter(Vector3[] p) =>
             ((Vector2)p[SlimeBodyView.EyeVertexStart] + (Vector2)p[SlimeBodyView.EyeVertexStart + SlimeBodyView.EyeVertexCount / 2]) * .5f;
 

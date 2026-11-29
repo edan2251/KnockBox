@@ -416,7 +416,7 @@ namespace Knockbox.Simulation
         // 입력: 파편 집기·던지기 ---------------------------------------------------------------
 
         /// <summary>
-        /// BeginTick 전. 든 조각은 새 잡기 눌림으로 당겼다가(ShotWindupTicks) 던지고, 그 밖의 잡기 눌림은 쉬는 조각이 가까우면 집기로 쓴다.
+        /// BeginTick 전. 든 조각은 조준을 따라가고 새 잡기 눌림에 던질 방향을 고정한다. 그 밖의 잡기 눌림은 가까운 조각을 집는다.
         /// 쓴 눌림은 이 틱의 전투 입력에서만 지운다(PrevButtons는 원래 입력이라 계속 누르고 있어도 다음 틱에 새 눌림이 아니다).
         /// </summary>
         public static void ProcessInputs(ref SimState s, ref InputFrame p0, ref InputFrame p1, SimConfig config, ArenaDef arena, SimEventBuffer events)
@@ -425,8 +425,8 @@ namespace Knockbox.Simulation
                 return;
             ref readonly var d = ref config.Combat.Destruct;
             int held0 = HeldBy(s.Terrain, 0), held1 = HeldBy(s.Terrain, 1);
-            if (held0 >= 0) ThrowOrKeep(ref s, ref s.Fighter0, ref p0, 0, held0, config, arena, events);
-            if (held1 >= 0) ThrowOrKeep(ref s, ref s.Fighter1, ref p1, 1, held1, config, arena, events);
+            if (held0 >= 0) ThrowOrKeep(ref s, ref s.Fighter0, ref p0, held0, config, arena, events);
+            if (held1 >= 0) ThrowOrKeep(ref s, ref s.Fighter1, ref p1, held1, config, arena, events);
 
             int c0 = held0 < 0 && RequestsGrab(s.Fighter0, p0) ? Nearest(s, arena, s.Fighter0.Position, d) : -1;
             int c1 = held1 < 0 && RequestsGrab(s.Fighter1, p1) ? Nearest(s, arena, s.Fighter1.Position, d) : -1;
@@ -444,24 +444,41 @@ namespace Knockbox.Simulation
             if (c1 >= 0) PickUp(ref s, ref s.Fighter1, ref p1, 1, c1, config, arena, events);
         }
 
-        /// <summary>든 조각이 손 앞 어디에 있는지(판정 없는 표시용 위치이자 던질 때 놓는 자리).</summary>
+        /// <summary>손에 든 파편의 실제 위치. 예전 기록은 몸 앞의 고정 위치를 사용한다.</summary>
         public static Vec2 HandPosition(in FighterState holder, in TerrainFragment frag, SimConfig config)
         {
+            if (frag.CarryAim != 0) return frag.CarryPosition;
             float half = 0f;
             for (int i = 0; i < frag.VertexCount; i++) half = SimMath.Max(half, SimMath.Abs(frag.Vertex(i).X));
             return holder.Position + new Vec2(holder.Facing * (config.HalfBody + half * 0.9f), 0.28f);
         }
 
-        static void ThrowOrKeep(ref SimState s, ref FighterState f, ref InputFrame input, int index, int slot, SimConfig config, ArenaDef arena, SimEventBuffer events)
+        static void ThrowOrKeep(ref SimState s, ref FighterState f, ref InputFrame input, int slot, SimConfig config, ArenaDef arena, SimEventBuffer events)
         {
             ref readonly var d = ref config.Combat.Destruct;
             var frag = s.Terrain.GetFragment(slot);
+            if (frag.CarryAim != 0)
+            {
+                if (frag.Mode == FragmentMode.Held && CanHold(f))
+                {
+                    frag.TargetAim = input.HasAim ? input.Aim : AimDirections.Encode(FighterCombat.ClosestCarryAim(FighterCombat.AimOrMove(f, input)));
+                    if (RequestsGrab(f, input))
+                    {
+                        frag.Mode = FragmentMode.Windup;
+                        frag.Ticks = 0;
+                        Consume(ref f, ref input);
+                    }
+                    s.Terrain.SetFragment(slot, frag);
+                }
+                StripGrab(ref f, ref input);
+                return;
+            }
             if (frag.Mode == FragmentMode.Windup)
             {
                 // 당기는 동안 잡기 눌림은 쓰지 않는다. 다 당기면(맞거나 박치기하면 StepFragments가 떨어뜨림) 그 틱의 조준 방향으로 던진다.
                 StripGrab(ref f, ref input);
                 if (frag.Ticks >= d.ShotWindupTicks && CanHold(f))
-                    Launch(ref s, ref f, input, index, slot, frag, config, arena, events);
+                    LaunchFromFront(ref s, ref f, input, slot, frag, config, arena, events);
                 return;
             }
             if (!RequestsGrab(f, input))
@@ -475,7 +492,7 @@ namespace Knockbox.Simulation
             s.Terrain.SetFragment(slot, frag);
             Consume(ref f, ref input);
             if (d.ShotWindupTicks <= 0)
-                Launch(ref s, ref f, input, index, slot, frag, config, arena, events);
+                LaunchFromFront(ref s, ref f, input, slot, frag, config, arena, events);
         }
 
         static void StripGrab(ref FighterState f, ref InputFrame input)
@@ -486,29 +503,33 @@ namespace Knockbox.Simulation
             f.PendingPresses &= ~InputButtons.Grab;
         }
 
-        /// <summary>
-        /// 조각 던지기(2026-11-26 개편): 조준 방향으로 ShotSpeed의 거의 일직선 투사체. 몸은 잠든 채(구조물 물리가 움직이지 않음) StepShot이 직접 옮긴다.
-        /// 방향은 몸 회전(Rotation)에 둔다(잠든 몸은 물리가 속도를 0으로 지우므로 속도는 방향·틱으로 매번 다시 만든다).
-        /// </summary>
-        static void Launch(ref SimState s, ref FighterState f, in InputFrame input, int index, int slot, TerrainFragment frag, SimConfig config, ArenaDef arena, SimEventBuffer events)
+        static void LaunchFromFront(ref SimState s, ref FighterState f, in InputFrame input, int slot, TerrainFragment frag, SimConfig config, ArenaDef arena, SimEventBuffer events)
         {
-            ref readonly var d = ref config.Combat.Destruct;
-            var aim = AimDirections.TryGet(input.Aim, out var a) ? a
-                : input.MoveX != 0 || input.MoveY != 0 ? SimMath.Normalize(new Vec2(input.MoveX, input.MoveY)) : new Vec2(f.Facing, 0f);
             var at = HandPosition(f, frag, config);
             if (TerrainCollision.OverlapsSolid(at, 0.1f, arena))
                 at = f.Position + new Vec2(0f, 0.28f);
-            frag.Mode = FragmentMode.Shot;
-            frag.Holder = (sbyte)index;
-            frag.Ticks = 0;
-            s.Terrain.SetFragment(slot, frag);
-            ref var body = ref PropState.Get(ref s.Props, arena.FragmentBody(slot));
-            Wake(ref body, at, aim, aim * d.ShotSpeed, 0f, index);
-            KeepShotOutOfPhysics(ref body, config);
+            var aim = FighterCombat.AimOrMove(f, input);
+            Launch(ref s, slot, ref frag, at, aim, config, arena, events);
             if (aim.X > SimMath.Epsilon) f.Facing = 1;
             else if (aim.X < -SimMath.Epsilon) f.Facing = -1;
+            s.Terrain.SetFragment(slot, frag);
+        }
+
+        // 손을 떠난 뒤에는 구조물 물리가 잠든 몸의 속도를 지우므로, 발사 방향을 Rotation에 보존한다.
+        static void Launch(ref SimState s, int slot, ref TerrainFragment frag, Vec2 at, Vec2 aim, SimConfig config, ArenaDef arena, SimEventBuffer events)
+        {
+            int index = frag.Holder;
+            frag.Mode = FragmentMode.Shot;
+            frag.Ticks = 0;
+            frag.CarryAim = frag.TargetAim = 0;
+            frag.CarryPosition = default;
+            ref var body = ref PropState.Get(ref s.Props, arena.FragmentBody(slot));
+            Wake(ref body, at, aim, aim * ShotSpeed(config), 0f, index);
+            KeepShotOutOfPhysics(ref body, config);
             events.Add(new SimEvent(s.Tick, SimEventType.FragmentThrow, index, at, body.Velocity, slot));
         }
+
+        static float ShotSpeed(SimConfig config) => config.Combat.Destruct.CursorCarry ? config.Combat.Grab.ThrowSpeed : config.Combat.Destruct.ShotSpeed;
 
         /// <summary>던진 조각 몸을 구조물 물리 밖에 둔다: 잠든 몸(물리가 움직이지 않음), 선수 접촉도 건너뜀(맞기 쉼).</summary>
         static void KeepShotOutOfPhysics(ref PropBody body, SimConfig config)
@@ -525,6 +546,12 @@ namespace Knockbox.Simulation
             frag.Mode = FragmentMode.Held;
             frag.Holder = (sbyte)index;
             frag.Ticks = 0;
+            if (config.Combat.Destruct.CursorCarry)
+            {
+                frag.CarryPosition = at;
+                int bearing = FighterCombat.SeatCarry(f, ref frag.CarryPosition, FighterCombat.AimOrMove(f, input), ShotRadius(frag), config, arena);
+                frag.CarryAim = frag.TargetAim = AimDirections.Encode(bearing);
+            }
             s.Terrain.SetFragment(slot, frag);
             Park(ref s, slot, config, arena);
             Consume(ref f, ref input);
@@ -1656,15 +1683,30 @@ namespace Knockbox.Simulation
                     if (!CanHold(holder))
                     {
                         // 맞거나 잡히거나 박치기하면 떨어뜨린다(당기던 조각도).
+                        var at = HandPosition(holder, f, config);
+                        var rotation = f.CarryAim != 0 ? AimDirections.Direction(AimDirections.Index(f.CarryAim)) : new Vec2(1f, 0f);
+                        if (f.CarryAim == 0 && TerrainCollision.OverlapsSolid(at, 0.1f, arena))
+                            at = holder.Position + new Vec2(0f, 0.28f);
                         f.Mode = FragmentMode.Loose;
                         f.Holder = -1;
                         f.Ticks = 0;
-                        var at = HandPosition(holder, f, config);
-                        if (TerrainCollision.OverlapsSolid(at, 0.1f, arena))
-                            at = holder.Position + new Vec2(0f, 0.28f);
+                        f.CarryAim = f.TargetAim = 0;
+                        f.CarryPosition = default;
                         ref var b = ref PropState.Get(ref s.Props, arena.FragmentBody(i));
-                        Wake(ref b, at, new Vec2(1f, 0f), holder.Velocity * 0.5f + new Vec2(0f, 3f), 0f, holder.Facing > 0 ? 0 : 1);
+                        Wake(ref b, at, rotation, holder.Velocity * 0.5f + new Vec2(0f, 3f), 0f, holder.Facing > 0 ? 0 : 1);
                         b.LastToucher = -1;
+                    }
+                    else if (f.CarryAim != 0)
+                    {
+                        int bearing = AimDirections.Index(f.CarryAim), target = AimDirections.Index(f.TargetAim);
+                        bool throwing = f.Mode == FragmentMode.Windup;
+                        bool ready = FighterCombat.TurnCarry(holder, ref f.CarryPosition, ref bearing, target, ShotRadius(f), throwing, config, arena);
+                        f.CarryAim = AimDirections.Encode(bearing);
+                        if (throwing && ready)
+                        {
+                            var aim = FighterCombat.ReleaseDirection(AimDirections.Direction(target), AimDirections.Direction(bearing));
+                            Launch(ref s, i, ref f, f.CarryPosition, aim, config, arena, events);
+                        }
                     }
                     s.Terrain.SetFragment(i, f);
                     continue;
@@ -1716,7 +1758,7 @@ namespace Knockbox.Simulation
         }
 
         /// <summary>
-        /// 던진 조각 한 틱(2026-11-26): 속도 = 방향 × ShotSpeed − 위로 ShotGravity × 지난 시간. 이동 구간을 나눠 보며 상대 몸·지형·경계·다른 구조물 중
+        /// 던진 조각의 발사 방향과 경과 시간에서 속도를 구한다. 이동 구간을 나눠 보며 상대 몸·지형·경계·다른 구조물 중
         /// 처음 닿는 것에서 가루가 된다(상대면 넓이에 따른 피해와 넉백). 다른 구조물이 몸을 깨웠거나(닿음) ShotMaxTicks가 지나도 가루.
         /// </summary>
         static void StepShot(ref SimState s, int slot, ref TerrainFragment f, SimConfig config, ArenaDef arena, SimEventBuffer events)
@@ -1724,7 +1766,11 @@ namespace Knockbox.Simulation
             ref readonly var d = ref config.Combat.Destruct;
             int self = arena.FragmentBody(slot);
             var body = PropState.At(s.Props, self);
-            var velocity = body.Rotation * d.ShotSpeed - new Vec2(0f, d.ShotGravity * SimConfig.Dt * f.Ticks);
+            var velocity = body.Rotation * ShotSpeed(config);
+            if (d.CursorCarry)
+                velocity.Y = FighterMovement.ThrownVerticalSpeed(velocity.Y, SimConfig.Dt * f.Ticks, config);
+            else
+                velocity -= new Vec2(0f, d.ShotGravity * SimConfig.Dt * f.Ticks);
             float r = ShotRadius(f);
             var from = body.Position;
             var step = velocity * SimConfig.Dt;
@@ -1733,6 +1779,12 @@ namespace Knockbox.Simulation
             bool end = !PropPhysics.Asleep(body, config.Combat.Props) || f.Ticks > d.ShotMaxTicks;
             int struck = -1;
             var at = from;
+            var point = from;
+            var normal = Vec2.Zero;
+            bool closedBoundary = arena.HasBoundary && !config.Combat.Rescue.ObjectsLeave;
+            // 깨어난 몸은 이미 이동이 끝났다. 겹친 면이 있을 때만 충돌 연출을 붙인다.
+            if (end && f.Ticks <= d.ShotMaxTicks)
+                ShotSurface(s, arena, self, from, r, closedBoundary, out point, out normal);
             for (int k = 1; k <= samples && !end; k++)
             {
                 at = from + step * ((float)k / samples);
@@ -1747,8 +1799,7 @@ namespace Knockbox.Simulation
                         break;
                     }
                 }
-                end = TerrainCollision.OverlapsSolid(at, r, arena) || (arena.HasBoundary && !config.Combat.Rescue.ObjectsLeave && TouchesBoundary(at, r, arena))
-                    || TouchesProp(s, arena, self, at, r);
+                end = ShotSurface(s, arena, self, at, r, closedBoundary, out point, out normal);
             }
             if (!end)
             {
@@ -1769,7 +1820,7 @@ namespace Knockbox.Simulation
                 events.Add(new SimEvent(s.Tick, SimEventType.FragmentHit, struck, at, direction, area));
             }
             else
-                events.Add(new SimEvent(s.Tick, SimEventType.FragmentShatter, f.Holder, at, direction, area));
+                events.Add(new SimEvent(s.Tick, SimEventType.FragmentShatter, f.Holder, point, direction, area) { SurfaceNormal = normal });
             f.Mode = FragmentMode.None;
             f.Holder = -1;
             f.VertexCount = 0;
@@ -1779,9 +1830,29 @@ namespace Knockbox.Simulation
         /// <summary>던진 조각의 판정 반지름: 꼭짓점 거리의 0.6배(납작한 조각이 모서리로 먼저 걸리지 않게), 0.15~0.6.</summary>
         static float ShotRadius(in TerrainFragment f) => SimMath.Clamp(FragmentRadius(f) * 0.6f, 0.15f, 0.6f);
 
-        /// <summary>at(반 크기 r)이 다른 구조물 몸(쉬는 자리의 조각·없어진 몸·선수가 지나가는 장식은 빼고)과 겹치는지. 회전한 상자로 본다.</summary>
-        static bool TouchesProp(in SimState s, ArenaDef arena, int self, Vec2 at, float r)
+        // 첫 겹침의 순서와 판정 크기는 그대로 쓰고, 맞은 도형에서 돌가루가 시작할 면만 구한다.
+        static bool ShotSurface(in SimState s, ArenaDef arena, int self, Vec2 at, float r, bool closedBoundary, out Vec2 point, out Vec2 normal)
         {
+            int box = TerrainCollision.FirstSolidOverlap(at, r, arena);
+            if (box >= 0)
+            {
+                ref readonly var b = ref arena.GetBox(box);
+                if (b.IsPolygon)
+                    point = b.Polygon.ClosestBoundary(at, out normal);
+                else
+                {
+                    var half = new Vec2(b.MaxX - b.MinX, b.MaxY - b.MinY) * .5f;
+                    var center = new Vec2(b.MinX, b.MinY) + half;
+                    point = center + ClosestBoxFace(at - center, half, out normal);
+                }
+                return true;
+            }
+            if (closedBoundary && TouchesBoundary(at, r, arena))
+            {
+                point = ClosestBoxFace(at, new Vec2(arena.BoundaryHalfWidth, arena.BoundaryHalfHeight), out var outward);
+                normal = -outward;
+                return true;
+            }
             for (int i = 0; i < s.Props.Count && i < arena.DynamicPropCount; i++)
             {
                 if (i == self || s.Props.IsDestroyed(i))
@@ -1798,9 +1869,26 @@ namespace Knockbox.Simulation
                 ref readonly var body = ref PropState.At(s.Props, i);
                 var local = body.ToLocal(at);
                 if (SimMath.Abs(local.X) <= def.HalfSize.X + r && SimMath.Abs(local.Y) <= def.HalfSize.Y + r)
+                {
+                    point = body.ToWorld(ClosestBoxFace(local, def.HalfSize, out var localNormal));
+                    normal = PropBody.Rotate(body.Rotation, localNormal);
                     return true;
+                }
             }
+            point = at;
+            normal = Vec2.Zero;
             return false;
+        }
+
+        static Vec2 ClosestBoxFace(Vec2 local, Vec2 half, out Vec2 normal)
+        {
+            if (half.X - SimMath.Abs(local.X) < half.Y - SimMath.Abs(local.Y))
+            {
+                normal = new Vec2(local.X < 0f ? -1f : 1f, 0f);
+                return new Vec2(normal.X * half.X, SimMath.Clamp(local.Y, -half.Y, half.Y));
+            }
+            normal = new Vec2(0f, local.Y < 0f ? -1f : 1f);
+            return new Vec2(SimMath.Clamp(local.X, -half.X, half.X), normal.Y * half.Y);
         }
 
         /// <summary>조각 몸 상자(가운데 center, 축 axis·normal, 반 크기 half)의 꼭짓점·변 가운데·중심 중 하나라도 막는 지형 안인지.</summary>

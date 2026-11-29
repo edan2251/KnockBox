@@ -65,6 +65,7 @@ namespace Knockbox.Game
         readonly SimEvent[] queue = new SimEvent[EventQueueCapacity];
         int queued;
         double lastSimTime;
+        double fragmentRattleAt = double.PositiveInfinity;
         int renderedRound;
         bool renderedResults;
         const float FreeSpaceExitSeconds = .35f;
@@ -260,6 +261,7 @@ namespace Knockbox.Game
         /// <summary>맵을 그린다: 테마, 배경(빛과 그림자), 지형, KO 파편 충돌, 카메라 맞춤, HUD 위치.</summary>
         void BuildArena(ArenaDef arena)
         {
+            fragmentRattleAt = double.PositiveInfinity;
             freeSpaceBuild = 0f;
             var meta = runner.GetMeta(arena.Name);
             // 리워크 3단계: 새 맵·라운드는 모든 칸이 있는 모양으로 그린다(그림자 포함).
@@ -296,7 +298,8 @@ namespace Knockbox.Game
                 var meta = runner.GetMeta(arena.Name);
                 background.Build(arena, CurrentTheme, palette, shapes, meta.HasLight ? meta.Light : BackgroundView.DefaultLight(arena), meta.Shadow);
             }
-            terrainBreakView.Render(arenaView, arena, previous, current, alpha, CurrentTheme.terrain, world.Config, dt);
+            terrainBreakView.Render(arenaView, arena, previous, current, alpha, CurrentTheme.terrain, world.Config, dt,
+                runner.LastStepInput(0), runner.LastStepInput(1));
         }
 
         /// <summary>벽꽝 지점 바로 안쪽이 부서지는 지형 조각인지(그 경우 금은 TerrainBreakView가 그린다).</summary>
@@ -531,20 +534,6 @@ namespace Knockbox.Game
 
         void LateUpdate() => RenderFrame();
 
-        /// <summary>슬라임 몸: 이 선수가 손에 든 파편의 위치(몸 중심 기준, 없으면 0). 몸을 그쪽으로 늘여 감싼다.</summary>
-        static Vector2 SlimeCarry(in SimState s, int fighter, SimConfig config)
-        {
-            for (int i = 0; i < TerrainState.FragmentCapacity; i++)
-            {
-                var frag = s.Terrain.GetFragment(i);
-                if (!FragmentMode.InHand(frag.Mode) || frag.Holder != fighter)
-                    continue;
-                var holder = s.GetFighter(fighter);
-                return V(TerrainDestruction.HandPosition(holder, frag, config) - holder.Position);
-            }
-            return Vector2.zero;
-        }
-
         /// <summary>한 프레임 연출. LateUpdate가 부르며, 측정 테스트가 직접 부를 수도 있다.</summary>
         public void RenderFrame()
         {
@@ -565,6 +554,11 @@ namespace Knockbox.Game
 
             // 이전 프레임의 연출 오프셋은 IK/그림자 계산 전에 제거한다.
             fighter0.transform.localScale = fighter1.transform.localScale = Vector3.one;
+            if (now >= fragmentRattleAt)
+            {
+                sfxPlayer.Play(Sfx.Snap, .40f, 1.28f);
+                fragmentRattleAt = double.PositiveInfinity;
+            }
             for (int i = 0; i < queued; i++)
                 Consume(queue[i]);
             queued = 0;
@@ -644,10 +638,12 @@ namespace Knockbox.Game
             if (slime)
             {
                 Vector2 delta = fighter1.transform.localPosition - fighter0.transform.localPosition;
+                var carry0 = stage ? default : terrainBreakView.HeldPose(0);
+                var carry1 = stage ? default : terrainBreakView.HeldPose(1);
                 fighter0.RenderSlime(draw0, draw1, dt, world.Config, delta, stage ? default : runner.LastStepInput(0),
-                    stage ? default : SlimeCarry(current, 0, world.Config));
+                    carry0.Offset, carry0.Pull);
                 fighter1.RenderSlime(draw1, draw0, dt, world.Config, -delta, stage ? default : runner.LastStepInput(1),
-                    stage ? default : SlimeCarry(current, 1, world.Config));
+                    carry1.Offset, carry1.Pull);
             }
             ApplyPredictionCorrection(stage, current);
             brawlWeaponView.Render(previous, current, alpha, dt, world.Config);
@@ -1076,6 +1072,8 @@ namespace Knockbox.Game
             var c0 = runner.DisplayCorrection(0); var c1 = runner.DisplayCorrection(1);
             if (c0 != Vector2.zero) fighter0.transform.localPosition += (Vector3)c0;
             if (c1 != Vector2.zero) fighter1.transform.localPosition += (Vector3)c1;
+            if (current.Terrain.Enabled && (c0 != Vector2.zero || c1 != Vector2.zero))
+                terrainBreakView.OffsetCarried(current.Terrain, c0, c1);
         }
 
         /// <summary>화면에서만 지형 상자 하나를 옮긴다(결과 공간의 시상대 상승). 판정 위치는 그대로다.</summary>
@@ -1322,20 +1320,42 @@ namespace Knockbox.Game
                     fx.Shards(V(e.Position), V(e.Direction).sqrMagnitude > 1e-4f ? V(e.Direction).normalized : Vector2.up, 160f, 3 + (int)(amount * 6), CurrentTheme.terrain, 6f + amount * 4f, 0.08f + amount * 0.08f, 0.6f);
                     break;
                 }
-                case SimEventType.FragmentShatter:
                 case SimEventType.FragmentHit:
                 {
-                    // 던진 조각이 처음 닿은 곳에서 가루가 됨(2026-11-26): 나는 방향 반대로 돌가루가 퍼지고 둔탁한 소리.
-                    // 선수에게 맞은 경우 명중 연출은 함께 나오는 Hit 사건이 맡는다.
+                    // 몸의 타격 연출에 돌이 부서지는 소리와 역방향으로 튀는 조각을 겹친다.
                     float amount = Mathf.InverseLerp(0.1f, 1f, e.Strength);
-                    var back = V(e.Direction).sqrMagnitude > 1e-4f ? -V(e.Direction).normalized : Vector2.up;
-                    dust.Burst(V(e.Position), 2 + (int)(amount * 2), 1f + amount * 0.6f, 0f);
-                    fx.Shards(V(e.Position), back, 120f, 6 + (int)(amount * 6), CurrentTheme.terrain, 7f + amount * 4f, 0.08f + amount * 0.08f, 0.5f);
-                    if (e.Type == SimEventType.FragmentShatter)
+                    fx.Shards(V(e.Position), -V(e.Direction), 90f, 4 + Mathf.RoundToInt(amount * 3f), CurrentTheme.terrain,
+                        6f + amount * 3f, .16f + .06f * amount, .32f);
+                    sfxPlayer.Play(Sfx.Snap, .42f + .20f * amount, 1.12f);
+                    break;
+                }
+                case SimEventType.FragmentShatter:
+                {
+                    var at = V(e.Position);
+                    var normal = V(e.SurfaceNormal).normalized;
+                    if (normal.sqrMagnitude < .0001f)
                     {
-                        AddTrauma(0.1f + amount * 0.08f, e.Direction.X);
-                        sfxPlayer.Play(Sfx.WallSplat, 0.4f + amount * 0.2f);
+                        // 비행 시간이 끝나 공중에서 흩어진 조각.
+                        fx.Shards(at, -V(e.Direction), 100f, 4, CurrentTheme.terrain, 3f, .10f, .26f);
+                        break;
                     }
+                    float amount = Mathf.InverseLerp(.1f, 1.3f, e.Strength);
+                    var incoming = V(e.Direction);
+                    float direct = Mathf.Clamp01(-Vector2.Dot(incoming, normal));
+                    float slide = Vector2.Dot(incoming, new Vector2(normal.y, -normal.x));
+                    float weight = (.35f + .65f * amount) * (.5f + .5f * direct);
+                    var contact = at + normal * .06f;
+                    var rim = Color.Lerp(CurrentTheme.terrain, palette.flash, .45f);
+                    fx.RingBurst(contact, rim, .18f, .9f + 1.1f * weight, .14f);
+                    if (FlashStrength > 0f)
+                        fx.Glow(contact, rim, 1.1f + weight, (.20f + .16f * weight) * FlashStrength, .10f);
+                    dust.Burst(contact, 3 + Mathf.RoundToInt(amount * 3f), 2.5f + 2.5f * weight,
+                        Mathf.Abs(slide) > .55f ? slide : 0f, normal);
+                    fx.FragmentImpact(at, normal, incoming, amount, CurrentTheme.terrain);
+                    cameraRig?.Kick(-normal, .06f + .12f * weight, .012f * weight, .14f);
+                    AddTrauma(.13f + .20f * weight, -normal.x);
+                    sfxPlayer.Play(Sfx.WallSplat, .68f + .32f * weight, .98f - .23f * weight);
+                    fragmentRattleAt = System.Math.Min(fragmentRattleAt, lastSimTime + .065);
                     break;
                 }
                 case SimEventType.FragmentSmash:
@@ -1352,8 +1372,13 @@ namespace Knockbox.Game
                     sfxPlayer.Play(Sfx.Land, 0.3f);
                     break;
                 case SimEventType.FragmentPickup:
+                    dust.Burst(V(e.Position), 2, 1f, 0f);
+                    sfxPlayer.Play(Sfx.Grab, .52f, .85f);
+                    break;
                 case SimEventType.FragmentThrow:
-                    sfxPlayer.Play(Sfx.Land, 0.25f);
+                    fx.Shards(V(e.Position), -V(e.Direction), 55f, 3, CurrentTheme.terrain, 2.3f, .065f, .15f);
+                    AddTrauma(.10f, e.Direction.X);
+                    sfxPlayer.Play(Sfx.Throw, .80f, .90f);
                     break;
                 case SimEventType.ThrowLanded:
                 {
@@ -1433,29 +1458,30 @@ namespace Knockbox.Game
                 case SimEventType.BoundaryHit:
                 {
                     // 경계(2026-11-26 개편): 닿은 점에만 그 선수 색의 짧은 막대·작은 고리, 몸은 FighterView가 찌그러뜨린다. 긴 빨간 물결 없음.
-                    // 면역 중·위 경계(피해 0)는 작게.
+                    // 던지기로 상단에 부딪히면 경계 자체의 피해가 0이어도 강한 연출을 쓴다.
                     var point = V(e.Position);
-                    bool hurt = e.Strength > 0f;
+                    bool strong = e.IsStrongBoundaryHit;
                     var who = palette.FighterBody(Mathf.Clamp(e.Fighter, 0, 1));
-                    // 닿은 점에서 가장자리를 따라 선수 색 물결이 퍼지고 비네트가 조여진다(면역·위 경계는 약하게).
+                    // 닿은 점에서 가장자리를 따라 선수 색 물결이 퍼지고 비네트가 조여진다.
                     var inward = V(e.Direction);
-                    boundaryView.Hit(point, inward, who, hurt ? 1f : 0.4f);
-                    fx.RingBurst(point, who, 0.2f, hurt ? 1.5f : 0.8f, hurt ? 0.24f : 0.16f);
-                    fx.Glow(point, palette.flash, hurt ? 1.8f : 1f, hurt ? 0.32f : 0.14f, 0.16f);
+                    boundaryView.Hit(point, inward, who, strong ? 1f : 0.4f);
+                    fx.RingBurst(point, who, 0.2f, strong ? 1.5f : 0.8f, strong ? 0.24f : 0.16f);
+                    fx.Glow(point, palette.flash, strong ? 1.8f : 1f, strong ? 0.32f : 0.14f, 0.16f);
                     // 경계 타격감(2026-11-28): 경계가 선수를 안쪽으로 뱉어 내는 느낌. 선수 색 파편·먼지가 안쪽으로 튀고,
-                    // 카메라는 바깥으로 한 번 밀렸다 돌아오며(방향 있는 흔들림), 피해가 있으면 살짝 확대·화면 맥박과 둔탁한 타격음을 겹친다.
-                    fx.Shards(point, inward, 70f, hurt ? 7 : 3, who, hurt ? 9f : 6f, hurt ? 0.18f : 0.12f, 0.4f);
-                    dust.Burst(point, hurt ? 4 : 2, 1.6f, Mathf.Abs(inward.x) > 0.5f ? inward.x : 0f);
-                    AddTrauma(hurt ? 0.22f : 0.04f, -inward.x);
+                    // 카메라는 바깥으로 한 번 밀렸다 돌아오며, 강한 충돌에는 살짝 확대·화면 맥박과 둔탁한 타격음을 겹친다.
+                    fx.Shards(point, inward, 70f, strong ? 7 : 3, who, strong ? 9f : 6f, strong ? 0.18f : 0.12f, 0.4f);
+                    var dustNormal = e.TopThrowImpact ? inward : Vector2.up;
+                    dust.Burst(point, strong ? 4 : 2, 1.6f, Mathf.Abs(inward.x) > 0.5f ? inward.x : 0f, dustNormal);
+                    AddTrauma(strong ? 0.22f : 0.04f, -inward.x);
                     if (cameraRig != null)
-                        cameraRig.Kick(-inward, hurt ? 0.12f : 0.04f, hurt ? 0.012f : 0f, hurt ? 0.22f : 0.12f);
-                    if (hurt)
+                        cameraRig.Kick(-inward, strong ? 0.12f : 0.04f, strong ? 0.012f : 0f, strong ? 0.22f : 0.12f);
+                    if (strong)
                     {
                         Punch(0.012f, 5f * Frame);
                         postFx.Pulse(0.2f, 0.12f);
                         sfxPlayer.Play(Sfx.HitWeak, 0.5f);
                     }
-                    sfxPlayer.Play(Sfx.Boundary, hurt ? 0.85f : 0.4f);
+                    sfxPlayer.Play(Sfx.Boundary, strong ? 0.85f : 0.4f);
                     break;
                 }
                 case SimEventType.BounceRebound:

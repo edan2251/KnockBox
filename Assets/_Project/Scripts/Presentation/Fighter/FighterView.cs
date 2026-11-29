@@ -173,8 +173,9 @@ namespace Knockbox.Presentation
         /// <param name="contactDelta">상대 그림 위치 − 내 그림 위치(붙잡기 이음면).</param>
         /// <param name="movement">이번 틱에 시뮬레이션이 받은 이 선수의 입력(벽·바닥을 누르는 의도, 표시 전용).</param>
         /// <param name="carry">손에 든 파편의 위치(몸 중심 기준, 없으면 0).</param>
+        /// <param name="fragmentPull">조준 방향에 이번 프레임의 파편 당김 정도를 곱한 값.</param>
         public void RenderSlime(in FighterState self, in FighterState other, float dt, SimConfig config, Vector2 contactDelta, in InputFrame movement,
-            Vector2 carry = default)
+            Vector2 carry = default, Vector2 fragmentPull = default)
         {
             if (!slimeActive)
                 return;
@@ -195,6 +196,7 @@ namespace Knockbox.Presentation
                 Cursor = CursorTarget.HasValue ? CursorTarget.Value - (Vector2)transform.position : Vector2.zero,
                 Lean = stageLean,
                 Carry = carry,
+                FragmentPull = fragmentPull,
             };
             slime.Render(transform.localPosition, self, other, self.HitstopTicks > 0 ? 0f : dt, config,
                 body.color, outline.color, palette.ink, contactDelta, movement, spin, slimeDeform, slimeOffset, style);
@@ -435,9 +437,9 @@ namespace Knockbox.Presentation
                     Flash(2f / 60f);
                     break;
                 case SimEventType.BoundaryHit:
-                    // 경계(2026-11-26): 닿은 면에 납작하게 눌렸다가 튕겨 오른다. 피해가 있으면 짧게 번쩍.
-                    if (e.Strength > 0f) Flash(3f / 60f);
-                    Impulse(new Vec2(e.Direction.Y, e.Direction.X), e.Strength > 0f ? 0.32f : 0.18f);
+                    // 닿은 면에 몸이 눌리고 강한 경계 충돌이면 짧게 번쩍인다.
+                    if (e.IsStrongBoundaryHit) Flash(3f / 60f);
+                    Impulse(new Vec2(e.Direction.Y, e.Direction.X), e.IsStrongBoundaryHit ? 0.32f : 0.18f);
                     break;
                 case SimEventType.FragmentSmash:
                     // 떨어진 조각을 부숨(2026-11-26): 피해 없이 진행 방향으로 살짝 눌리는 타격감.
