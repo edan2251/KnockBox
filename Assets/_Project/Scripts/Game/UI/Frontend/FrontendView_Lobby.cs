@@ -44,6 +44,8 @@ namespace Knockbox.Game.UI
         // 나갈 때는 오른쪽부터 다시 뒤섞이며 위로 흩어진다. 방을 다시 여는 동안은 글자가 계속 뒤섞인다.
         const int CodeSlots = 8;
         const float CodeAdvance = 31f, CodeStartX = 128f, CodeLineHeight = 64f;
+        // 상단 줄 흐름 배치(2026-11-30 언어 설정): 글자 폭은 언어마다 다르므로 고정 칸 대신 실제 글자 폭으로 다음 요소를 민다.
+        const float CodeLabelGap = 22f, CodeCopyGap = 18f, CopyMinWidth = 140f, CopyPadding = 44f, LobbyLineX = 44f, LobbySlotGap = 28f;
         const float CodeInStart = .10f, CodeInStagger = .05f, CodeInScramble = .16f;
         const float CodeOutStagger = .035f, CodeOutScramble = .09f, CodeOutFade = .14f;
         const string CodeScrambleGlyphs = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -76,6 +78,7 @@ namespace Knockbox.Game.UI
             lobbyHud = Rect(stage, "Lobby_hud", 0, 0, 1920, 1080);
             lobbyCodeLine = Rect(lobbyHud, "Room_code_line", 44, 34, 640, CodeLineHeight);
             lobbyCodeLabel = Text(lobbyCodeLine, "Label", new Rect(0, 0, 124, CodeLineHeight), "방 코드", Theme.textFont, 26, Theme.hint, TextAnchor.MiddleLeft);
+            lobbyCodeLabel.horizontalOverflow = HorizontalWrapMode.Overflow; // 줄바꿈 대신 글자 폭만큼 코드를 민다(LayoutLobbyCodeLine)
             ReadableOnDivider(lobbyCodeLabel, 2);
             for (int i = 0; i < CodeSlots; i++)
             {
@@ -160,14 +163,14 @@ namespace Knockbox.Game.UI
         /// 방 코드 줄: 보일 때 "방 코드" 글자가 먼저 들어오고, 코드 글자가 왼쪽부터 하나씩 위에서 떨어지며 몇 번 뒤섞이다 제 글자로 맞춰진 뒤
         /// 복사 버튼이 톡 튀어나온다. 숨길 때는 복사 버튼이 먼저 줄고, 글자가 오른쪽부터 다시 뒤섞이며 위로 흩어진다.
         /// </summary>
-        void AnimateLobbyCode(bool show, bool reopening, string code, float centerY, float now)
+        void AnimateLobbyCode(bool show, bool reopening, string code, float centerY, float maxRight, float now)
         {
             if (!string.IsNullOrEmpty(code)) lobbyLastCode = code;
             if (show != lobbyCodeShown) { lobbyCodeShown = show; lobbyCodeChangedAt = now; lobbyCodeLockBase = now + CodeInStart; }
             if (lobbyCodeReopening && !reopening) lobbyCodeLockBase = Mathf.Max(lobbyCodeLockBase, now);
             lobbyCodeReopening = reopening;
             float t = now - lobbyCodeChangedAt;
-            lobbyCodeLine.anchoredPosition = new Vector2(44, centerY + CodeLineHeight * .5f);
+            float codeStart = LayoutLobbyCodeLine(centerY, maxRight);
             var color = playerColors[localSlot];
             float lastLock = lobbyCodeLockBase + (CodeSlots - 1) * CodeInStagger + CodeInScramble; // 절대 시각
             if (show)
@@ -186,7 +189,7 @@ namespace Knockbox.Game.UI
             {
                 var c = lobbyCodeChars[i];
                 char final = i < lobbyLastCode.Length ? lobbyLastCode[i] : ' ';
-                float x = CodeStartX + (i + .5f) * CodeAdvance;
+                float x = codeStart + (i + .5f) * CodeAdvance;
                 float alpha, y, scale = 1; char shown;
                 if (show)
                 {
@@ -221,14 +224,57 @@ namespace Knockbox.Game.UI
             lobbyCopy.interactable = lobbyCodeReady;
             float copied = now - lobbyCopiedAt;
             bool showCopied = copied >= 0 && copied < CopiedSeconds;
-            lobbyCopyLabel.text = showCopied ? "복사됨" : "복사";
+            lobbyCopyLabel.text = Localization.T(showCopied ? "복사됨" : "복사");
             lobbyCopyLabel.color = showCopied ? color : Theme.white;
             float press = showCopied ? 1 + .12f * Mathf.Sin(Mathf.Clamp01(copied / .22f) * Mathf.PI) : 1;
             lobbyCopy.transform.localScale = Vector3.one * Mathf.Max(0, copy) * press;
         }
 
-        /// <summary>P2 자리의 "상대를 기다리는 중" + 점 세 개 물결. visible이 0이면 숨긴다.</summary>
-        void AnimateWaiting(Vector2 at, float visible, float now)
+        /// <summary>
+        /// 방 코드 줄의 흐름 배치(2026-11-30): "방 코드" 글자의 실제 폭 → 코드 칸 → 복사 버튼(글자 폭에 맞춘 너비) 순서로 놓는다.
+        /// 줄 전체가 오른쪽 한계(P1 이름 왼쪽)를 넘으면 줄을 통째로 줄인다. 한국어는 예전 자리(코드 시작 128)를 그대로 쓴다. 코드 칸의 시작 x를 돌려준다.
+        /// </summary>
+        float LayoutLobbyCodeLine(float centerY, float maxRight)
+        {
+            float codeStart = Mathf.Max(CodeStartX, lobbyCodeLabel.preferredWidth + CodeLabelGap);
+            float copyWidth = Mathf.Max(CopyMinWidth, CopiedLabelWidth() + CopyPadding);
+            float copyX = codeStart + CodeSlots * CodeAdvance + CodeCopyGap;
+            var copyRect = (RectTransform)lobbyCopy.transform;
+            copyRect.sizeDelta = new Vector2(copyWidth, copyRect.sizeDelta.y);
+            lobbyCopyLabel.rectTransform.sizeDelta = new Vector2(copyWidth - 20, lobbyCopyLabel.rectTransform.sizeDelta.y);
+            copyRect.anchoredPosition = new Vector2(copyX + copyWidth * .5f, -CodeLineHeight * .5f);
+            float width = copyX + copyWidth;
+            float scale = maxRight > LobbyLineX ? Mathf.Min(1, (maxRight - LobbyLineX) / width) : 1;
+            lobbyCodeLine.localScale = Vector3.one * scale;
+            lobbyCodeLine.anchoredPosition = new Vector2(LobbyLineX, centerY + CodeLineHeight * .5f * scale);
+            return codeStart;
+        }
+
+        /// <summary>"복사됨"으로 바뀌어도 버튼 너비가 흔들리지 않게 두 문구 중 넓은 쪽에 맞춘다.</summary>
+        float CopiedLabelWidth()
+        {
+            if (copyLabelWidthLanguage == Localization.Language && copyLabelFont == lobbyCopyLabel.font) return copyLabelWidth;
+            copyLabelWidthLanguage = Localization.Language; copyLabelFont = lobbyCopyLabel.font;
+            string shown = lobbyCopyLabel.text;
+            lobbyCopyLabel.text = Localization.T("복사됨");
+            float w = lobbyCopyLabel.preferredWidth;
+            lobbyCopyLabel.text = Localization.T("복사");
+            float w2 = lobbyCopyLabel.preferredWidth;
+            lobbyCopyLabel.text = shown;
+            return copyLabelWidth = Mathf.Max(w, w2);
+        }
+        float copyLabelWidth; int copyLabelWidthLanguage = -1; Font copyLabelFont;
+
+        /// <summary>표시 중인 상단 이름 글자의 왼쪽·오른쪽 끝(가운데 기준 + 실제 글자 폭 × 크기).</summary>
+        static Vector2 TextSpan(Text text)
+        {
+            float half = text.preferredWidth * Mathf.Abs(text.rectTransform.localScale.x) * .5f;
+            float x = text.rectTransform.anchoredPosition.x;
+            return new Vector2(x - half, x + half);
+        }
+
+        /// <summary>P2 자리의 "상대를 기다리는 중" + 점 세 개 물결. visible이 0이면 숨긴다. minLeft보다 왼쪽으로는 가지 않는다(P1 이름과 겹치지 않게).</summary>
+        void AnimateWaiting(Vector2 at, float visible, float minLeft, float now)
         {
             bool on = visible > .001f;
             lobbyWaiting.gameObject.SetActive(on);
@@ -238,7 +284,7 @@ namespace Knockbox.Game.UI
             lobbyWaiting.color = PaletteAsset.WithAlpha(Theme.white, breath * visible);
             float width = lobbyWaiting.preferredWidth;
             float total = width + 10 + 2 * 14 + WaitDotSize;
-            float left = at.x - total * .5f;
+            float left = Mathf.Max(at.x - total * .5f, minLeft);
             lobbyWaiting.rectTransform.anchoredPosition = new Vector2(left + width * .5f, at.y);
             lobbyWaiting.rectTransform.localScale = Vector3.one * (.94f + .06f * visible);
             for (int i = 0; i < lobbyWaitDots.Length; i++)
@@ -265,7 +311,6 @@ namespace Knockbox.Game.UI
 
             // 방 코드 줄: 혼자 기다릴 때만 보인다. 높이는 상단 두 자리 이름의 가운데에 맞춘다.
             bool showLine = !exiting && s.Solo && (s.ShowCode || s.Reopening) && (!string.IsNullOrEmpty(s.Code) || lobbyLastCode.Length > 0);
-            AnimateLobbyCode(showLine, s.Reopening, s.Code, ScoreLabelCenter(0).y, now);
 
             // P2가 들어오면 "기다리는 중"이 사라지며 이름이 톡 나타나고, 나가면 반대로 돌아온다.
             bool peer = !s.Solo;
@@ -291,7 +336,7 @@ namespace Knockbox.Game.UI
                 name.rectTransform.anchoredPosition = at;
                 // 닉네임(2026-11-21, 없으면 P1/P2). 점수판 글자와 같은 폭 기준으로 줄여 도착 자리에서 크기가 맞는다.
                 string playerName = motionPresenter.PlayerName(p);
-                string nameText = ready || exiting || !local ? playerName : playerName + " / 나";
+                string nameText = ready || exiting || !local ? playerName : Localization.F("{0} / 나", playerName);
                 if (name.text != nameText)
                 {
                     name.text = nameText;
@@ -303,16 +348,18 @@ namespace Knockbox.Game.UI
                 name.color = PaletteAsset.WithAlpha(playerColors[p], appear);
                 string line; Color color;
                 if (p == 1 && s.Solo) { line = ""; color = Theme.white; }
-                else if (ready) { line = "준비 완료"; color = playerColors[p]; }
+                else if (ready) { line = Localization.T("준비 완료"); color = playerColors[p]; }
                 else if (s.Solo) { line = ""; color = Theme.white; }
-                else if (local) { line = "[R] 준비"; color = PodiumReadyVisible ? Theme.white : PaletteAsset.WithAlpha(Theme.white, .45f); }
-                else { line = "준비 전"; color = Theme.hint; }
+                else if (local) { line = Localization.T("[R] 준비"); color = PodiumReadyVisible ? Theme.white : PaletteAsset.WithAlpha(Theme.white, .45f); }
+                else { line = Localization.T("준비 전"); color = Theme.hint; }
                 status.text = line;
                 status.color = PaletteAsset.WithAlpha(color, color.a * statusFade * appear);
                 status.rectTransform.anchoredPosition = at + Vector2.down * (46 * scale);
                 status.rectTransform.localScale = Vector3.one * (exiting ? 1 : readyPop);
-                if (p == 1) AnimateWaiting(at, exiting ? 0 : 1 - peerIn, now);
+                if (p == 1) AnimateWaiting(at, exiting ? 0 : 1 - peerIn, TextSpan(lobbyNames[0]).y + LobbySlotGap, now);
             }
+            // 코드 줄은 P1 이름 왼쪽 끝을 넘지 않는다(긴 언어·긴 이름에서 겹치지 않게 줄 전체를 줄인다).
+            AnimateLobbyCode(showLine, s.Reopening, s.Code, ScoreLabelCenter(0).y, TextSpan(lobbyNames[0]).x - LobbySlotGap, now);
             lobbyNotice.gameObject.SetActive(!string.IsNullOrEmpty(s.Notice));
             lobbyNotice.text = s.Notice ?? "";
         }

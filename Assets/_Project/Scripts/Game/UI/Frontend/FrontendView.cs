@@ -211,7 +211,7 @@ namespace Knockbox.Game.UI
         public void SetLocalSlot(int slot)
         {
             localSlot=slot;
-            for(int i=0;i<2;i++)nameTexts[i].text="P"+(i+1)+(i==slot?"  나":"");
+            for(int i=0;i<2;i++)nameTexts[i].text="P"+(i+1)+(i==slot?"  "+Localization.T("나"):"");
             foreach(var button in menuButtons)button.UsePointerHighlight(playerColors[slot],ink,Theme.white);
             join.image.color=playerColors[1];
             roomCode.color=playerColors[slot];
@@ -259,7 +259,7 @@ namespace Knockbox.Game.UI
             split.SetCenter(.5f);split.SetOpening(0);
             handPosition=Vector2.zero;
             BeginScreenMotion(screen);
-            if(screen==FrontendScreen.Join) {lobbyTitle.text=Theme.joinRoom;CodeInput.Select();CodeInput.ActivateInputField();}
+            if(screen==FrontendScreen.Join) {lobbyTitle.text=Localization.T(Theme.joinRoom);CodeInput.Select();CodeInput.ActivateInputField();}
         }
 
         public void Room(string title, string code, string message, bool busy, bool canCopy)
@@ -271,7 +271,7 @@ namespace Knockbox.Game.UI
         /// <summary>실제 방 패널의 제목·안내·뒤로 버튼만 재사용한다. 종료 화면에는 참가 코드를 남기지 않는다.</summary>
         public void MatchEnded(string message)
         {
-            lobbyTitle.text="경기 종료";Status.text=message;roomCode.text="";
+            lobbyTitle.text=Localization.T("경기 종료");Status.text=message;roomCode.text="";
             lobbyBack.interactable=true;
             HideRoomPanel=false;
         }
@@ -287,17 +287,17 @@ namespace Knockbox.Game.UI
             }
             split.SetSingleSide(picker);
             split.SetSides(picker==0?Theme.selectedLeft:Theme.inactiveLeft,picker==1?Theme.selectedRight:Theme.inactiveRight);
-            pickTitle.text=chosenIndex>=0?names[chosenIndex]+" 획득":picker==localSlot?"P"+(picker+1)+", 하나를 고르세요":"P"+(picker+1)+" 선택 중";
-            pickHint.text=(chosenIndex<0?secondsRemaining+"초 / ":"")+"능력 효과 준비 중";
+            pickTitle.text=chosenIndex>=0?Localization.F("{0} 획득",Localization.T(names[chosenIndex])):picker==localSlot?Localization.F("P{0}, 하나를 고르세요",picker+1):Localization.F("{0} 선택 중","P"+(picker+1));
+            pickHint.text=(chosenIndex<0?Localization.F("{0}초 / ",secondsRemaining):"")+Localization.T("능력 효과 준비 중");
             for(int i=0;i<3;i++) cards[i].interactable=CanChoose;
         }
 
         public void Result(int winner,int score0,int score1,bool online,bool ready0,bool ready1)
         {
             resultWinner=winner;resultReady0=ready0;resultReady1=ready1;
-            resultTitle.text="P"+(winner+1)+" 승리";
+            resultTitle.text=Localization.F("P{0} 승리",winner+1);
             resultTitle.color=playerColors[winner];resultScore.text=score0+" : "+score1;
-            resultHint.text="다시하기?";
+            resultHint.text=Localization.T("다시하기?");
         }
 
         public void Inventory(in AugmentState p1,in AugmentState p2)
@@ -307,11 +307,11 @@ namespace Knockbox.Game.UI
                 var owned=slot==0?p1:p2;
                 int index=i<owned.Count?CardCollectionRules.CardIndex(owned.Get(i)):-1;
                 ownedCards[slot,i].transform.parent.gameObject.SetActive(index>=0);
-                if(index>=0) ownedCards[slot,i].text=names[index];
+                if(index>=0) ownedCards[slot,i].text=Localization.T(names[index]);
             }
         }
 
-        public void Score(int p1,int p2) => setScore.text="세트   "+p1+" : "+p2;
+        public void Score(int p1,int p2) => setScore.text=Localization.F("세트   {0} : {1}",p1,p2);
 
         void ReadableOnDivider(Text text,float width)
         {

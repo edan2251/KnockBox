@@ -38,6 +38,7 @@ namespace Knockbox.Tests.PlayMode
             yield return SceneManager.LoadSceneAsync("Main",LoadSceneMode.Additive);
 #endif
             loaded=SceneManager.GetSceneByPath(path);SceneManager.SetActiveScene(loaded);
+            yield return null;PlayModeSceneScope.PinKoreanLanguage();
             yield return null;yield return null;
             runner=Object.FindFirstObjectByType<MatchRunner>();controller=runner.GetComponent<FrontendController>();
             Assert.IsTrue(View.IsAuthored);Assert.IsTrue(runner.GetComponent<MatchPresenter>().AuthoredOwners);

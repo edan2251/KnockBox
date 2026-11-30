@@ -26,6 +26,18 @@ namespace Knockbox.Tests.PlayMode
             }
             public void Dispose() { if (module != null) module.enabled = wasEnabled; }
         }
+        /// <summary>
+        /// 화면 문구를 확인하는 검사는 한국어 원문 기준이다. 사용자가 저장한 언어(PlayerPrefs)와 무관하게, 저장하지 않고 메모리의 설정만 한국어로 맞춘다.
+        /// </summary>
+        public static void PinKoreanLanguage()
+        {
+            var controller = Object.FindFirstObjectByType<Knockbox.Game.UI.FrontendController>();
+            var field = typeof(Knockbox.Game.UI.FrontendController).GetField("settings", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            if (controller != null && field?.GetValue(controller) is Knockbox.Game.GameSettings settings) settings.Language = Knockbox.Game.UI.Localization.Korean;
+            Knockbox.Game.UI.Localization.SetLanguage(Knockbox.Game.UI.Localization.Korean);
+            if (controller != null && controller.View != null) controller.View.ApplyLanguage();
+        }
+
         public static IEnumerator OpenEmpty()
         {
             var previous = new Scene[SceneManager.sceneCount];

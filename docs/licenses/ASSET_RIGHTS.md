@@ -168,6 +168,17 @@ SDK에 포함된 NanoSockets·WebSocket 등의 개별 MIT 고지가 SDK 전체�
 - 원본 SHA-256(받은 그대로): keyboard_a `1c0cd66c…be0`, keyboard_d `9d042503…425`, keyboard_space `7f25e4d9…6f4`, keyboard_w `80afe8ad…bcb6f`, mouse_left(수정 전) `b008b398…c94c`, mouse_right(수정 전) `2bb942eb…c2b`, License.txt `ca2f58f8…bb5a`.
 - 공개 저장소 포함: CC0라 원본·수정본 모두 넣을 수 있다. 크레딧은 필수가 아니지만 배포 고지에 'Kenney' 표기를 권장한다.
 
+<a id="cjk-fonts"></a>
+
+## 5-2. 일본어·중국어 글꼴 (언어 설정)
+
+2026-11-30 사용자 지시("저희 게임과 어울릴만한거로 찾아서 다운받아서 사용")로 내려받았다. 모두 SIL OFL 1.1이며 원본 그대로(수정 없음) `Assets/_Project/Resources/UI/`에 두었다. 일본어 본문은 기존 Paperlogy(일본어 글자는 M PLUS 2 바탕)를 그대로 쓴다.
+
+- `MochiyPopOne-Regular.ttf` (일본어 제목 글꼴 자리): https://github.com/google/fonts/tree/main/ofl/mochiypopone, 고지 [MochiyPopOne_OFL.txt](MochiyPopOne_OFL.txt). SHA-256 `9e009430…92c6`.
+- `ZCOOLKuaiLe-Regular.ttf` (중국어 제목 글꼴 자리): https://github.com/google/fonts/tree/main/ofl/zcoolkuaile, 고지 [ZCOOLKuaiLe_OFL.txt](ZCOOLKuaiLe_OFL.txt). SHA-256 `812a6fc1…b71d`.
+- `NotoSansSC-Regular.otf`, `NotoSansSC-Bold.otf` (중국어 본문·굵은 글자): https://github.com/notofonts/noto-cjk (Sans/SubsetOTF/SC), 고지 [NotoSansSC_OFL.txt](NotoSansSC_OFL.txt). SHA-256 `faa6c9df…d5ea9`, `c6cb5a93…67c0`.
+- OFL은 게임 포함·재배포를 허용하고 글꼴 단독 판매를 금지한다. 재배포 시 고지를 함께 둔다. 네 파일 합계 약 23MB.
+
 ## 6. 새 외부 자료를 추가할 때 남길 정보
 
 1. 이름·제작자·원본 URL·받은 날짜와 버전을 적습니다.

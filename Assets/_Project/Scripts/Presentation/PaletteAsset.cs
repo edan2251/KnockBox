@@ -94,7 +94,7 @@ namespace Knockbox.Presentation
             /// <summary>옵션 펼침 목록 아래 그림자.</summary>
             public static Color PopoverShadow => new Color32(0, 0, 0, 128);
             // 연습 체크리스트(2026-11-30): 각진 반투명 상자와 회색 안내 글자·진행 점.
-            public static Color PracticePanel => new Color32(11, 13, 24, 230);
+            public static Color PracticePanel => new Color32(11, 13, 24, 242);
             public static Color PracticeEdge => Hex(0x2A2F42);
             public static Color PracticeDivider => Hex(0x232737);
             public static Color PracticeSub => Hex(0x8C949E);

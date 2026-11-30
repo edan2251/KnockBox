@@ -107,7 +107,7 @@ namespace Knockbox.Game.UI
             matchNotice.gameObject.SetActive(showNotice);
             if (showNotice)
             {
-                matchNotice.text = m.Departed ? "상대가 나갔습니다 / 기권승" : motionPresenter.PlayerName(m.ForfeitLoser) + " 항복";
+                matchNotice.text = m.Departed ? Localization.T("상대가 나갔습니다 / 기권승") : Localization.F("{0} 항복", motionPresenter.PlayerName(m.ForfeitLoser));
                 matchNotice.color = playerColors[m.RoundWinner];
             }
             escapeFade = Mathf.MoveTowards(escapeFade, EscapeMenuOpen ? 1 : 0, Time.unscaledDeltaTime / .14f);
@@ -135,13 +135,13 @@ namespace Knockbox.Game.UI
             }
             float slide = 1 - FrontendMotion.Out(Mathf.Clamp01((Time.unscaledTime - escapeOpenedAt) / .18f));
             escapeRoot.anchoredPosition = escapePosition + Vector2.right * (escapeLeft ? 22 : -22) * slide;
-            escapeWarning.text = escapeConfirm == 2 ? "지금 나가면 기권패로 처리됩니다" : escapeConfirm == 1 ? "이 경기를 항복할까요?" : "";
+            escapeWarning.text = Localization.T(escapeConfirm == 2 ? "지금 나가면 기권패로 처리됩니다" : escapeConfirm == 1 ? "이 경기를 항복할까요?" : "");
             for (int i = 0; i < 3; i++)
             {
                 var button = escapeButtons[i];
                 button.gameObject.SetActive(escapeConfirm == 0 || i == 0 || i == escapeConfirm);
-                button.GetComponentInChildren<Text>().text = i == 0 ? "계속 [Esc]" : i == 1 ? (escapeConfirm == 1 ? "항복 확인" : "항복")
-                    : escapeConfirm == 2 ? "나가기 확인" : "메인으로 나가기";
+                button.GetComponentInChildren<Text>().text = Localization.T(i == 0 ? "계속 [Esc]" : i == 1 ? (escapeConfirm == 1 ? "항복 확인" : "항복")
+                    : escapeConfirm == 2 ? "나가기 확인" : "메인으로 나가기");
                 button.GetComponentInChildren<Text>().color = i == escapeHovered ? Color.Lerp(Theme.white, playerColors[localSlot], .6f) : Theme.white;
             }
         }

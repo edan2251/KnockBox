@@ -86,6 +86,8 @@ namespace Knockbox.Game.UI
             View.LeaveMatch+=()=>{if(online.Active)online.RequestMatchCommand(MatchCommand.Leave);else lobby.CancelAndOpen();};
             View.Quit+=QuitGame;
             settings=GameSettings.Load();settings.Apply(presenter);
+            // 언어(2026-11-30): 설정의 언어로 화면 글자를 바꾼다. 옵션에서 바꾸면 매 프레임 확인해 바로 반영한다.
+            Localization.SetLanguage(settings.Language);View.ApplyLanguage();
             options=new OptionsSession(settings,presenter);
             View.Options+=()=>{optionsOpen=true;options.Open();View.BindOptionsSession(options);};
             View.OptionsBack+=OptionsBack;
@@ -229,7 +231,7 @@ namespace Knockbox.Game.UI
             online.LocalName=settings.Nickname;
             string mine=GameSettings.DisplayName(settings.Nickname,!online.Active && View.MenuSpaceActive ? View.MenuPreviewSlot : slot);
             string theirs=online.Active && !string.IsNullOrEmpty(online.PeerName)?online.PeerName
-                : practice!=null && practice.Active ? (practice.BotOn?PracticeBotName:PracticeDummyName) : GameSettings.SlotName(1-slot);
+                : practice!=null && practice.Active ? Localization.T(practice.BotOn?PracticeBotName:PracticeDummyName) : GameSettings.SlotName(1-slot);
             presenter.SetPlayerNames(slot==0?mine:theirs,slot==0?theirs:mine);
             View.Points?.SetNames(presenter.PlayerName(0),presenter.PlayerName(1));
         }
@@ -408,6 +410,7 @@ namespace Knockbox.Game.UI
             if((View.Screen==FrontendScreen.Podium||View.Screen==FrontendScreen.Lobby) && keyboard!=null && keyboard.rKey.wasPressedThisFrame)TogglePodiumReady();
             ReturnToMainAfterSessionEnded();
             if(optionsOpen && (!lobby.IsOpen||online.Active))CloseOptions();
+            if(settings.Language!=Localization.Language){Localization.SetLanguage(settings.Language);View.ApplyLanguage();}
             UpdateMenuSpace();
             // 연습 단축키는 경기 화면에서만 받는다(메뉴·이름 고치기·Esc 메뉴 중에는 받지 않는다).
             bool practiceKeys=!lobby.IsOpen && !online.Active && View.Screen==FrontendScreen.Hidden && !View.NameInputBusy && !View.EscapeMenuOpen && !runner.MenuInputBlocked;
@@ -455,15 +458,15 @@ namespace Knockbox.Game.UI
             View.Score(m.SetScore0,m.SetScore1);
             if(desired==FrontendScreen.Ended)
                 View.MatchEnded(online.PeerDeparture || session.Reason==EndReason.PeerLeft
-                    ? "상대가 게임을 종료했습니다" : online.EndNotice);
+                    ? Localization.T("상대가 게임을 종료했습니다") : online.EndNotice);
             else if(desired==FrontendScreen.Join||desired==FrontendScreen.Waiting)
             {
-                string title=joinEntry?"코드로 참가":"방 만들기";
-                string message=lobby.StatusMessage;
+                string title=Localization.T(joinEntry?"코드로 참가":"방 만들기");
+                string message=Localization.T(lobby.StatusMessage);
                 bool canCopy=session!=null&&session.State==SessionState.WaitingPeer;
-                if(canCopy)message="상대를 기다리는 중…";
-                else if(session!=null&&session.State==SessionState.Connecting)message="상대와 연결하는 중…";
-                else if(session!=null&&session.State==SessionState.Ended){title="경기 종료";message=online.EndNotice;}
+                if(canCopy)message=Localization.T("상대를 기다리는 중…");
+                else if(session!=null&&session.State==SessionState.Connecting)message=Localization.T("상대와 연결하는 중…");
+                else if(session!=null&&session.State==SessionState.Ended){title=Localization.T("경기 종료");message=online.EndNotice;}
                 View.Room(title,lobby.RoomCode,message,joinQueued||lobby.Busy,canCopy);
             }
             if(desired==FrontendScreen.Cards)
@@ -498,8 +501,8 @@ namespace Knockbox.Game.UI
                 View.Lobby(soloLobby,localReady);
                 bool host=session!=null?session.LocalSlot==0:lobby.Reopening;
                 string notice="";
-                if(EndedInLobby) notice=session!=null&&session.LocalSlot==1&&session.Reason==EndReason.PeerLeft?"방장이 방을 닫았습니다":EndMessage(session);
-                else if(soloLobby&&Time.unscaledTime-peerLeftAt<PeerLeftNoticeSeconds) notice="상대가 나갔습니다 / 같은 코드로 다시 들어올 수 있어요";
+                if(EndedInLobby) notice=session!=null&&session.LocalSlot==1&&session.Reason==EndReason.PeerLeft?Localization.T("방장이 방을 닫았습니다"):EndMessage(session);
+                else if(soloLobby&&Time.unscaledTime-peerLeftAt<PeerLeftNoticeSeconds) notice=Localization.T("상대가 나갔습니다 / 같은 코드로 다시 들어올 수 있어요");
                 View.LobbyHud(new FrontendView.LobbyHudState
                 {
                     Solo=soloLobby, Reopening=lobby.Reopening,
@@ -523,7 +526,7 @@ namespace Knockbox.Game.UI
             if(practiceFree)
             {
                 presenter.SetLobbyMarkers(true,false,false,slot,false,false);
-                presenter.SetPracticeMarkers(true,"[R] 대결 시작",practice.BotOn?"[B] 봇 끄기":"[B] 봇 켜기",practice.BotOn);
+                presenter.SetPracticeMarkers(true,Localization.T("[R] 대결 시작"),Localization.T(practice.BotOn?"[B] 봇 끄기":"[B] 봇 켜기"),practice.BotOn);
             }
             else presenter.SetPracticeMarkers(false);
             View.PracticeHud(new FrontendView.PracticeHudState
@@ -537,9 +540,9 @@ namespace Knockbox.Game.UI
                     (runner.FrontendWorld.State.Fighter1.PrevButtons&InputButtons.Attack)!=0 || (practiceReadyWorld!=null && slot==1));
         }
 
-        public static string EndMessage(LockstepSession session) => session==null?"연결이 끊겨 경기가 종료됐습니다":
+        public static string EndMessage(LockstepSession session) => Localization.T(session==null?"연결이 끊겨 경기가 종료됐습니다":
             session.Reason==EndReason.PeerLeft || session.Reason==EndReason.Timeout?"연결이 끊겨 경기가 종료됐습니다":
             session.Reason==EndReason.Rejected?"서로 같은 버전의 게임으로 접속해주세요.":
-            session.Reason==EndReason.Desync?"경기 상태가 달라 진행을 멈췄습니다.":"연결이 종료되었습니다.";
+            session.Reason==EndReason.Desync?"경기 상태가 달라 진행을 멈췄습니다.":"연결이 종료되었습니다.");
     }
 }

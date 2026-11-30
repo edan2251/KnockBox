@@ -32,8 +32,8 @@ namespace Knockbox.Game.UI
             public PracticeChecklist Progress;
         }
 
-        const float ClPanelX = 40, ClPanelY = 40, ClPanelW = 420, ClHeaderH = 64, ClFooterH = 54, ClListPad = 6;
-        const float ClNameH = 30, ClHintTop = 34, ClHintLine = 27, ClHintMaxW = 352, ClRowBottom = 10;
+        const float ClPanelX = 40, ClPanelY = 40, ClBaseW = 420, ClHeaderH = 64, ClFooterH = 54, ClListPad = 6;
+        const float ClNameH = 30, ClHintTop = 34, ClHintLine = 27, ClHintSidePad = 68, ClRowBottom = 10;
         const float ClFlipSeconds = .18f, ClSweepSeconds = .9f, ClTickPopSeconds = .3f;
         static Color ClFill => PaletteAsset.FrontendDefaults.PracticePanel;
         static Color ClEdge => PaletteAsset.FrontendDefaults.PracticeEdge;
@@ -72,6 +72,9 @@ namespace Knockbox.Game.UI
         float clCollapseAt = -10, clFullHeight = 300;
         Image clChevron;
         Text clCollapseKey;
+        // 패널 너비(2026-11-30): 언어마다 가장 긴 제목 + [H] + "[T] 맵 변경"이 겹치지 않는 폭(최소 ClBaseW). 페이지마다 바뀌지 않는다.
+        float clPanelW = ClBaseW;
+        Image clHeaderLine;
         // 이번 접기·펴기의 시간. 처음 들어올 때는 맵이 다 올라온 뒤 조금 더 천천히 펼친다.
         float clFoldSeconds = ClCollapseSeconds;
         const float ClEntryOpenSeconds = .36f;
@@ -97,28 +100,28 @@ namespace Knockbox.Game.UI
 
             // 체크리스트 패널(각진 상자: 반투명 바탕 + 1.5px 테두리 선 네 개). 테두리를 상자 전체 크기의 불투명 판으로 깔면
             // 바탕의 반투명이 그 판만 비쳐 실제로는 불투명해진다(2026-11-30 수정).
-            clPanel = Rect(practiceHud, "Checklist", ClPanelX, ClPanelY, ClPanelW, 300);
+            clPanel = Rect(practiceHud, "Checklist", ClPanelX, ClPanelY, clPanelW, 300);
             clPanelAlpha = clPanel.gameObject.AddComponent<CanvasGroup>();
-            clFillImage = Image(clPanel, "Fill", new Rect(0, 0, ClPanelW, 300), ClFill);
+            clFillImage = Image(clPanel, "Fill", new Rect(0, 0, clPanelW, 300), ClFill);
             string[] edgeNames = { "Edge_top", "Edge_bottom", "Edge_left", "Edge_right" };
             for (int i = 0; i < clEdges.Length; i++) clEdges[i] = Image(clPanel, edgeNames[i], new Rect(0, 0, 1.5f, 1.5f), ClEdge);
             clTitle = Text(clPanel, "Title", new Rect(22, 0, 250, ClHeaderH), "", Theme.boldFont, 28, Theme.white, TextAnchor.MiddleLeft);
             clTitle.horizontalOverflow = HorizontalWrapMode.Overflow;
-            clReset = Text(clPanel, "Map_change", new Rect(ClPanelW - 22 - 190, 0, 190, ClHeaderH), "", Theme.textFont, 18, Theme.white, TextAnchor.MiddleRight);
+            clReset = Text(clPanel, "Map_change", new Rect(clPanelW - 22 - 190, 0, 190, ClHeaderH), "", Theme.textFont, 18, Theme.white, TextAnchor.MiddleRight);
             clReset.supportRichText = true;
-            clReset.text = "<color=#" + ColorUtility.ToHtmlStringRGB(ClSub) + ">[T]</color> 맵 변경";
+            SetMapChangeLabel();
             // 접기 표시: 제목 뒤 삼각형 + [H](H 키로 접고 편다). 접힌 동안 아래 내용은 상자 밖으로 잘린다.
             clPanel.gameObject.AddComponent<RectMask2D>();
             clChevron = Image(clPanel, "Collapse_mark", new Rect(0, ClHeaderH * .5f - 5, 10, 10), ClSub, motionPresenter.Shapes.Triangle);
             clChevron.rectTransform.pivot = new Vector2(.5f, .5f);
             clCollapseKey = Text(clPanel, "Collapse_key", new Rect(0, 0, 40, ClHeaderH), "[H]", Theme.textFont, 15, ClSub, TextAnchor.MiddleLeft);
             clCollapseKey.horizontalOverflow = HorizontalWrapMode.Overflow;
-            Image(clPanel, "Header_line", new Rect(0, ClHeaderH, ClPanelW, 1.5f), ClDivider);
-            clList = Rect(clPanel, "Tasks", 0, ClHeaderH, ClPanelW, 10);
+            clHeaderLine = Image(clPanel, "Header_line", new Rect(0, ClHeaderH, clPanelW, 1.5f), ClDivider);
+            clList = Rect(clPanel, "Tasks", 0, ClHeaderH, clPanelW, 10);
             clListAlpha = clList.gameObject.AddComponent<CanvasGroup>();
             clListAlpha.blocksRaycasts = false;
-            clFooterLine = Image(clPanel, "Footer_line", new Rect(0, 0, ClPanelW, 1.5f), ClDivider);
-            clFooter = Rect(clPanel, "Progress", 0, 0, ClPanelW, ClFooterH);
+            clFooterLine = Image(clPanel, "Footer_line", new Rect(0, 0, clPanelW, 1.5f), ClDivider);
+            clFooter = Rect(clPanel, "Progress", 0, 0, clPanelW, ClFooterH);
             BuildPracticeFooter();
             BuildPracticePages();
 
@@ -146,7 +149,7 @@ namespace Knockbox.Game.UI
             const float dot = 9, gap = 10;
             int pages = PracticeChecklist.Pages.Length;
             float dotsW = pages * dot + (pages - 1) * gap;
-            float mid = ClPanelW * .5f;
+            float mid = clPanelW * .5f;
             for (int i = 0; i < pages; i++)
                 clDots[i] = Image(clFooter, "Page_" + (i + 1), new Rect(mid - dotsW * .5f + i * (dot + gap), (ClFooterH - dot) * .5f, dot, dot), ClDotIdle);
             for (int side = -1; side <= 1; side += 2)
@@ -204,7 +207,7 @@ namespace Knockbox.Game.UI
             int lines = 1;
             void Place(RectTransform r, float w, float h)
             {
-                if (x > 0 && x + w > ClHintMaxW) { x = 0; y += ClHintLine; lines++; }
+                if (x > 0 && x + w > (clPanelW - ClHintSidePad)) { x = 0; y += ClHintLine; lines++; }
                 r.anchoredPosition = new Vector2(left + x, -(top + y + (ClHintLine - h) * .5f));
                 r.sizeDelta = new Vector2(w, h);
                 x += w;
@@ -215,14 +218,16 @@ namespace Knockbox.Game.UI
             {
                 string plain = hint.Substring(at, Mathf.Min(m.Index, hint.Length) - at);
                 at = Mathf.Min(m.Index + m.Length, hint.Length);
-                // 글자: 띄어쓰기마다 끊어 넘칠 때 줄을 바꾼다.
-                var words = plain.Split(' ');
+                // 글자: 띄어쓰기마다 끊어 넘칠 때 줄을 바꾼다. 일본어·중국어는 띄어쓰기가 없어 글자 하나씩 끊는다.
+                var words = Localization.WordSpaced ? plain.Split(' ') : CjkUnits(plain);
                 for (int i = 0; i < words.Length; i++)
                 {
-                    if (i > 0) x += space;
-                    if (words[i].Length == 0) continue;
+                    bool cjk = !Localization.WordSpaced;
+                    if (!cjk && i > 0) x += space;
+                    if (words[i].Length == 0) { if (cjk) x += space; continue; }
                     var t = Text(parent, "Hint_text", new UnityEngine.Rect(0, 0, 10, ClHintLine), words[i], Theme.textFont, 16, ClSub, TextAnchor.MiddleLeft);
                     t.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    Localization.BindFont(t, Theme);
                     Place(t.rectTransform, t.preferredWidth, ClHintLine);
                 }
                 if (m.Groups[1].Value.Length == 0) break;
@@ -235,6 +240,7 @@ namespace Knockbox.Game.UI
                     mark.rectTransform.localRotation = Quaternion.Euler(0, 0, 45);
                     var t = Text(group, "Name", new UnityEngine.Rect(10, 0, 10, ClHintLine), token.Substring(1), Theme.boldFont, 16, Energy(), TextAnchor.MiddleLeft);
                     t.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    Localization.BindFont(t, Theme);
                     t.rectTransform.sizeDelta = new Vector2(t.preferredWidth, ClHintLine);
                     Place(group, 10 + t.preferredWidth, ClHintLine);
                 }
@@ -250,6 +256,7 @@ namespace Knockbox.Game.UI
                 else
                 {
                     var t = Text(parent, "Key_" + token, new UnityEngine.Rect(0, 0, 10, ClHintLine), "[" + token + "]", Theme.textFont, 16, Theme.white, TextAnchor.MiddleLeft);
+                    Localization.BindFont(t, Theme);
                     Place(t.rectTransform, t.preferredWidth, ClHintLine);
                 }
             }
@@ -258,37 +265,46 @@ namespace Knockbox.Game.UI
 
         Color Energy() => motionPresenter.Palette.energy;
 
+        /// <summary>띄어쓰기 없는 글을 글자 하나씩(띄어쓰기는 빈 칸으로 남겨 간격이 된다).</summary>
+        static string[] CjkUnits(string plain)
+        {
+            var units = new List<string>();
+            foreach (char c in plain) units.Add(c == ' ' ? "" : c.ToString());
+            return units.ToArray();
+        }
+
         /// <summary>
         /// 네 페이지의 과제 줄을 처음에 모두 만들어 둔다(화면을 묶을 때 한 번). 페이지를 넘기면 그 페이지 묶음만 켠다(실행 중에 UI 오브젝트를 새로 만들지 않는다).
         /// </summary>
         void BuildPracticePages()
         {
+            ResizePracticePanel();
             for (int page = 0; page < PracticeChecklist.Pages.Length; page++)
             {
-                var root = Rect(clList, "Page_" + (page + 1), 0, 0, ClPanelW, 10);
+                var root = Rect(clList, "Page_" + (page + 1), 0, 0, clPanelW, 10);
                 var rows = new List<PracticeRow>();
                 var tasks = PracticeChecklist.Pages[page].Tasks;
                 float y = ClListPad;
                 for (int t = 0; t < tasks.Length; t++)
                 {
-                    var row = new PracticeRow { Root = Rect(root, "Task_" + (t + 1), 0, y, ClPanelW, 10) };
-                    row.Sweep = Image(row.Root, "Success_sweep", new UnityEngine.Rect(8, 2, ClPanelW - 16, 10), playerColors[0]);
+                    var row = new PracticeRow { Root = Rect(root, "Task_" + (t + 1), 0, y, clPanelW, 10) };
+                    row.Sweep = Image(row.Root, "Success_sweep", new UnityEngine.Rect(8, 2, clPanelW - 16, 10), playerColors[0]);
                     var mark = Image(row.Root, "Skill_mark", new UnityEngine.Rect(22, ClNameH * .5f + 4 - 3.5f, 7, 7), Energy());
                     mark.rectTransform.localRotation = Quaternion.Euler(0, 0, 45);
-                    var name = Text(row.Root, "Name", new UnityEngine.Rect(38, 4, 260, ClNameH), tasks[t].Name, Theme.boldFont, 21, Theme.white, TextAnchor.MiddleLeft);
+                    var name = Text(row.Root, "Name", new UnityEngine.Rect(38, 4, 260, ClNameH), Localization.T(tasks[t].Name), Theme.boldFont, 21, Theme.white, TextAnchor.MiddleLeft);
                     name.horizontalOverflow = HorizontalWrapMode.Overflow;
-                    row.Count = Text(row.Root, "Count", new UnityEngine.Rect(ClPanelW - 22 - 70, 4, 70, ClNameH), "", Theme.boldFont, 18, ClSub, TextAnchor.MiddleRight);
+                    row.Count = Text(row.Root, "Count", new UnityEngine.Rect(clPanelW - 22 - 70, 4, 70, ClNameH), "", Theme.boldFont, 18, ClSub, TextAnchor.MiddleRight);
                     row.Count.rectTransform.pivot = new Vector2(1, .5f);
-                    row.Count.rectTransform.anchoredPosition = new Vector2(ClPanelW - 22, -(4 + ClNameH * .5f));
-                    int lines = LayoutPracticeHint(row.Root, tasks[t].Hint, 38, ClHintTop);
+                    row.Count.rectTransform.anchoredPosition = new Vector2(clPanelW - 22, -(4 + ClNameH * .5f));
+                    int lines = LayoutPracticeHint(row.Root, Localization.T(tasks[t].Hint), 38, ClHintTop);
                     row.Height = ClHintTop + lines * ClHintLine + ClRowBottom;
-                    row.Root.sizeDelta = new Vector2(ClPanelW, row.Height);
-                    row.Sweep.rectTransform.sizeDelta = new Vector2(ClPanelW - 16, row.Height - 4);
+                    row.Root.sizeDelta = new Vector2(clPanelW, row.Height);
+                    row.Sweep.rectTransform.sizeDelta = new Vector2(clPanelW - 16, row.Height - 4);
                     row.Sweep.transform.SetAsFirstSibling();
                     rows.Add(row);
                     y += row.Height;
                 }
-                root.sizeDelta = new Vector2(ClPanelW, y + ClListPad);
+                root.sizeDelta = new Vector2(clPanelW, y + ClListPad);
                 root.gameObject.SetActive(false);
                 clPages.Add(root);
                 clPageRows.Add(rows);
@@ -302,16 +318,16 @@ namespace Knockbox.Game.UI
             for (int i = 0; i < clPages.Count; i++) clPages[i].gameObject.SetActive(i == page);
             clRows = clPageRows[page];
             for (int t = 0; t < clRows.Count; t++) { clRows[t].Shown = progress.Count(page, t); clRows[t].SweepAt = -10; }
-            clTitle.text = PracticeChecklist.Pages[page].Title;
+            clTitle.text = Localization.T(PracticeChecklist.Pages[page].Title);
             // 접기 표시는 제목 바로 뒤에 둔다(제목 길이가 페이지마다 다르다).
             float after = 22 + clTitle.preferredWidth + 14;
             clChevron.rectTransform.anchoredPosition = new Vector2(after + 5, -ClHeaderH * .5f);
             clCollapseKey.rectTransform.anchoredPosition = new Vector2(after + 16, 0);
             float listH = clPages[page].sizeDelta.y;
-            clList.sizeDelta = new Vector2(ClPanelW, listH);
+            clList.sizeDelta = new Vector2(clPanelW, listH);
             clFullHeight = ClHeaderH + listH + ClFooterH;
             clFooterLine.rectTransform.anchoredPosition = new Vector2(0, -(ClHeaderH + listH));
-            clFooter.anchoredPosition = new Vector2(0, -(ClHeaderH + listH));
+            clFooter.anchoredPosition = new Vector2((clPanelW - ClBaseW) * .5f, -(ClHeaderH + listH)); // 진행도 줄은 기본 폭으로 만들어 가운데에 둔다
         }
 
         void AnimatePracticeHud()
@@ -361,8 +377,8 @@ namespace Knockbox.Game.UI
                 float fold = Out(Range(now - clCollapseAt, 0, clFoldSeconds));
                 float open = clCollapsed ? 1 - fold : fold;
                 float total = Mathf.Lerp(ClHeaderH, clFullHeight, open);
-                clPanel.sizeDelta = new Vector2(ClPanelW, total);
-                clFillImage.rectTransform.sizeDelta = new Vector2(ClPanelW, total);
+                clPanel.sizeDelta = new Vector2(clPanelW, total);
+                clFillImage.rectTransform.sizeDelta = new Vector2(clPanelW, total);
                 PlaceEdges(total);
                 clChevron.rectTransform.localRotation = Quaternion.Euler(0, 0, 180 * (1 - open));
                 float flip = clFlipDir == 0 ? 1 : Out(Range(now - clFlipAt, 0, ClFlipSeconds));
@@ -405,7 +421,7 @@ namespace Knockbox.Game.UI
                 if (!s.Free) continue;
                 Vector2 target = ScoreLabelCenter(p);
                 name.rectTransform.anchoredPosition = target + Vector2.right * (p == 0 ? LobbySlotSpread : -LobbySlotSpread);
-                string text = motionPresenter.PlayerName(p) + (p == localSlot ? " / 나" : "");
+                string text = p == localSlot ? Localization.F("{0} / 나", motionPresenter.PlayerName(p)) : motionPresenter.PlayerName(p);
                 if (name.text != text)
                 {
                     name.text = text;
@@ -431,14 +447,39 @@ namespace Knockbox.Game.UI
             clCollapseAt = progress < 1 ? now - (1 - progress) * ClCollapseSeconds : now;
         }
 
+        /// <summary>
+        /// 지금 언어의 네 페이지 제목 중 가장 긴 것으로 패널 너비를 정한다: 여백 + 제목 + 접기 표시·[H] + 간격 + "[T] 맵 변경" + 여백.
+        /// 한국어는 기본 폭(420) 그대로다. 과제 줄 안내의 최대 너비도 이 폭을 따른다.
+        /// </summary>
+        void ResizePracticePanel()
+        {
+            string shown = clTitle.text;
+            float title = 0;
+            foreach (var page in PracticeChecklist.Pages)
+            {
+                clTitle.text = Localization.T(page.Title);
+                title = Mathf.Max(title, clTitle.preferredWidth);
+            }
+            clTitle.text = shown;
+            SetMapChangeLabel();
+            float need = 22 + title + 14 + 16 + clCollapseKey.preferredWidth + 28 + clReset.preferredWidth + 22;
+            clPanelW = Mathf.Max(ClBaseW, Mathf.Ceil(need));
+            var reset = clReset.rectTransform;
+            reset.sizeDelta = new Vector2(Mathf.Max(190, clReset.preferredWidth), reset.sizeDelta.y);
+            reset.anchoredPosition = new Vector2(clPanelW - 22 - reset.sizeDelta.x, reset.anchoredPosition.y);
+            clHeaderLine.rectTransform.sizeDelta = new Vector2(clPanelW, clHeaderLine.rectTransform.sizeDelta.y);
+            clFooterLine.rectTransform.sizeDelta = new Vector2(clPanelW, clFooterLine.rectTransform.sizeDelta.y);
+            clList.sizeDelta = new Vector2(clPanelW, clList.sizeDelta.y);
+        }
+
         /// <summary>테두리 선 네 개를 상자 높이에 맞춘다.</summary>
         void PlaceEdges(float height)
         {
             const float t = 1.5f;
-            Place(clEdges[0], 0, 0, ClPanelW, t);
-            Place(clEdges[1], 0, height - t, ClPanelW, t);
+            Place(clEdges[0], 0, 0, clPanelW, t);
+            Place(clEdges[1], 0, height - t, clPanelW, t);
             Place(clEdges[2], 0, 0, t, height);
-            Place(clEdges[3], ClPanelW - t, 0, t, height);
+            Place(clEdges[3], clPanelW - t, 0, t, height);
             static void Place(Image image, float x, float y, float w, float h)
             {
                 image.rectTransform.anchoredPosition = new Vector2(x, -y);

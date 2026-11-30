@@ -37,8 +37,11 @@ namespace Knockbox.Game.UI
         /// <summary>머리와 표시 사이에 더 띄우는 거리(월드 단위, 메인 화면의 근접 구도에서 캐릭터와 겹치지 않게). 기본 0.</summary>
         public float ExtraGap { get; set; }
 
+        readonly FrontendTheme theme;
+
         public LobbyHeadMarkers(Transform parent, ShapeLibrary shapes, PaletteAsset palette, FrontendTheme theme)
         {
+            this.theme = theme;
             for (int p = 0; p < 2; p++)
             {
                 var color = palette.FighterBody(p);
@@ -57,6 +60,9 @@ namespace Knockbox.Game.UI
                 groups[p].interactable = groups[p].blocksRaycasts = false;
                 labels[p] = Label(root.transform, theme != null ? theme.titleFont : null, "P" + (p + 1), color);
                 statuses[p] = Label(root.transform, theme != null ? theme.boldFont : null, "", PaletteAsset.Neutral);
+                // 언어 글꼴은 글자 내용에 맞춰 자동(영문 이름·부호는 원래 글꼴, 2026-11-30).
+                Localization.BindFont(labels[p], theme);
+                Localization.BindFont(statuses[p], theme);
                 statuses[p].fontSize = 46;
                 Place(statuses[p].rectTransform, new Vector2(0, 112), new Vector2(360, 60));
                 var pointer = new GameObject("Pointer", typeof(RectTransform)).GetComponent<RectTransform>();

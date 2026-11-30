@@ -814,10 +814,10 @@ namespace Knockbox.Game
                 }
                 else if (!lobbyMarkersSolo)
                 {
-                    if (ready) { status = "준비 완료"; statusColor = palette.FighterBody(k); }
+                    if (ready) { status = UI.Localization.T("준비 완료"); statusColor = palette.FighterBody(k); }
                     // 내 준비 안내("[R] 준비"·"[R] 재대전")는 준비할 수 있게 되면 천천히 숨 쉬듯 밝아졌다 어두워져 눈길을 끈다.
-                    else if (k == lobbyLocalSlot) { status = lobbyReadyLabel; statusColor = PaletteAsset.WithAlpha(PaletteAsset.Neutral, lobbyCanReady ? .72f + .28f * (.5f + .5f * Mathf.Sin(Time.unscaledTime * Mathf.PI * 2f / 1.4f)) : .45f); }
-                    else if (lobbyShowOther) { status = "준비 전"; statusColor = PaletteAsset.WithAlpha(PaletteAsset.Neutral, .55f); }
+                    else if (k == lobbyLocalSlot) { status = UI.Localization.T(lobbyReadyLabel); statusColor = PaletteAsset.WithAlpha(PaletteAsset.Neutral, lobbyCanReady ? .72f + .28f * (.5f + .5f * Mathf.Sin(Time.unscaledTime * Mathf.PI * 2f / 1.4f)) : .45f); }
+                    else if (lobbyShowOther) { status = UI.Localization.T("준비 전"); statusColor = PaletteAsset.WithAlpha(PaletteAsset.Neutral, .55f); }
                 }
                 lobbyMarkers.SetName(k, k == HiddenLobbyName ? "" : playerNames[k]);
                 lobbyMarkers.SetColor(k, k == 0 && frontendMenuSpace ? MenuPreviewColor ?? palette.FighterBody(k)

@@ -29,10 +29,10 @@ namespace Knockbox.Game
         public const int MaxLevel = 3;
         static readonly float[] ShakeScales = { 0f, .3f, .6f, 1f };
         public static float ShakeScaleOf(int level) => ShakeScales[Mathf.Clamp(level, 0, MaxLevel)];
-        /// <summary>언어 번호(Languages 순서). 지금은 저장만 하며 화면 글자는 한국어 그대로다(번역은 후속 범위).</summary>
+        /// <summary>언어 번호(Languages 순서, Localization.Languages가 정한다). 저장은 언어 코드로 한다.</summary>
         public int Language;
-        public static readonly string[] Languages = { "한국어", "English", "日本語", "简体中文" };
-        static readonly string[] LanguageCodes = { "ko", "en", "ja", "zh-Hans" };
+        public static readonly string[] Languages = Knockbox.Game.UI.Localization.Names(); // 언어 목록은 Localization.Languages 한 곳에서 정한다
+        static readonly string[] LanguageCodes = Knockbox.Game.UI.Localization.Codes();
 
         public static GameSettings Load() => LoadForBuild(Application.buildGUID);
 

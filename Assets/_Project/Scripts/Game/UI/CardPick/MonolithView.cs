@@ -501,7 +501,7 @@ namespace Knockbox.Game.UI
         /// <summary>카드 데이터로 표면을 채운다. 줄 수·글자 수는 CardFaceCatalog 규칙이 보장하고, 폭을 넘는 줄은 줄여서 넘치지 않게 한다.</summary>
         public void Bind(in CardFace card, ShapeLibrary shapes)
         {
-            title.text = card.title;
+            title.text = Knockbox.Game.UI.Localization.T(card.title);
             description.text = card.description ?? "";
             int count = card.effects?.Length ?? 0;
             for (int i = 0; i < effects.Length; i++)

@@ -344,7 +344,6 @@ namespace Knockbox.Game.UI
             public OptionsRow Open { get; private set; }
             bool gaugeDrag, wasEditing;
             int inputEndedFrame = -1;
-            float eyeOpen = 1f;
             /// <summary>효과음 숫자를 입력하는 중이거나 이번 프레임에 끝냈다.</summary>
             public bool InputBusy
             {
@@ -532,7 +531,7 @@ namespace Knockbox.Game.UI
                 foreach (var b in items) if (b != null) UnityEngine.Object.Destroy(b.gameObject);
                 items.Clear(); itemSizes.Clear();
                 var labels = new List<string>(); var subs = new List<string>();
-                if (id == OptionsRow.Mode) { labels.Add("전체 화면"); labels.Add("창 모드"); subs.Add(""); subs.Add(""); }
+                if (id == OptionsRow.Mode) { labels.Add(Localization.T("전체 화면")); labels.Add(Localization.T("창 모드")); subs.Add(""); subs.Add(""); }
                 else if (id == OptionsRow.Language) foreach (var l in GameSettings.Languages) { labels.Add(l); subs.Add(""); }
                 else
                 {
@@ -709,7 +708,7 @@ namespace Knockbox.Game.UI
                     foreach (var s in ghostSides) s.color = PaletteAsset.WithAlpha(sub, .7f);
                     // 글자는 두 테두리와 모서리 표시보다 위(조여 들어오는 모서리와 겹치지 않게).
                     Place(ghostLabel, new Rect(g.xMax - 240, Mathf.Min(g.y, frame.y) - 76, 240, 32));
-                    ghostLabel.text = "지금 " + GameSettings.RatioLabel(ghostSize.Value.x, ghostSize.Value.y);
+                    ghostLabel.text = Localization.F("지금 {0}", GameSettings.RatioLabel(ghostSize.Value.x, ghostSize.Value.y));
                 }
                 // 비율 글자: 경기 구도인 동안, 또는 비율이 막 바뀐 뒤 잠깐.
                 float ratioAlpha = Open == OptionsRow.Resolution ? .9f : .9f * (1 - Range(sinceRatio, 1.2f, 1.6f));
@@ -738,7 +737,7 @@ namespace Knockbox.Game.UI
                     }
                     switch (row.Id)
                     {
-                        case OptionsRow.Mode: SetText(row.Value, session.PendingFullscreen ? "전체 화면" : "창 모드"); SetText(row.Sub, ""); break;
+                        case OptionsRow.Mode: SetText(row.Value, Localization.T(session.PendingFullscreen ? "전체 화면" : "창 모드")); SetText(row.Sub, ""); break;
                         case OptionsRow.Resolution:
                             SetText(row.Value, session.PendingSize.x + " × " + session.PendingSize.y);
                             SetText(row.Sub, pendingRatio); break;
@@ -803,9 +802,6 @@ namespace Knockbox.Game.UI
                         a.Label.color = a.Icon.color = hot ? ink : PaletteAsset.WithAlpha(white, ready ? .9f : .35f);
                     }
                 }
-                // 효과음을 끄면 미리보기 선수가 눈을 감는다(0.15초).
-                eyeOpen = Mathf.MoveTowards(eyeOpen, settings.Volume <= .001f ? .1f : 1f, Time.unscaledDeltaTime / .15f);
-                if (view.MenuSpaceActive) view.motionPresenter.Fighter(0).EyeOpenLimit = eyeOpen;
                 // 펼침 목록: 행 바로 아래. 마우스가 올라간 항목은 한 단계 밝게, 지금 값은 노란 점.
                 if (Open != OptionsRow.None)
                 {
@@ -839,19 +835,19 @@ namespace Knockbox.Game.UI
                     var p = session.PendingSize;
                     if (confirming)
                     {
-                        SetText(info, "/ " + Mathf.Max(0, Mathf.CeilToInt(session.ConfirmLeft)) + "초 후 이전 화면");
+                        SetText(info, Localization.F("/ {0}초 후 이전 화면", Mathf.Max(0, Mathf.CeilToInt(session.ConfirmLeft))));
                         info.rectTransform.anchoredPosition = new Vector2(164, 0);
-                        SetText(cancelLabel, "이전 화면"); SetText(applyLabel, "유지");
+                        SetText(cancelLabel, Localization.T("이전 화면")); SetText(applyLabel, Localization.T("유지"));
                         progress.gameObject.SetActive(true);
                         progress.rectTransform.sizeDelta = new Vector2(PreviewMax.x * Mathf.Clamp01(session.ConfirmLeft / OptionsSession.ConfirmSeconds), 3);
                         progress.color = PaletteAsset.WithAlpha(yellow, .7f);
                     }
                     else
                     {
-                        string mode = session.PendingFullscreen != settings.Fullscreen ? (session.PendingFullscreen ? " / 전체 화면" : " / 창 모드") : "";
-                        SetText(info, pendingRatio + " / " + p.x + " × " + p.y + mode + " 적용 전");
+                        string mode = session.PendingFullscreen != settings.Fullscreen ? Localization.T(session.PendingFullscreen ? " / 전체 화면" : " / 창 모드") : "";
+                        SetText(info, Localization.F("{0} 적용 전", pendingRatio + " / " + p.x + " × " + p.y + mode));
                         info.rectTransform.anchoredPosition = Vector2.zero;
-                        SetText(cancelLabel, "취소"); SetText(applyLabel, "적용");
+                        SetText(cancelLabel, Localization.T("취소")); SetText(applyLabel, Localization.T("적용"));
                         progress.gameObject.SetActive(false);
                     }
                     info.color = sub; infoTitle.color = white; cancelLabel.color = white;

@@ -44,6 +44,7 @@ namespace Knockbox.Tests.PlayMode
             loaded=SceneManager.GetSceneByPath(MainPath);SceneManager.SetActiveScene(loaded);
             yield return null;yield return null;
             runner=Object.FindFirstObjectByType<MatchRunner>();root=runner.gameObject;controller=root.GetComponent<FrontendController>();
+            PlayModeSceneScope.PinKoreanLanguage();
             Assert.IsTrue(View.IsAuthored,"실제 Main의 저장된 UI");
         }
         [UnityTearDown]

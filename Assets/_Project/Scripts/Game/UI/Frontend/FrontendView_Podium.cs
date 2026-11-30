@@ -47,19 +47,19 @@ namespace Knockbox.Game.UI
         public void Podium(int winner, int score0, int score1, bool online, bool localReady)
         {
             podiumWinner = winner; podiumReady = localReady; lobbySolo = false;
-            setScore.text = "P" + (winner + 1) + " 승리     세트 " + score0 + " : " + score1;
-            pickHint.text = localReady
+            setScore.text = Localization.F("P{0} 승리     세트 {1} : {2}", winner + 1, score0, score1);
+            pickHint.text = Localization.T(localReady
                 ? (online ? "준비 완료 / 상대를 기다리는 중   (R, O 다시 누르면 취소)" : "다시 시작합니다")
-                : (online ? "R, O  다시하기 준비   /   둘 다 준비하면 새 경기" : "R / O  다시하기");
+                : (online ? "R, O  다시하기 준비   /   둘 다 준비하면 새 경기" : "R, O  다시하기"));
         }
 
         /// <param name="solo">방장이 혼자 기다리는 중(준비 버튼 없음).</param>
         public void Lobby(bool solo, bool localReady)
         {
             lobbySolo = solo; podiumReady = localReady;
-            pickHint.text = solo ? "친구에게 방 코드를 보내 주세요 / 기다리는 동안 자유롭게 움직일 수 있어요"
+            pickHint.text = Localization.T(solo ? "친구에게 방 코드를 보내 주세요 / 기다리는 동안 자유롭게 움직일 수 있어요"
                 : localReady ? "준비 완료 / 상대를 기다리는 중   (R, O 다시 누르면 취소)"
-                : "R, O  준비   /   둘 다 준비하면 경기 시작";
+                : "R, O  준비   /   둘 다 준비하면 경기 시작");
         }
 
         void ShowFreeSpace(FrontendScreen screen)
@@ -97,7 +97,7 @@ namespace Knockbox.Game.UI
                 readyRect.sizeDelta = backRect.sizeDelta = PodiumButtonSize;
                 readyText.rectTransform.sizeDelta = backText.rectTransform.sizeDelta = PodiumButtonSize;
                 readyText.fontSize = backText.fontSize = PodiumButtonFont;
-                readyText.text = podium ? PodiumReadyLabel : LobbyReadyLabel; backText.text = PodiumBackLabel;
+                readyText.text = Localization.T(podium ? PodiumReadyLabel : LobbyReadyLabel); backText.text = Localization.T(PodiumBackLabel);
                 return;
             }
             if (!podiumShown) return;
