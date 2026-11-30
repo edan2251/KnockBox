@@ -486,7 +486,11 @@ namespace Knockbox.Game.UI
             // 무거운 비석은 바닥이 고정이다. 호버가 옮겨 가면 그 비석 밑에서 돌가루만 살짝 떨어진다.
             if (hovered != feltHover)
             {
-                if (hovered >= 0 && chosen < 0) BaseDust(hovered, 2, 1.3f);
+                if (hovered >= 0 && chosen < 0)
+                {
+                    BaseDust(hovered, 2, 1.3f);
+                    presenter.SfxPlayer?.Play(Sfx.UiFocus, .2f);
+                }
                 feltHover = hovered;
             }
             for (int i = 0; i < monoliths.Length; i++)

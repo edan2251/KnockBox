@@ -248,8 +248,8 @@ namespace Knockbox.Game.UI
             if (!visible || winner < 0) return;
             int ko = state.Tick - m.PhaseTick;
             if (soundKo != ko) { soundKo = ko; soundStage = 0; }
-            if (t >= .72f && soundStage == 0) { sound.Play(Sfx.Countdown, .35f, 1.5f); soundStage = 1; }
-            if (setWon && t >= .96f && soundStage == 1) { sound.Play(Sfx.Grab, .45f, 1.2f); soundStage = 2; }
+            if (t >= .72f && soundStage == 0) { sound.Play(Sfx.Score, .55f); soundStage = 1; }
+            if (setWon && t >= .96f && soundStage == 1) { sound.Play(Sfx.SetPoint, .65f); soundStage = 2; }
         }
 
         void RenderForfeit(in MatchState match, float alpha)

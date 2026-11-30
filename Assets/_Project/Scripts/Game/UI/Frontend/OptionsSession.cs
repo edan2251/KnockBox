@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace Knockbox.Game.UI
@@ -16,7 +17,8 @@ namespace Knockbox.Game.UI
         const float SaveDelaySeconds = .4f;
         readonly GameSettings settings;
         readonly MatchPresenter presenter;
-        bool pendingNative, keptFullscreen, saveDirty;
+        bool pendingNative, saveDirty;
+        FullScreenMode keptMode;
         int keptWidth, keptHeight;
         float saveAt;
 
@@ -30,14 +32,17 @@ namespace Knockbox.Game.UI
 
         public GameSettings Settings => settings;
         public List<Vector2Int> Resolutions { get; private set; }
-        public bool PendingFullscreen { get; private set; }
+        public IReadOnlyList<FullScreenMode> DisplayModes { get; } = GameSettings.SupportsExclusiveFullscreen
+            ? new[] { FullScreenMode.ExclusiveFullScreen, FullScreenMode.FullScreenWindow, FullScreenMode.Windowed }
+            : new[] { FullScreenMode.FullScreenWindow, FullScreenMode.Windowed };
+        public FullScreenMode PendingMode { get; private set; }
         public Vector2Int PendingSize { get; private set; }
         /// <summary>적용한 새 화면을 유지할지 묻는 중.</summary>
         public bool Confirming { get; private set; }
         public float ConfirmLeft { get; private set; }
 
         /// <summary>적용하지 않은 화면 모드·해상도가 있다(적용 버튼을 보인다).</summary>
-        public bool HasPending => !Confirming && (PendingFullscreen != settings.Fullscreen || PendingSize != settings.DisplaySize
+        public bool HasPending => !Confirming && (PendingMode != settings.DisplayMode || PendingSize != settings.DisplaySize
             || (pendingNative && (settings.Width != 0 || settings.Height != 0)));
 
         public void Open()
@@ -55,7 +60,10 @@ namespace Knockbox.Game.UI
             FlushSave();
         }
 
-        public void ChooseFullscreen(bool on) { if (!Confirming) PendingFullscreen = on; }
+        public void ChooseDisplayMode(FullScreenMode mode)
+        {
+            if (!Confirming && DisplayModes.Contains(mode)) PendingMode = mode;
+        }
 
         public void ChooseSize(Vector2Int size)
         {
@@ -66,7 +74,7 @@ namespace Knockbox.Game.UI
 
         public void CancelPending()
         {
-            PendingFullscreen = settings.Fullscreen;
+            PendingMode = settings.DisplayMode;
             PendingSize = settings.DisplaySize;
             pendingNative = false;
         }
@@ -74,8 +82,8 @@ namespace Knockbox.Game.UI
         public void ApplyDisplay()
         {
             if (!HasPending) return;
-            keptFullscreen = settings.Fullscreen; keptWidth = settings.Width; keptHeight = settings.Height;
-            settings.Fullscreen = PendingFullscreen;
+            keptMode = settings.DisplayMode; keptWidth = settings.Width; keptHeight = settings.Height;
+            settings.DisplayMode = PendingMode;
             if (pendingNative) settings.Width = settings.Height = 0;
             else if (PendingSize != settings.DisplaySize) { settings.Width = PendingSize.x; settings.Height = PendingSize.y; }
             settings.ApplyDisplay();
@@ -95,7 +103,7 @@ namespace Knockbox.Game.UI
         {
             if (!Confirming) return;
             Confirming = false;
-            settings.Fullscreen = keptFullscreen; settings.Width = keptWidth; settings.Height = keptHeight;
+            settings.DisplayMode = keptMode; settings.Width = keptWidth; settings.Height = keptHeight;
             settings.ApplyDisplay();
             CancelPending();
         }
@@ -111,6 +119,7 @@ namespace Knockbox.Game.UI
         }
 
         public void SetVolume(float value) { settings.Volume = Mathf.Clamp01(value); Changed(true); }
+        public void SetMusicVolume(float value) { settings.MusicVolume = Mathf.Clamp01(value); Changed(true); }
         public void SetShake(int level) { settings.ShakeLevel = Mathf.Clamp(level, 0, GameSettings.MaxLevel); Changed(false); }
         public void SetFlash(int level) { settings.FlashLevel = Mathf.Clamp(level, 0, GameSettings.MaxLevel); Changed(false); }
         public void SetLanguage(int index) { settings.Language = Mathf.Clamp(index, 0, GameSettings.Languages.Length - 1); Changed(false); }
@@ -122,7 +131,7 @@ namespace Knockbox.Game.UI
             {
                 case OptionsGroup.Screen:
                     bool defaultSize = pendingNative || (settings.Width == 0 && settings.Height == 0 && PendingSize == settings.DisplaySize);
-                    return !(PendingFullscreen && defaultSize) || Confirming;
+                    return !(PendingMode == GameSettings.DefaultDisplayMode && defaultSize) || Confirming;
                 case OptionsGroup.Sound: return !settings.SoundIsDefault;
                 case OptionsGroup.Accessibility: return !settings.AccessibilityIsDefault;
                 default: return false;
@@ -136,7 +145,7 @@ namespace Knockbox.Game.UI
             {
                 case OptionsGroup.Screen:
                     Revert();
-                    PendingFullscreen = true; PendingSize = GameSettings.NativeSize; pendingNative = true;
+                    PendingMode = GameSettings.DefaultDisplayMode; PendingSize = GameSettings.NativeSize; pendingNative = true;
                     break;
                 case OptionsGroup.Sound: settings.ResetSound(); Changed(false); break;
                 case OptionsGroup.Accessibility: settings.ResetAccessibility(); Changed(false); break;
@@ -152,7 +161,7 @@ namespace Knockbox.Game.UI
             if (!deferSave) FlushSave();
         }
 
-        void FlushSave()
+        internal void FlushSave()
         {
             if (!saveDirty) return;
             saveDirty = false;

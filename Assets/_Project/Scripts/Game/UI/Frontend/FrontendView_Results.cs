@@ -24,6 +24,8 @@ namespace Knockbox.Game.UI
         SimWorld ceremonyWorld;
         int ceremonyEntry = int.MinValue, ceremonyGrind = -1;
         bool ceremonyRumbled, ceremonyLanded;
+        bool signCaught;
+        float signFallSpeed;
         readonly bool[] ceremonyFighterLanded = new bool[2];
         Text resultsExitHint;
         CanvasGroup resultsExitAlpha;
@@ -78,6 +80,8 @@ namespace Knockbox.Game.UI
             {
                 ceremonyWorld = w; ceremonyEntry = entry; ceremonyGrind = -1;
                 ceremonyRumbled = ceremonyLanded = false;
+                signCaught = false;
+                signFallSpeed = 0;
                 ceremonyFighterLanded[0] = ceremonyFighterLanded[1] = false;
             }
             float build = Range(tick, 0, CardCollectionRules.RebuildTicks);
@@ -168,7 +172,16 @@ namespace Knockbox.Game.UI
             resultSign ??= new ResultSign(motionPresenter.transform, motionPresenter.Shapes, motionPresenter.Palette);
             resultSign.BuildBodies(w.Arena);
             if (!resultSign.HasBodies) { resultSign.Hide(); return; }
-            resultSign.PresentBodies(motionPresenter.Props, w.State.Props);
+            float speed = resultSign.PresentBodies(motionPresenter.Props, w.State.Props);
+            if (!signCaught && w.State.Match.PhaseTick < w.FreeSpaceUnlockTick)
+            {
+                signFallSpeed = Mathf.Max(signFallSpeed, speed);
+                if (signFallSpeed > 1f && speed < signFallSpeed * .55f)
+                {
+                    signCaught = true;
+                    motionPresenter.SfxPlayer?.Play(Sfx.ScoreHook, .55f);
+                }
+            }
         }
     }
 }

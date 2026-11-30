@@ -6,7 +6,7 @@ Unity에서 직접 빌드하고 다른 Windows PC로 옮기는 안내입니다. 
 
 1. Unity Hub에서 **KnockBox 프로젝트**를 엽니다. 이 PC의 경로는 `D:/KnockBox`, Unity는 **6000.3.23f1**입니다. 다른 PC에서는 저장소를 받은 경로를 사용합니다.
 2. Play를 끄고 수정한 씬·프리팹·설정 에셋을 저장합니다. 맵을 편집했다면 MapAuthoring의 **맵 저장**도 필요합니다. 씬 저장만으로 맵 정의가 저장되지는 않습니다.
-3. Console에 빨간 컴파일 오류가 없는지 확인합니다. 오류가 있으면 첫 오류부터 해결하고 빌드합니다.
+3. Console에 빨간 컴파일 오류가 없는지 확인합니다. 새 빌드 PC에서는 [게임 음원 가져오기](../licenses/ASSET_RIGHTS.md#game-audio)도 한 번 진행합니다.
 4. 이전 결과가 필요하면 프로젝트의 `Builds/Windows` 폴더 전체를 날짜가 붙은 별도 폴더로 복사합니다. 다음 빌드는 같은 Windows 폴더를 다시 사용합니다.
 5. Unity 상단 **Knockbox → Build → Windows Development**를 누릅니다.
 6. 빌드가 끝날 때까지 기다립니다. Console의 **`[Knockbox] 빌드 성공:`** 메시지에 경로·크기·시간·경고 수가 표시됩니다. 폴더에 예전 exe가 있다는 것만으로 성공을 판단하지 않습니다.
@@ -22,7 +22,7 @@ Unity에서 직접 빌드하고 다른 Windows PC로 옮기는 안내입니다. 
 - 실행 파일 아이콘은 `Assets/_Project/Art/UI/KnockBox_AppIcon.png`(1024×1024 투명 PNG)를 사용합니다. PlayerSettings의 기본 아이콘과 Standalone 1024/512/256/128/64/48/32/16 슬롯에 연결했습니다(2026-11-22). **다음 빌드부터 적용될 설정**이며, 기존에 만든 EXE나 업로드한 빌드의 아이콘은 바뀌지 않습니다. 새 빌드 후 Windows에서 실제 아이콘을 확인합니다.
 - 결과: `Builds/Release/KnockBox_버전_Windows/`(실행 파일 `KnockBox.exe`)와 같은 이름의 `.zip`. 같은 버전으로 다시 만들면 그 폴더·ZIP을 지우고 새로 만듭니다.
 - 개발 빌드와 다른 점: 디버그 단축키(O/P 즉사, K/L 결과 공간 등)·자동 진행 인수·화면의 Development Build 표시가 빠지고, 게임 폴더에 온라인 입력 기록·예측 진단 CSV를 남기지 않습니다. 배포하지 않는 `*_BurstDebugInformation_DoNotShip` 폴더는 지웁니다.
-- 외부 자료 고지(`Paperlogy_OFL.txt`, `HSJiptokki_NOTICE.txt`, `Box2D_MIT.txt`)를 빌드 안 `Licenses/`에 넣습니다. 고지 원본은 [docs/licenses](../licenses/ASSET_RIGHTS.md)에 있고, 파일이 없으면 빌드가 실패합니다.
+- 외부 자료 고지(`Paperlogy_OFL.txt`, `HSJiptokki_NOTICE.txt`, `Box2D_MIT.txt`, `GameAudio_NOTICE.txt`)를 빌드 안 `Licenses/`에 넣습니다. 고지 원본은 [docs/licenses](../licenses/ASSET_RIGHTS.md)에 있고, 파일이 없으면 빌드가 실패합니다.
 - 온라인은 같은 버전의 배포용 빌드끼리 접속합니다. 개발 빌드와 섞어 시험하지 않습니다.
 - 제출 전 다른 PC에서 ZIP을 모두 풀고 실행해 메인·연습·닉네임·온라인을 직접 확인합니다.
 - STOVE 쪽 절차(STOVE Studio 가입·그룹·프로젝트·상품 등록 → 빌드 관리에서 업로드 → STOVE PC 클라이언트의 스튜디오 테스트)는 STOVE 개발자 문서를 따릅니다. 데모에 STOVE PC SDK 연동이 필수인지는 STOVE에 확인합니다(현재 프로젝트에는 연동하지 않음).

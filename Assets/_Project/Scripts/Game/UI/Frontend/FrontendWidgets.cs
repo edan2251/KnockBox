@@ -52,6 +52,7 @@ namespace Knockbox.Game.UI
             var image = Image(parent, name, bounds, fill);
             image.raycastTarget = true;
             var b = image.gameObject.AddComponent<Button>();
+            FrontendButtonAudio.Bind(b, Sfx.UiConfirm);
             b.targetGraphic = image;
             image.gameObject.AddComponent<FrontendButtonMotion>();
             var colors = b.colors;

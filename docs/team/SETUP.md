@@ -10,6 +10,8 @@
 4. [Main 씬](../../Assets/_Project/Scenes/Main.unity)을 엽니다. Play를 눌러 메인 화면과 연습 모드를 확인합니다. 실제 확인할 항목은 [플레이 검수 안내](PLAYTEST.md)에 있습니다.
 5. 맵을 만들 때는 [MapAuthoring 씬](../../Assets/_Project/Scenes/MapAuthoring.unity)을 사용합니다. 저장·등록·시험 순서는 [팀 작업 안내](TEAM_WORKFLOW.md)를 따릅니다.
 
+채택 음악을 모두 들으려면 *Dark Sci Fi*의 메뉴·전투 원본 두 개를 제작자에게 받아 한 번 준비합니다. [음원 가져오기](../licenses/ASSET_RIGHTS.md#game-audio)
+
 처음 여는 PC에서는 `Library`가 새로 만들어져 시간이 걸릴 수 있습니다. 이관 당시 PC의 실행 결과가 새 PC에서도 그대로 보장되는 것은 아닙니다. 컴파일 오류가 나면 Unity 버전, 빠진 파일, Console의 첫 오류부터 확인하고 원문을 개발자에게 전달하세요.
 
 ## 작업에 필요한 안내

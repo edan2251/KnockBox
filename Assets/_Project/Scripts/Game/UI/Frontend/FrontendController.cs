@@ -1,4 +1,5 @@
 using Knockbox.Game.Online;
+using Knockbox.Presentation;
 using Knockbox.Simulation;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -14,6 +15,11 @@ namespace Knockbox.Game.UI
         [SerializeField] MatchPresenter presenter;
         [SerializeField] OnlineMatch online;
         [SerializeField] OnlineLobby lobby;
+        MusicScene scoreScene = MusicScene.Menu;
+        bool peerPresent, readySpace;
+        int lastReadyMask;
+        int arenaBuildBeat = -1;
+        string lastRoomError;
         bool joinEntry, createEntry, joinQueued;
         int submittedRound=-1, lastPicker=-1, lastPickedAt=-1;
         int shownSlot=-1;
@@ -64,6 +70,7 @@ namespace Knockbox.Game.UI
             if (View != null && View.IsAuthored) View.BindAuthored(runner,presenter);
             else if(gameObject.scene.name=="Main") throw new System.InvalidOperationException("Main requires an authored FrontendView reference.");
             else { View=gameObject.AddComponent<FrontendView>(); View.Build(runner,presenter); }
+            View.BindButtonSounds();
             View.CreateRoom+=()=>{joinEntry=false;createEntry=true;lobby.CreateRoom();LeaveSpaceForRoom(FrontendView.SpaceExit.Room);};
             View.OpenJoin+=()=>{joinEntry=true;createEntry=false;};
             View.JoinRoom+=Join;
@@ -79,9 +86,9 @@ namespace Knockbox.Game.UI
             View.CopyCode+=()=>GUIUtility.systemCopyBuffer=lobby.RoomCode;
             View.CardClicked+=Choose;
             View.Rematch+=ReadyForRematch;
-            online.ReturnedToSoloLobby+=()=>peerLeftAt=Time.unscaledTime;
+            online.ReturnedToSoloLobby+=()=>{peerLeftAt=Time.unscaledTime;presenter.SfxPlayer.Play(Sfx.UiBack, .5f);};
             runner.PointerOverFrontendButton=()=>View.PointerOverPodiumButton() || View.PointerOverEscapeMenu();
-            practice=new PracticeSession(runner);
+            practice=new PracticeSession(runner, presenter.SfxPlayer);
             View.Surrender+=()=>{if(online.Active)online.RequestMatchCommand(MatchCommand.Surrender);else runner.RequestMatchCommand(MatchCommand.Surrender);};
             View.LeaveMatch+=()=>{if(online.Active)online.RequestMatchCommand(MatchCommand.Leave);else lobby.CancelAndOpen();};
             View.Quit+=QuitGame;
@@ -113,7 +120,12 @@ namespace Knockbox.Game.UI
         {
             if(joinQueued || lobby.Busy || online.Active || View.SpaceExiting) return;
             lobby.JoinCode=View.CodeInput.text;
-            if(!string.IsNullOrWhiteSpace(lobby.JoinCode)) LeaveSpaceForRoom(FrontendView.SpaceExit.Join);
+            if (!string.IsNullOrWhiteSpace(lobby.JoinCode))
+            {
+                presenter.SfxPlayer.Play(Sfx.UiConfirm, .45f);
+                LeaveSpaceForRoom(FrontendView.SpaceExit.Join);
+            }
+            else presenter.SfxPlayer.Play(Sfx.UiError, .5f);
             // 참가는 접속 직후 월드가 교체된다. 방 만들기처럼 도약·낙하를 끝까지 보여준 다음 요청한다.
             joinQueued=View.CurrentSpaceExit==FrontendView.SpaceExit.Join;
             if(!joinQueued) lobby.Join();
@@ -253,6 +265,8 @@ namespace Knockbox.Game.UI
             optionsOpen=false;
         }
 
+        void OnApplicationQuit() => options?.FlushSave();
+
         /// <summary>접근성 재생: 미리보기 장면의 선수 자리에 KO와 같은 화면 효과를 지금 단계로 한 번(그림·소리만).</summary>
         void PlayOptionsPreview()
         {
@@ -348,6 +362,7 @@ namespace Knockbox.Game.UI
             if(submittedRound==runner.FrontendWorld.State.Match.Round)return;
             if(runner.RequestCardSelection(runner.LocalPlayerSlot,index))
             {
+                presenter.SfxPlayer.Play(Sfx.CardTouch, .55f);
                 submittedRound=runner.FrontendWorld.State.Match.Round;
                 View.CanChoose=false;
                 View.BeginCardFeedback(index);
@@ -362,6 +377,33 @@ namespace Knockbox.Game.UI
             presenter.BeginFreeSpaceExit();
             joinEntry = createEntry = false;
             lobby.CancelAndOpen();
+        }
+
+        // 기존 카드 패널과 모놀리스(Hidden)가 같은 확정 단계의 음악을 사용한다.
+        void UpdateScore(FrontendScreen screen, in MatchState match, in MatchParams timing)
+        {
+            bool countdown = screen == FrontendScreen.Hidden && match.Phase == MatchPhase.Countdown;
+            bool countIn = countdown && CardCollectionRules.HasCountIn(timing);
+            if (screen == FrontendScreen.Cards || (screen == FrontendScreen.Hidden && match.Phase == MatchPhase.SetPick))
+                scoreScene = MusicScene.Cards;
+            else if (screen == FrontendScreen.Hidden && match.Phase != MatchPhase.Practice)
+            {
+                bool go = countIn && match.PhaseTick >= timing.CountdownForRound(match.Round) - CardCollectionRules.GoTicks;
+                if ((!countdown && match.Phase != MatchPhase.RoundTransition) || go) scoreScene = MusicScene.Battle;
+            }
+            else if (screen != FrontendScreen.Versus) scoreScene = MusicScene.Menu;
+            presenter.Music?.SetScene(scoreScene);
+
+            int beat = -1;
+            if (countIn)
+            {
+                int elapsed = match.PhaseTick - (match.Round == 1 ? View.IntroRevealTick : 0);
+                beat = elapsed < 0 ? -1 : elapsed < CardCollectionRules.RebuildTicks ? 0 : 1;
+                int sinceBeat = beat == 1 ? elapsed - CardCollectionRules.RebuildTicks : elapsed;
+                if (beat >= 0 && beat != arenaBuildBeat && sinceBeat < 12)
+                    presenter.SfxPlayer.Play(beat == 0 ? Sfx.StageRise : Sfx.StageStop, .4f);
+            }
+            arenaBuildBeat = beat;
         }
 
         void Update()
@@ -387,6 +429,8 @@ namespace Knockbox.Game.UI
             if (runner.IsAuthoringRehearsal && runner.World.InLobby && !runner.IsReadyToggled(1))
                 runner.ToggleReady(1);
 #endif
+            if (escape && (battleMenu || roomLobby || View.Screen == FrontendScreen.Podium || optionsOpen || joinEntry || createEntry || View.StartMenuOpen || practice.Active))
+                presenter.SfxPlayer.Play(Sfx.UiBack, .45f);
             if(escape && battleMenu) View.SetEscapeMenu(!View.EscapeMenuOpen);
             else if(escape && View.Screen==FrontendScreen.Podium && !online.Ended)
                 LeaveFreeSpace();
@@ -439,12 +483,14 @@ namespace Knockbox.Game.UI
             else if(m.Phase==MatchPhase.SetPick) desired=MonolithPick?FrontendScreen.Hidden:FrontendScreen.Cards;
             else if(m.Phase==MatchPhase.MatchEnd) desired=runner.FrontendWorld.InResultsSpace?FrontendScreen.Podium:FrontendScreen.Result;
             else desired=FrontendScreen.Hidden;
+            UpdateScore(desired, m, runner.FrontendWorld.Config.Match);
             // Binding the authored prefab opens Main before a direct trial starts. Compare with what is actually visible.
             if(desired!=View.Screen)
             {
                 View.Show(desired);
                 if(desired!=FrontendScreen.Cards)submittedRound=-1;
-                if(desired==FrontendScreen.Versus||desired==FrontendScreen.Cards)presenter.SfxPlayer.Play(Presentation.Sfx.Dash,.25f,1.3f);
+                if (desired == FrontendScreen.Cards) presenter.SfxPlayer.Play(Sfx.CardLight, .55f);
+                if (desired == FrontendScreen.Ended) presenter.SfxPlayer.Play(Sfx.UiError, .55f);
             }
             runner.MenuInputBlocked=View.EscapeInputBlocked || online.DeparturePending || online.PeerDeparture || (!(online.Active||lobby.Reopening)&&lobby.IsOpen);
             // 메인 화면 공간에서 방을 만들거나 참가하는 동안은 예전 방 패널을 띄우지 않는다(오류가 나면 이유를 보여 준다).
@@ -484,7 +530,8 @@ namespace Knockbox.Game.UI
             // 획득 효과음은 기존 카드 화면과 모놀리스 무대가 같은 확정 시점을 쓴다.
             if(desired==FrontendScreen.Cards||(m.Phase==MatchPhase.SetPick&&MonolithPick))
             {
-                if(m.PickedAt>=0&&(m.PickedAt!=lastPickedAt||m.Picker!=lastPicker))presenter.SfxPlayer.Play(Presentation.Sfx.Grab,.5f,1.25f);
+                if (desired == FrontendScreen.Cards && m.PickedAt >= 0 && (m.PickedAt != lastPickedAt || m.Picker != lastPicker))
+                    presenter.SfxPlayer.Play(Sfx.CardAbsorb, .6f);
                 lastPickedAt=m.PickedAt;lastPicker=m.Picker;
             }
             else {lastPickedAt=-1;lastPicker=-1;}
@@ -496,6 +543,18 @@ namespace Knockbox.Game.UI
             var confirmed=runner.FrontendWorld.State;
             bool ready0=slot==0?localReady:(confirmed.Fighter0.PrevButtons&SimWorld.ReadyButton)!=0;
             bool ready1=slot==1?localReady:(confirmed.Fighter1.PrevButtons&SimWorld.ReadyButton)!=0;
+            bool hasPeer = lobbyScreen && session != null && session.State == SessionState.Running;
+            if (hasPeer && !peerPresent) presenter.SfxPlayer.Play(Sfx.PeerEnter, .45f);
+            peerPresent = hasPeer;
+            bool showReady = lobbyScreen || podium;
+            int mask = (ready0 ? 1 : 0) | (ready1 ? 2 : 0);
+            if (showReady && readySpace && mask != lastReadyMask)
+                presenter.SfxPlayer.Play((mask & ~lastReadyMask) != 0 ? Sfx.Ready : Sfx.UiBack, .5f);
+            readySpace = showReady;
+            lastReadyMask = mask;
+            string error = !lobby.Busy && !online.Active && lobby.IsOpen ? lobby.StatusMessage : "";
+            if (!string.IsNullOrEmpty(error) && error != lastRoomError) presenter.SfxPlayer.Play(Sfx.UiError, .5f);
+            lastRoomError = error;
             if(lobbyScreen)
             {
                 View.Lobby(soloLobby,localReady);

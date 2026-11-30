@@ -40,7 +40,7 @@ namespace Knockbox.EditorTools
         }
 
         public const string ReleaseFolder = "Builds/Release";
-        static readonly string[] ReleaseNotices = { "docs/licenses/Paperlogy_OFL.txt", "docs/licenses/HSJiptokki_NOTICE.txt", "docs/licenses/Box2D_MIT.txt" };
+        static readonly string[] ReleaseNotices = { "docs/licenses/Paperlogy_OFL.txt", "docs/licenses/HSJiptokki_NOTICE.txt", "docs/licenses/Box2D_MIT.txt", "docs/licenses/GameAudio_NOTICE.txt" };
 
         /// <summary>
         /// 배포용 Windows 빌드(2026-11-21, STOVE 데모 제출용): 개발 빌드가 아니라 디버그 단축키·개발 표시·진단 기록이 빠진다.

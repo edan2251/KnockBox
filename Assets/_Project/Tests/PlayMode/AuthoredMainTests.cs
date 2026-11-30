@@ -206,6 +206,20 @@ namespace Knockbox.Tests.PlayMode
             var lobby=runner.GetComponent<OnlineLobby>();
             lobby.StartPractice();yield return null;yield return null;
             Assert.IsFalse(lobby.IsOpen,"연습 중");
+            yield return PressEscape();
+            Assert.IsTrue(lobby.IsOpen,"연습 중 Esc는 메인 화면으로");
+            Assert.AreEqual(FrontendScreen.Main,View.Screen);
+            Assert.Zero(runner.GetComponent<MatchPresenter>().AudioOutput.EscapeMenuFocus);
+            yield return PressEscape();
+            Assert.IsTrue(lobby.IsOpen,"메인 화면의 Esc는 방금 나온 연습으로 되돌아가지 않는다");
+            Assert.AreEqual(FrontendScreen.Main,View.Screen);
+            Assert.IsFalse(runner.Running,"연습은 멈춘 채");
+            yield return PressEscape();
+            Assert.IsTrue(lobby.IsOpen,"몇 번 눌러도 메인 화면");
+        }
+
+        static IEnumerator PressEscape()
+        {
             // 프로젝트 입력 설정은 Game 창에 초점이 있을 때만 키보드를 받는다. 검사 동안만 두 값을 바꿔 초점과 상관없이 Esc가 들어가게 하고 끝나면 되돌린다.
             // (설정 물체를 바꿔 끼우면 입력 시스템이 원래 물체를 지운다. 값만 바꾼다.)
             var settings=InputSystem.settings;
@@ -216,20 +230,8 @@ namespace Knockbox.Tests.PlayMode
             try
             {
                 keyboard.MakeCurrent();
-                IEnumerator PressEscape()
-                {
-                    InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.Escape));yield return null;
-                    InputSystem.QueueStateEvent(keyboard,new KeyboardState());yield return null;yield return null;
-                }
-                yield return PressEscape();
-                Assert.IsTrue(lobby.IsOpen,"연습 중 Esc는 메인 화면으로");
-                Assert.AreEqual(FrontendScreen.Main,View.Screen);
-                yield return PressEscape();
-                Assert.IsTrue(lobby.IsOpen,"메인 화면의 Esc는 방금 나온 연습으로 되돌아가지 않는다");
-                Assert.AreEqual(FrontendScreen.Main,View.Screen);
-                Assert.IsFalse(runner.Running,"연습은 멈춘 채");
-                yield return PressEscape();
-                Assert.IsTrue(lobby.IsOpen,"몇 번 눌러도 메인 화면");
+                InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.Escape));yield return null;
+                InputSystem.QueueStateEvent(keyboard,new KeyboardState());yield return null;yield return null;
             }
             finally
             {
@@ -365,6 +367,9 @@ namespace Knockbox.Tests.PlayMode
             CaptureEvidence("well-before-contact");
 
             // 실제 우물 맵의 오른쪽 벽을 뚫고 경계에 닿게 한다.
+            bool playedWallBreak = false;
+            void RecordWallBreak(AudioClip clip, float gain, float pitch) { if (clip.name == "wallBreak") playedWallBreak = true; }
+            presenter.SfxPlayer.Played += RecordWallBreak;
             var thrown = runner.World.State.Fighter0;
             thrown.Position = new Vec2(well.HalfWidth - 1f - config.HalfBody - .6f, 1f);
             thrown.Velocity = new Vec2(config.Combat.Grab.ThrowSpeed, 0f);
@@ -391,6 +396,8 @@ namespace Knockbox.Tests.PlayMode
                 }
             }
             Assert.IsTrue(broke && contacted, "외벽이 깨지고 P1이 경계에 닿는다");
+            presenter.SfxPlayer.Played -= RecordWallBreak;
+            Assert.IsTrue(playedWallBreak, "벽이 실제로 깨진 충돌에서 파괴음이 재생된다");
 
             // 처음의 사건 파동이 바깥 구간에서 지나간 뒤에 국소 색만 비교한다.
             AdvanceWithPresentation(presenter, 8);
@@ -668,6 +675,189 @@ namespace Knockbox.Tests.PlayMode
             Assert.IsNull(presenter.Fighter(picker).LookTarget);Assert.AreEqual(0,presenter.Fighter(picker).StageBreath);
             LogAssert.NoUnexpectedReceived();
         }
+        [UnityTest]
+        public IEnumerator ActualMain_GrabMissThenCatchAndThrowPlayTheirOwnSounds()
+        {
+            yield return Load();
+            runner.GetComponent<OnlineLobby>().StartPractice();
+            var arena = ArenaFiles.LoadByName(MatchRunner.BrawlArenaName);
+            var config = runner.World.Config;
+            var available = runner.PrepareMatchArenas(config);
+            var arenas = new[] { arena }.Concat(available.Skip(SimState.RotationCount(config, available))).ToArray();
+            float floor = arena.SpawnFoot0.Y + config.HalfBody;
+            runner.Begin(config, arenas, SimState.CreateRound(config, arena, 1,
+                new Vec2(-2, floor), new Vec2(4, floor), MatchPhase.Fighting));
+            Idle();
+            runner.InputDelayTicks = 0;
+            var release = new InputFrame(0, 0, InputButtons.None, AimDirections.Encode(0));
+            var frames = Enumerable.Repeat(release, 110).ToArray();
+            var grab = new InputFrame(0, 0, InputButtons.Grab, AimDirections.Encode(0));
+            for (int i = 0; i < 3; i++) frames[i] = frames[70 + i] = grab;
+            frames[99] = grab; // 잡힌 뒤 다시 좌클릭하면 던진다.
+            runner.Player1Input = new FrameArrayInputSource(frames);
+            runner.Player2Input = new IdleInputSource();
+            var presenter = runner.GetComponent<MatchPresenter>();
+            var clips = new System.Collections.Generic.List<string>();
+            void Record(AudioClip clip, float gain, float pitch) => clips.Add(clip.name);
+            presenter.SfxPlayer.Played += Record;
+            try
+            {
+                AdvanceWithPresentation(presenter, 1);
+                Assert.AreEqual(ActionState.GripReady, runner.World.State.Fighter0.Action);
+                AdvanceWithPresentation(presenter, 3);
+                Assert.AreEqual(ActionState.Grab, runner.World.State.Fighter0.Action);
+                AdvanceWithPresentation(presenter, 61);
+                CollectionAssert.DoesNotContain(clips, "grab", "상대가 닿지 않은 잡기");
+                yield return null;
+                runner.World.State.Fighter1.Position = runner.World.State.Fighter0.Position + new Vec2(1.1f, 0);
+                AdvanceWithPresentation(presenter, 30);
+                Assert.AreEqual(ActionState.Holding, runner.World.State.Fighter0.Action);
+                Assert.AreEqual(1, clips.Count(c => c == "grab"));
+                AdvanceWithPresentation(presenter, 12);
+                Assert.AreEqual(1, clips.Count(c => c == "throw"));
+
+                yield return new WaitForSecondsRealtime(.2f);
+                clips.Clear();
+                presenter.PresentDisplayEvent(new SimEvent(runner.World.State.Tick, SimEventType.TerrainBump,
+                    0, runner.World.State.Fighter0.Position, new Vec2(-1, 0), 12f));
+                CollectionAssert.AreEqual(new[] { "guard" }, clips, "일반 벽 접촉에는 접촉음만 재생한다");
+            }
+            finally { presenter.SfxPlayer.Played -= Record; }
+        }
+
+        [UnityTest]
+        public IEnumerator ActualMain_IndependentAudioControlsAndMonolithKeepBattleClock()
+        {
+            yield return Load();
+            using var pointer = PlayModeSceneScope.SuspendPointerInput();
+            var presenter = runner.GetComponent<MatchPresenter>();
+            ButtonAt("Main_and_lobby/Menu/Options").onClick.Invoke();
+            yield return new WaitForSecondsRealtime(.7f);
+            var settings = new GameSettings();
+            var original = (OptionsSession)typeof(FrontendController).GetField("options", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(controller);
+            var content = View.Stage.Find("Main_and_lobby/Options_panel/List/Content");
+            var fxInput = content.Find("Row_volume/Value").GetComponent<InputField>();
+            var musicInput = content.Find("Row_music/Value").GetComponent<InputField>();
+            // 같은 프레임에 시험 세션을 분리해 사용자의 PlayerPrefs를 쓰지 않는다.
+            View.BindOptionsSession(new OptionsSession(settings, presenter));
+            float recordedGain = -1f;
+            void RecordGain(AudioClip clip, float gain, float pitch) => recordedGain = gain;
+            presenter.SfxPlayer.Played += RecordGain;
+            try
+            {
+                var voices = presenter.Music.GetComponents<AudioSource>();
+                musicInput.onEndEdit.Invoke("100");
+                var menuVoice = voices.First(v => v.clip && v.isPlaying && v.volume > 0f);
+                float fullMusic = menuVoice.volume;
+                fxInput.onEndEdit.Invoke("50"); musicInput.onEndEdit.Invoke("50");
+                Assert.That(menuVoice.volume, Is.EqualTo(.2f * fullMusic).Within(.00001f));
+                Assert.IsTrue(voices.Where(v => v.priority == 128).All(v => Mathf.Abs(v.volume - .2f) < .00001f));
+                fxInput.onEndEdit.Invoke("0");
+                musicInput.onEndEdit.Invoke("73");
+                Assert.AreEqual(0, settings.Volume);
+                Assert.AreEqual(.73f, settings.MusicVolume, .001f);
+                Assert.IsTrue(voices.Any(v => v.clip && v.isPlaying && v.volume > 0f), "효과음 0에서도 메뉴 음악을 들을 수 있다");
+                Assert.IsTrue(voices.Where(v => v.priority == 128).All(v => v.volume == 0f));
+                Assert.IsTrue(presenter.SfxPlayer.Play(Sfx.UiError, .5f));
+                Assert.AreEqual(0f, recordedGain, "녹화용 재생 알림에도 음소거를 반영한다");
+                fxInput.onEndEdit.Invoke("61");
+                musicInput.onEndEdit.Invoke("0");
+                Assert.IsTrue(voices.Where(v => v.clip).All(v => v.volume == 0f));
+                float fxGain = GameSettings.GainAtVolume(.61f);
+                Assert.IsTrue(voices.Where(v => v.priority == 128).All(v => Mathf.Abs(v.volume - fxGain) < .001f));
+                Assert.IsTrue(presenter.SfxPlayer.Play(Sfx.FragPick, .4f));
+                Assert.AreEqual(.4f * SfxMaster.Gain * fxGain, recordedGain, .0001f);
+                presenter.PresentDisplayEvent(new SimEvent { Type = SimEventType.Jump, Fighter = 0 });
+                Assert.AreEqual(.63f * SfxMaster.Gain * fxGain, recordedGain, .0001f);
+            }
+            finally
+            {
+                presenter.SfxPlayer.Played -= RecordGain;
+                View.BindOptionsSession(original);
+            }
+            settings.ResetSound();
+            settings.ApplyEffects(presenter);
+            View.Stage.Find("Menu_esc_back").GetComponent<Button>().onClick.Invoke();
+            yield return null;
+            ButtonAt("Main_and_lobby/Menu/Practice").onClick.Invoke();
+            Idle(); yield return null;
+            Until(MatchPhase.Fighting);
+            yield return null; yield return new WaitForSecondsRealtime(.75f);
+            var music = presenter.Music.GetComponents<AudioSource>();
+            var action = music.Single(v => v.clip && v.clip.name == "SingularityAction" && v.isPlaying);
+            var calm = music.Single(v => v.clip && v.clip.name == "SingularityCalm" && v.isPlaying);
+            Assert.Greater(action.volume, 0f);
+            Assert.AreEqual(0f, calm.volume);
+            int before = action.timeSamples;
+            for (int round = 0; round < 2; round++)
+            {
+                Until(MatchPhase.Fighting);
+                runner.World.State.Fighter0.Health = 0;
+                runner.StepOnce();
+                Until(round == 0 ? MatchPhase.RoundTransition : MatchPhase.SetPick);
+            }
+            yield return null; yield return new WaitForSecondsRealtime(.7f);
+            Assert.AreEqual(0f, action.volume);
+            Assert.Greater(calm.volume, 0f);
+            Assert.Greater(action.timeSamples, before, "무음인 전투 편곡도 카드 선택 중 진행한다");
+            Assert.That(Mathf.Abs(action.timeSamples - calm.timeSamples), Is.LessThan(2048), "같은 DSP 시점에 시작한 두 편곡");
+            int onCard = action.timeSamples;
+            for (int i = 0; i < 200; i++) runner.StepOnce();
+            controller.ChooseCard(0);
+            Until(MatchPhase.Fighting);
+            yield return null; yield return new WaitForSecondsRealtime(.6f);
+            Assert.Greater(action.volume, 0f);
+            Assert.AreEqual(0f, calm.volume);
+            Assert.Greater(action.timeSamples, onCard, "전투 재개 때 음악이 처음으로 되감기지 않는다");
+        }
+
+        [UnityTest]
+        public IEnumerator ActualMain_MenuIntroLoopsAndNextDuelUsesDarkCombat()
+        {
+            yield return Load();
+            using var pointer = PlayModeSceneScope.SuspendPointerInput();
+            var introClip = Resources.Load<AudioClip>("KnockboxMusic/DarkMenuIntro");
+            if (!introClip) Assert.Ignore("Dark Sci Fi 원본을 준비한 PC에서 검사한다.");
+            var voices = runner.GetComponent<MatchPresenter>().Music.GetComponents<AudioSource>();
+            var intro = voices.Single(v => v.clip == introClip);
+            var loop = voices.Single(v => v.clip && v.clip.name == "DarkMenuLoop");
+            Assert.IsFalse(intro.loop);
+            Assert.IsTrue(loop.loop);
+            Assert.AreEqual(512000, introClip.samples);
+            Assert.AreEqual(2560000, loop.clip.samples);
+            yield return new WaitForSecondsRealtime(introClip.length + .5f);
+            Assert.IsFalse(intro.isPlaying);
+            Assert.IsTrue(loop.isPlaying);
+            Assert.Greater(loop.timeSamples, 0);
+            loop.timeSamples = loop.clip.samples - loop.clip.frequency / 5;
+            yield return new WaitForSecondsRealtime(.5f);
+            Assert.Less(loop.timeSamples, loop.clip.frequency * 2, "메뉴 본문은 도입 없이 반복한다");
+            for (int match = 0; match < 2; match++)
+            {
+                ButtonAt("Main_and_lobby/Menu/Practice").onClick.Invoke();
+                Idle(); yield return null;
+                Until(MatchPhase.Fighting);
+                yield return null; yield return new WaitForSecondsRealtime(.7f);
+                string expected = match == 0 ? "SingularityAction" : "DarkCombat";
+                var combat = voices.Single(v => v.clip && v.clip.name == expected && v.isPlaying);
+                Assert.IsTrue(combat.loop);
+                if (match == 0)
+                {
+                    runner.GetComponent<OnlineLobby>().CancelAndOpen();
+                    yield return null; yield return new WaitForSecondsRealtime(.7f);
+                    Assert.AreEqual(FrontendScreen.Main, View.Screen);
+                }
+                else
+                {
+                    Assert.AreEqual(6912000, combat.clip.samples);
+                    combat.timeSamples = combat.clip.samples - combat.clip.frequency / 5;
+                    yield return new WaitForSecondsRealtime(.5f);
+                    Assert.IsTrue(combat.isPlaying);
+                    Assert.Less(combat.timeSamples, combat.clip.frequency * 2);
+                }
+            }
+        }
+
         /// <summary>메인 메뉴 두 쪽(2026-11-16 CP3): 게임 시작·옵션·게임 종료 → 게임 시작 → 방 만들기·코드로 참가·연습·뒤로.</summary>
         [UnityTest]
         public IEnumerator ActualMain_MenuPages_StartOpensRoomChoicesAndBackReturns()
@@ -686,6 +876,81 @@ namespace Knockbox.Tests.PlayMode
             Assert.IsFalse(View.StartMenuOpen);Assert.IsTrue(start.gameObject.activeInHierarchy);
             LogAssert.NoUnexpectedReceived();
         }
+        [UnityTest]
+        public IEnumerator ActualMain_BorderlessDisplayAppliesAndReverts()
+        {
+            yield return Load();
+            using var pointer = PlayModeSceneScope.SuspendPointerInput();
+            ButtonAt("Main_and_lobby/Menu/Options").onClick.Invoke();
+            yield return null;
+            var original = (OptionsSession)typeof(FrontendController).GetField("options", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(controller);
+            var initialMode = Screen.fullScreenMode;
+            int initialWidth = Screen.width, initialHeight = Screen.height;
+            var settings = new GameSettings { DisplayMode = FullScreenMode.Windowed, Width = 1024, Height = 576 };
+            var session = new OptionsSession(settings, null);
+            View.BindOptionsSession(session);
+            var panel = View.Stage.Find("Main_and_lobby/Options_panel");
+            var field = panel.Find("List/Content/Row_mode/Field");
+            int initialLanguage = Localization.Language;
+            try
+            {
+                settings.ApplyDisplay();
+                yield return WaitForDisplayMode(FullScreenMode.Windowed);
+                field.GetComponent<Button>().onClick.Invoke();
+                yield return null;
+                var items = panel.Find("Popover").GetComponentsInChildren<Button>();
+                var labels = items.Select(b => b.transform.Find("Value").GetComponent<Text>().text).ToArray();
+                CollectionAssert.AreEqual(GameSettings.SupportsExclusiveFullscreen
+                    ? new[] { "전체 화면", "테두리 없는 창", "창 모드" } : new[] { "테두리 없는 창", "창 모드" }, labels);
+                Assert.Greater(items[System.Array.IndexOf(labels, "창 모드")].transform.Find("Mark").GetComponent<Image>().color.a, 0f);
+                items[System.Array.IndexOf(labels, "테두리 없는 창")].onClick.Invoke();
+                yield return null;
+                Assert.AreEqual(FullScreenMode.Windowed, settings.DisplayMode);
+                Assert.AreEqual("테두리 없는 창", field.Find("Value").GetComponent<Text>().text);
+                StringAssert.Contains("테두리 없는 창", panel.Find("Apply_bar/Info").GetComponent<Text>().text);
+                panel.Find("Apply_bar/Apply").GetComponent<Button>().onClick.Invoke();
+                Assert.AreEqual(FullScreenMode.FullScreenWindow, settings.DisplayMode);
+                yield return WaitForDisplayMode(FullScreenMode.FullScreenWindow);
+                Assert.IsTrue(session.Confirming);
+                panel.Find("Apply_bar/Cancel").GetComponent<Button>().onClick.Invoke();
+                yield return WaitForDisplayMode(FullScreenMode.Windowed);
+                Assert.AreEqual(FullScreenMode.Windowed, settings.DisplayMode);
+                Assert.IsFalse(session.Confirming);
+                Assert.AreEqual("창 모드", field.Find("Value").GetComponent<Text>().text);
+
+                if (GameSettings.SupportsExclusiveFullscreen)
+                {
+                    session.ChooseSize(GameSettings.NativeSize);
+                    session.ChooseDisplayMode(FullScreenMode.ExclusiveFullScreen);
+                    session.ApplyDisplay();
+                    yield return WaitForDisplayMode(FullScreenMode.ExclusiveFullScreen);
+                    session.Revert();
+                    yield return WaitForDisplayMode(FullScreenMode.Windowed);
+                }
+
+                Localization.SetLanguage(System.Array.IndexOf(Localization.Codes(), "zh-Hans"));
+                field.GetComponent<Button>().onClick.Invoke();
+                var translated = panel.Find("Popover").GetComponentsInChildren<Text>().Single(t => t.text == "无边框窗口");
+                Assert.AreSame(Resources.Load<Font>(Localization.Current.TextFont), translated.font);
+            }
+            finally
+            {
+                Localization.SetLanguage(initialLanguage);
+                session.Close();
+                View.BindOptionsSession(original);
+                if (!Application.isEditor) Screen.SetResolution(initialWidth, initialHeight, initialMode);
+            }
+        }
+
+        static IEnumerator WaitForDisplayMode(FullScreenMode expected)
+        {
+            yield return null;
+            if (Application.isEditor) yield break;
+            float deadline = Time.realtimeSinceStartup + 5f;
+            while (Screen.fullScreenMode != expected && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.AreEqual(expected, Screen.fullScreenMode);
+        }
+
         /// <summary>
         /// 옵션(2026-11-30 개편): 메인 → 옵션(묶음 목록·조작 안내 없음) → 미리보기 공간이 열리면 메인 카메라는 테두리 크기 텍스처에 그린다.
         /// 해상도 목록을 열면 경기 구도, Esc 한 번은 목록만 닫고, "[Esc] 뒤로"는 메인으로 돌아가 카메라를 화면으로 되돌린다.
@@ -707,6 +972,8 @@ namespace Knockbox.Tests.PlayMode
             Assert.IsNotNull(panel.Find("List/Content/Group_sound/Play"),"소리 묶음의 효과음 재생");
             Assert.IsNotNull(panel.Find("List/Content/Row_volume/Value").GetComponent<InputField>(),"숫자를 눌러 0~100 입력");
             Assert.IsNotNull(panel.Find("List/Content/Row_volume/Gauge/Block_9"),"효과음 10칸");
+            Assert.IsNotNull(panel.Find("List/Content/Row_music/Gauge/Block_9"),"배경음 10칸");
+            Assert.IsNotNull(panel.Find("List/Content/Row_music/Value").GetComponent<InputField>(),"배경음 숫자 입력");
             Assert.IsNull(panel.Find("List/Content/Row_volume/Gauge/Block_10"));
             Assert.AreEqual(0,panel.Find("List/Content/Row_language").GetSiblingIndex(),"언어는 맨 위 별도 항목");
             Assert.IsNull(panel.Find("Controls_guide"),"조작 안내는 옵션에서 뺐다");
@@ -966,12 +1233,29 @@ namespace Knockbox.Tests.PlayMode
                 while(gr.FrontendWorld.State.Match.Phase!=MatchPhase.Fighting&&Time.realtimeSinceStartupAsDouble<until)yield return null;
                 Assert.AreEqual(MatchPhase.Fighting,gr.FrontendWorld.State.Match.Phase);
                 Assert.AreEqual(runner.FrontendWorld.Config.ComputeChecksum(),runner.World.Config.ComputeChecksum(),"이어 간 방장 월드도 합의한 온라인 재대결 설정을 사용한다");
-                View.SetEscapeMenu(true);yield return null;yield return null;
+                var presenter = runner.GetComponent<MatchPresenter>();
+                var output = presenter.AudioOutput;
+                var processedMix = typeof(OutputLimiter).GetField("previousWet", BindingFlags.Instance | BindingFlags.NonPublic);
+                yield return new WaitForSecondsRealtime(.55f);
+                var battleMusic = presenter.Music.GetComponents<AudioSource>()
+                    .Single(s => s.clip && s.clip.name == "SingularityAction" && s.isPlaying);
+                int musicPosition = battleMusic.timeSamples;
+                Assert.Zero(output.EscapeMenuFocus);
+                yield return PressEscape();
+                Assert.IsTrue(View.EscapeMenuOpen);
                 int tick=gr.FrontendWorld.State.Tick;
                 Assert.IsTrue(runner.MenuInputBlocked);Assert.IsFalse(gr.MenuInputBlocked);
                 yield return new WaitForSecondsRealtime(.3f);
                 Assert.Greater(gr.FrontendWorld.State.Tick,tick+5,"온라인 메뉴는 경기 시간을 멈추지 않는다");
-                View.SetEscapeMenu(false);yield return null;yield return null;
+                Assert.AreEqual(1f, output.EscapeMenuFocus);
+                Assert.Greater((float)processedMix.GetValue(output), .5f, "실제 리스너의 오디오 콜백에 메뉴 효과가 적용된다");
+                Assert.Greater(battleMusic.timeSamples, musicPosition, "Esc 메뉴에서도 전투 음악이 이어진다");
+                if (exitingSlot == 0) yield return PressEscape();
+                else View.Stage.Find("Escape_menu/Action_0").GetComponent<Button>().onClick.Invoke();
+                yield return new WaitForSecondsRealtime(.25f);
+                Assert.IsFalse(View.EscapeMenuOpen);
+                Assert.Zero(output.EscapeMenuFocus, "Esc와 계속 버튼 모두 원음을 복원한다");
+                Assert.Zero((float)processedMix.GetValue(output));
                 var leaving=exitingSlot==0?online:gm;
                 Assert.IsTrue(leaving.RequestMatchCommand(MatchCommand.Surrender));
                 until=Time.realtimeSinceStartupAsDouble+10;

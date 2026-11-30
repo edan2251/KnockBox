@@ -13,7 +13,7 @@ namespace Knockbox.Game.UI
         public static void Rumble(MatchPresenter presenter, Vector2 baseCenter, Maps.RewardStageSettings settings)
         {
             presenter.Dust.Burst(baseCenter, 5, 1.8f, 0);
-            presenter.SfxPlayer?.Play(Sfx.HitWeak, .4f, .4f);
+            presenter.SfxPlayer?.Play(Sfx.StageRise, .45f);
             presenter.CameraRig?.AddTrauma(settings.grindShake * 2.5f);
         }
 
@@ -23,7 +23,7 @@ namespace Knockbox.Game.UI
             presenter.Dust.Burst(left, 2, 2.6f * fade, -1);
             presenter.Dust.Burst(right, 2, 2.6f * fade, 1);
             presenter.Fx.Shards(baseCenter + Vector2.up * .15f, Vector2.up, 110f, 2, PaletteAsset.MonolithDefaults.Rim, 7f * fade, .13f, .4f);
-            presenter.SfxPlayer?.Play(Sfx.HitWeak, .3f * fade, .34f + .05f * (beat % 3));
+            // 상승음의 꼬리가 이어지는 동안 박자별 먼지와 흔들림만 갱신한다.
             presenter.CameraRig?.AddTrauma(settings.grindShake * fade);
         }
 
@@ -36,7 +36,7 @@ namespace Knockbox.Game.UI
             var rig = presenter.CameraRig;
             if (rig != null) { rig.AddTrauma(settings.impactShake); rig.Kick(Vector2.down, .14f, .012f, .2f); }
             var sfx = presenter.SfxPlayer;
-            if (sfx != null) { sfx.Play(Sfx.HitStrong, .7f, .5f); sfx.Play(Sfx.Land, .9f, .62f); }
+            if (sfx != null) sfx.Play(Sfx.StageStop, .75f);
         }
     }
 }

@@ -26,9 +26,57 @@ namespace Knockbox.Tests.EditMode
         {
             var settings = new GameSettings();
             Assert.AreEqual(.5f, settings.Volume, 1e-5f, "기본 음량 50");
-            settings.Volume = 1f; settings.ResetSound();
+            Assert.AreEqual(.5f, settings.MusicVolume);
+            var session = new OptionsSession(settings, null);
+            session.SetMusicVolume(0f);
+            Assert.IsFalse(settings.SoundIsDefault);
+            Assert.AreEqual(.5f, settings.Volume);
+            session.SetVolume(1f);
+            Assert.AreEqual(0f, settings.MusicVolume);
+            settings.ResetSound();
+            Assert.AreEqual(.5f, settings.MusicVolume);
             Assert.AreEqual(.5f, settings.Volume, 1e-5f);
             Assert.IsTrue(settings.SoundIsDefault);
+        }
+
+        [Test]
+        public void Volume_MidpointMatchesPreviousTwentyAndCoversFullRange()
+        {
+            Assert.Zero(GameSettings.GainAtVolume(-.1f));
+            Assert.AreEqual(.2f, GameSettings.GainAtVolume(.5f), .000001f);
+            Assert.AreEqual(1f, GameSettings.GainAtVolume(1.1f));
+            for (int i = 1; i <= 100; i++)
+                Assert.Greater(GameSettings.GainAtVolume(i / 100f), GameSettings.GainAtVolume((i - 1) / 100f));
+        }
+
+        [TestCase(0, true, FullScreenMode.Windowed)]
+        [TestCase(1, true, FullScreenMode.FullScreenWindow)]
+        [TestCase(2, true, FullScreenMode.ExclusiveFullScreen)]
+        [TestCase(2, false, FullScreenMode.FullScreenWindow)]
+        [TestCase(99, true, FullScreenMode.FullScreenWindow)]
+        public void DisplayMode_LegacyOptionsAndPlatformFallback(int stored, bool exclusiveAvailable, FullScreenMode expected)
+            => Assert.AreEqual(expected, GameSettings.DecodeDisplayMode(stored, exclusiveAvailable));
+
+        [Test]
+        public void DisplayReset_OffersBorderlessAndRestoresPreviousModeOnTimeout()
+        {
+            var settings = new GameSettings { Width = 1280, Height = 720 };
+            var session = new OptionsSession(settings, null);
+            foreach (var mode in session.DisplayModes)
+            {
+                settings.DisplayMode = mode;
+                session.Open();
+                session.ResetGroup(OptionsGroup.Screen);
+                Assert.AreEqual(FullScreenMode.FullScreenWindow, session.PendingMode);
+                Assert.AreEqual(mode, settings.DisplayMode);
+                session.ApplyDisplay();
+                session.ChooseDisplayMode(FullScreenMode.Windowed);
+                Assert.AreEqual(FullScreenMode.FullScreenWindow, session.PendingMode);
+                Assert.IsTrue(settings.ScreenIsDefault);
+                session.Tick(OptionsSession.ConfirmSeconds);
+                Assert.AreEqual(mode, settings.DisplayMode);
+                Assert.AreEqual(new Vector2Int(1280, 720), settings.DisplaySize);
+            }
         }
 
         [Test]
@@ -49,18 +97,18 @@ namespace Knockbox.Tests.EditMode
         [Test]
         public void Display_PendingApplyThenTimeout_RevertsToPrevious()
         {
-            var settings = new GameSettings { Width = 1920, Height = 1080, Fullscreen = true };
+            var settings = new GameSettings { Width = 1920, Height = 1080, DisplayMode = FullScreenMode.FullScreenWindow };
             var session = new OptionsSession(settings, null);
             Assert.IsFalse(session.HasPending);
             session.ChooseSize(new Vector2Int(1440, 1080));
-            session.ChooseFullscreen(false);
+            session.ChooseDisplayMode(FullScreenMode.Windowed);
             Assert.IsTrue(session.HasPending, "고른 값은 적용 전까지 기다린다");
             Assert.AreEqual(1920, settings.Width, "고르기만 해서는 실제 값이 바뀌지 않는다");
 
             session.ApplyDisplay();
             Assert.IsTrue(session.Confirming);
             Assert.IsFalse(session.HasPending);
-            Assert.AreEqual(1440, settings.Width); Assert.IsFalse(settings.Fullscreen);
+            Assert.AreEqual(1440, settings.Width); Assert.AreEqual(FullScreenMode.Windowed, settings.DisplayMode);
             session.ChooseSize(new Vector2Int(1280, 720));
             Assert.AreEqual(new Vector2Int(1440, 1080), session.PendingSize, "확인 중에는 다른 해상도를 고르지 않는다");
 
@@ -68,14 +116,14 @@ namespace Knockbox.Tests.EditMode
             Assert.IsTrue(session.Confirming);
             session.Tick(.2f);
             Assert.IsFalse(session.Confirming, "유지하지 않으면 시간이 지나 되돌린다");
-            Assert.AreEqual(1920, settings.Width); Assert.AreEqual(1080, settings.Height); Assert.IsTrue(settings.Fullscreen);
+            Assert.AreEqual(1920, settings.Width); Assert.AreEqual(1080, settings.Height); Assert.AreEqual(FullScreenMode.FullScreenWindow, settings.DisplayMode);
             Assert.IsFalse(session.HasPending);
         }
 
         [Test]
         public void Display_CloseWhileConfirming_RevertsAndDropsPending()
         {
-            var settings = new GameSettings { Width = 1920, Height = 1080, Fullscreen = true };
+            var settings = new GameSettings { Width = 1920, Height = 1080, DisplayMode = FullScreenMode.FullScreenWindow };
             var session = new OptionsSession(settings, null);
             session.ChooseSize(new Vector2Int(1440, 1080));
             session.ApplyDisplay();
@@ -108,7 +156,7 @@ namespace Knockbox.Tests.EditMode
             settings.Volume = .4f; settings.FlashLevel = 1;
             Assert.IsTrue(session.GroupChanged(OptionsGroup.Sound));
             Assert.IsTrue(session.GroupChanged(OptionsGroup.Accessibility));
-            session.ChooseFullscreen(false);
+            session.ChooseDisplayMode(FullScreenMode.Windowed);
             Assert.IsTrue(session.GroupChanged(OptionsGroup.Screen), "적용 대기 중인 화면 값도 바뀐 값으로 본다");
             settings.ResetAccessibility(); settings.ResetSound();
             Assert.IsFalse(session.GroupChanged(OptionsGroup.Sound));

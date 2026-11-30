@@ -19,6 +19,37 @@ namespace Knockbox.Presentation
         KO,
         Boundary,
         Snap,
+        CardAbsorb,
+        CardLight,
+        CardSlam,
+        CardTouch,
+        CardWake,
+        Charge1,
+        Charge2,
+        Charge3,
+        FragHit,
+        FragLand,
+        FragPick,
+        FragShatter,
+        FragThrow,
+        Go,
+        Joint,
+        KoScatter,
+        PeerEnter,
+        Prop,
+        Ready,
+        Score,
+        ScoreHook,
+        SetPoint,
+        StageRise,
+        StageStop,
+        UiBack,
+        UiConfirm,
+        UiError,
+        UiFocus,
+        WallBreak,
+        Count,
+        Lunge = Dash, GrabTech = Parry, WallTap = Guard, WallSlam = WallSplat, WallCrack = Snap,
     }
 
     /// <summary>
@@ -31,9 +62,17 @@ namespace Knockbox.Presentation
         const float PitchRange = 0.05f;
 
         readonly AudioSource[] voices = new AudioSource[Voices];
-        readonly int[] lastFrame = new int[24];
+        readonly int[] lastFrame = new int[(int)Sfx.Count];
         SfxLibrary library;
         int nextVoice;
+        float channelVolume = 1f;
+
+        public void SetVolume(float value)
+        {
+            channelVolume = Mathf.Clamp01(value);
+            foreach (var voice in voices)
+                if (voice != null) voice.volume = channelVolume;
+        }
         FxRandom random = new FxRandom(0x5F3759DFu);
 
         public int PlayedThisFrame { get; private set; }
@@ -47,7 +86,8 @@ namespace Knockbox.Presentation
             library = sfxLibrary;
             for (int i = 0; i < Voices; i++)
             {
-                voices[i] = gameObject.AddComponent<AudioSource>();
+                if (voices[i] == null) voices[i] = gameObject.AddComponent<AudioSource>();
+                voices[i].volume = channelVolume;
                 voices[i].playOnAwake = false;
                 voices[i].spatialBlend = 0f;
             }
@@ -65,6 +105,7 @@ namespace Knockbox.Presentation
                 PlayedThisFrame = 0;
             }
             int id = (int)sfx;
+            if ((uint)id >= (uint)lastFrame.Length) return false;
             if (lastFrame[id] == frame)
                 return false;
             lastFrame[id] = frame;
@@ -75,9 +116,9 @@ namespace Knockbox.Presentation
             var voice = voices[nextVoice];
             nextVoice = (nextVoice + 1) % Voices;
             voice.pitch = pitch * (1f + random.Range(-PitchRange, PitchRange));
-            float scaled = volume * SfxMaster.Gain;
+            float scaled = volume * SfxMaster.Gain * SfxMaster.ClipGain(sfx);
             voice.PlayOneShot(clip, scaled);
-            Played?.Invoke(clip, scaled, voice.pitch);
+            Played?.Invoke(clip, scaled * channelVolume, voice.pitch);
             PlayedThisFrame++;
             return true;
         }

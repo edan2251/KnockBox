@@ -53,6 +53,7 @@ namespace Knockbox.Game.UI
                 int index = i;
                 var button = FrontendWidgets.Button(escapeRoot, "Action_" + i, new Rect(0, i * 52, 350, 48),
                     labels[i], Theme, PaletteAsset.Transparent, Theme.white, () => PressEscapeItem(index), 27);
+                if (i == 0) FrontendButtonAudio.Bind(button, Knockbox.Presentation.Sfx.UiBack);
                 button.transition = Selectable.Transition.None;
                 button.GetComponentInChildren<Text>().alignment = TextAnchor.MiddleLeft;
                 var hover = button.gameObject.AddComponent<FrontendHover>();
@@ -99,7 +100,15 @@ namespace Knockbox.Game.UI
 
         void PresentEscapeMenu()
         {
-            if (motionRunner == null || motionRunner.FrontendWorld == null) return;
+            bool hasWorld = motionRunner != null && motionRunner.FrontendWorld != null;
+            float target = EscapeMenuOpen && hasWorld ? 1f : 0f;
+            if (escapeFade != target)
+            {
+                escapeFade = Mathf.MoveTowards(escapeFade, target, Time.unscaledDeltaTime / .14f);
+                if (motionPresenter && motionPresenter.AudioOutput)
+                    motionPresenter.AudioOutput.EscapeMenuFocus = FrontendMotion.Smooth(escapeFade);
+            }
+            if (!hasWorld) return;
             var m = motionRunner.FrontendWorld.State.Match;
             if (escapeRoot == null && !m.Forfeited) return;
             EnsureEscapeMenu();
@@ -110,7 +119,6 @@ namespace Knockbox.Game.UI
                 matchNotice.text = m.Departed ? Localization.T("상대가 나갔습니다 / 기권승") : Localization.F("{0} 항복", motionPresenter.PlayerName(m.ForfeitLoser));
                 matchNotice.color = playerColors[m.RoundWinner];
             }
-            escapeFade = Mathf.MoveTowards(escapeFade, EscapeMenuOpen ? 1 : 0, Time.unscaledDeltaTime / .14f);
             bool visible = escapeFade > .001f;
             escapeRoot.gameObject.SetActive(visible);
             escapeBlocker.gameObject.SetActive(EscapeInputBlocked);
@@ -144,6 +152,13 @@ namespace Knockbox.Game.UI
                     : escapeConfirm == 2 ? "나가기 확인" : "메인으로 나가기");
                 button.GetComponentInChildren<Text>().color = i == escapeHovered ? Color.Lerp(Theme.white, playerColors[localSlot], .6f) : Theme.white;
             }
+        }
+
+        void OnDisable()
+        {
+            if (escapeFade > 0f && motionPresenter && motionPresenter.AudioOutput)
+                motionPresenter.AudioOutput.EscapeMenuFocus = 0f;
+            escapeFade = 0f;
         }
     }
 }

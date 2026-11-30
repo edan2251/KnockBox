@@ -82,9 +82,10 @@ namespace Knockbox.Game.UI
         }
 
         /// <summary>남은 몸의 지금 그려진 위치·회전에 조각을 맞춘다. 몸 상자 숨김·켜고 끄기는 바뀔 때만 한다.</summary>
-        public void PresentBodies(PropView view, in PropState state)
+        public float PresentBodies(PropView view, in PropState state)
         {
             Show();
+            float fallSpeed = 0;
             for (int i = 0; i < bodies.Count; i++)
             {
                 var body = bodies[i];
@@ -93,10 +94,13 @@ namespace Knockbox.Game.UI
                 bool alive = body.Index < state.Count && !state.IsDestroyed(body.Index);
                 if (alive != body.Alive) { body.Alive = alive; body.Root.gameObject.SetActive(alive); }
                 if (!alive) continue;
+                if (bodiesArena.GetProp(bodiesArena.DynamicProp(body.Index)).ScoreSlot > 0)
+                    fallSpeed = Mathf.Max(fallSpeed, -PropState.At(state, body.Index).Velocity.Y);
                 var t = view.BodyTransform(body.Index);
                 body.Root.localPosition = (Vector2)root.InverseTransformPoint(t.position);
                 body.Root.localRotation = Quaternion.Euler(0, 0, t.eulerAngles.z - root.eulerAngles.z);
             }
+            return fallSpeed;
         }
     }
 }

@@ -27,3 +27,32 @@ MonoBehaviour:
   ko: {fileID: 8300000, guid: e4c12c3c391ccdb45b9a4026a8a43ea6, type: 3}
   boundary: {fileID: 8300000, guid: 59a8b38091f0a2a429205c4df149235a, type: 3}
   snap: {fileID: 8300000, guid: 38141821c08e44b4aa782a57723fe4f1, type: 3}
+  cardAbsorb: {fileID: 8300000, guid: 567c45e39b665ad9bd9255936aee568c, type: 3}
+  cardLight: {fileID: 8300000, guid: 4bea4e634ffa5c91b692318107d96af1, type: 3}
+  cardSlam: {fileID: 8300000, guid: e3960b38f0235478b39c0840d594cd0d, type: 3}
+  cardTouch: {fileID: 8300000, guid: 08e695a6558c54e5a46dda0847b24ad6, type: 3}
+  cardWake: {fileID: 8300000, guid: 5b473e39ce6f5b958088eecd444bc5b3, type: 3}
+  charge1: {fileID: 8300000, guid: a0134520c56b5a1f98743518e9be1a3f, type: 3}
+  charge2: {fileID: 8300000, guid: 3c1fb30bdcc151eb8ef6db4b4a9a561a, type: 3}
+  charge3: {fileID: 8300000, guid: 838f5479f58d53ff81a66990ea87c862, type: 3}
+  fragHit: {fileID: 8300000, guid: bc89c65d5ae8569b89835dfdb95bc723, type: 3}
+  fragLand: {fileID: 8300000, guid: 91dff60d275c597d897f22ab68e8b7de, type: 3}
+  fragPick: {fileID: 8300000, guid: 93f5f0a9b9a55c3caaf6c113e671130c, type: 3}
+  fragShatter: {fileID: 8300000, guid: d0b04d76b2ac5cc683bc009b88bd0b2e, type: 3}
+  fragThrow: {fileID: 8300000, guid: 32a8f57c05815dfd825a02eeead68bcf, type: 3}
+  go: {fileID: 8300000, guid: d11086afa980565cba19211c6c7dc302, type: 3}
+  joint: {fileID: 8300000, guid: 12fe3fe915215affbd6dbe7ed69751ea, type: 3}
+  koScatter: {fileID: 8300000, guid: 537da3ef5d1f58d5a23e8289cdc61d57, type: 3}
+  peerEnter: {fileID: 8300000, guid: 48b20127b8d25b6e86126549b2f654bb, type: 3}
+  prop: {fileID: 8300000, guid: e3a5d195248f57708da9080d6c18b76c, type: 3}
+  ready: {fileID: 8300000, guid: 828981a964de5ae19fe7ca7eda2233c8, type: 3}
+  score: {fileID: 8300000, guid: 56d366701c3956b18d4a8b1a364e3243, type: 3}
+  scoreHook: {fileID: 8300000, guid: 37c6aeafd5545ccead218b88011dbba6, type: 3}
+  setPoint: {fileID: 8300000, guid: ce39da714780547b8ffe6a4163bf8f10, type: 3}
+  stageRise: {fileID: 8300000, guid: 65f762570007527e99b70aa8302e04be, type: 3}
+  stageStop: {fileID: 8300000, guid: ef6944b5e42b598a9b16ca7fbddc7ac3, type: 3}
+  uiBack: {fileID: 8300000, guid: 319142eb3ab85c999cbee870b79d8caf, type: 3}
+  uiConfirm: {fileID: 8300000, guid: 1aee167471fc5ecbae469186e669ed2e, type: 3}
+  uiError: {fileID: 8300000, guid: 03312f2b69be5ee1bd7da801dd1f20b6, type: 3}
+  uiFocus: {fileID: 8300000, guid: c1c439d940065d639cc3aeb8270b16af, type: 3}
+  wallBreak: {fileID: 8300000, guid: 8b518a54dd195ee8bd336d6a4caacbad, type: 3}

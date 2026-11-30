@@ -16,7 +16,7 @@ namespace Knockbox.EditorTools
         public const string SfxFolder = "Assets/_Project/Audio/Sfx";
         public const string SfxLibraryPath = "Assets/_Project/Audio/SfxLibrary.asset";
 
-        /// <summary>SfxLibrary 에셋을 만들고 Tools/sfx_synth.py가 만든 WAV를 필드 이름으로 연결한다(새 효과음을 추가할 때).</summary>
+        /// <summary>SfxLibrary 에셋을 만들고 채택된 WAV를 필드 이름으로 연결한다.</summary>
         [MenuItem("Knockbox/Audio/Ensure Sfx Library")]
         public static void EnsureSfxLibrary()
         {

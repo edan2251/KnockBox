@@ -4,8 +4,7 @@ using UnityEngine;
 namespace Knockbox.Game
 {
     /// <summary>
-    /// 기본 옵션(2026-11-16 게임 흐름 CP6, 2026-11-30 옵션 개편): 효과음 음량, 화면 모드·해상도, 언어, 화면 흔들림·번쩍임 단계.
-    /// PlayerPrefs에 저장하고 실행 시 되살린다. 판정·입력·기록과 무관한 화면·소리 설정이다(음악·키 재설정·번역은 후속 범위).
+    /// 효과음·배경음 음량, 화면 모드·해상도, 언어, 화면 흔들림·번쩍임 단계를 PlayerPrefs에 저장한다.
     /// 화면 모드·해상도는 옵션의 적용·확인을 거친 뒤에만 SaveDisplay로 저장한다(OptionsSession).
     /// </summary>
     public sealed class GameSettings
@@ -16,12 +15,19 @@ namespace Knockbox.Game
         public const string DefaultNickname = "wombat";
         public const int NicknameMaxLength = 10;
         string nicknameKey = NicknameKeyForBuild(Application.buildGUID);
-        /// <summary>전체 음량(지금 소리는 효과음뿐). 기본 0.5(2026-11-30 사용자 결정: 100은 너무 큼).</summary>
+        /// <summary>효과음. 예전 저장 키 Volume을 그대로 읽는다.</summary>
         public float Volume = DefaultVolume;
+        public float MusicVolume = DefaultVolume;
         public const float DefaultVolume = .5f;
+        // 기존 선형 눈금 20의 출력이 새 눈금 50이 되도록 한 지수(log(0.2) / log(0.5)).
+        public static float GainAtVolume(float value) => Mathf.Pow(Mathf.Clamp01(value), 2.321928f);
         /// <summary>정리된 닉네임. 비어 있으면 자리 이름(P1/P2)을 쓴다.</summary>
         public string Nickname = DefaultNickname;
-        public bool Fullscreen = true;
+        public const FullScreenMode DefaultDisplayMode = FullScreenMode.FullScreenWindow;
+        public FullScreenMode DisplayMode = DefaultDisplayMode;
+        public static bool SupportsExclusiveFullscreen =>
+            (Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsEditor)
+            && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Vulkan;
         /// <summary>0이면 모니터 기본 해상도.</summary>
         public int Width, Height;
         /// <summary>화면 흔들림·번쩍임 단계: 0 끄기 · 1 하 · 2 중 · 3 상(기본).</summary>
@@ -43,7 +49,8 @@ namespace Knockbox.Game
         {
             nicknameKey = NicknameKeyForBuild(buildGuid),
             Volume = Mathf.Clamp01(PlayerPrefs.GetFloat(Prefix + "Volume", DefaultVolume)),
-            Fullscreen = PlayerPrefs.GetInt(Prefix + "Fullscreen", 1) != 0,
+            MusicVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(Prefix + "MusicVolume", DefaultVolume)),
+            DisplayMode = DecodeDisplayMode(PlayerPrefs.GetInt(Prefix + "Fullscreen", 1), SupportsExclusiveFullscreen),
             Width = PlayerPrefs.GetInt(Prefix + "Width", 0),
             Height = PlayerPrefs.GetInt(Prefix + "Height", 0),
             ShakeLevel = LoadLevel("ShakeLevel", "ReduceShake"),
@@ -60,6 +67,14 @@ namespace Knockbox.Game
         /// <summary>저장된 단계가 있으면 그 값(범위 안으로), 없으면 예전 줄이기 켬 → 하, 끔 → 상.</summary>
         public static int ResolveLevel(int? stored, bool legacyReduce)
             => stored.HasValue ? Mathf.Clamp(stored.Value, 0, MaxLevel) : legacyReduce ? 1 : MaxLevel;
+
+        // 기존 Fullscreen 키 0·1의 실제 창 동작을 보존한다. 새 독점 전체 화면은 2로 저장한다.
+        public static FullScreenMode DecodeDisplayMode(int stored, bool supportsExclusive) => stored switch
+        {
+            0 => FullScreenMode.Windowed,
+            2 when supportsExclusive => FullScreenMode.ExclusiveFullScreen,
+            _ => DefaultDisplayMode
+        };
 
         /// <summary>
         /// 화면에 그대로 써도 되는 닉네임으로 정리한다(입력·저장값·상대가 보낸 값 공통): 글자·숫자·공백과 몇 가지 기호만 남기고
@@ -100,18 +115,19 @@ namespace Knockbox.Game
 
         /// <summary>옵션 전체를 기본값으로(닉네임·언어는 사람이 고른 값이라 그대로). 묶음별 기본값 복원은 아래 메서드.</summary>
         public void ResetToDefaults() { ResetScreen(); ResetSound(); ResetAccessibility(); }
-        /// <summary>화면 묶음 기본값: 전체 화면·모니터 기본 해상도(언어는 묶음 밖 별도 항목이라 그대로).</summary>
-        public void ResetScreen() { Fullscreen = true; Width = Height = 0; }
-        public void ResetSound() => Volume = DefaultVolume;
+        /// <summary>화면 묶음 기본값은 테두리 없는 창과 모니터 기본 해상도다.</summary>
+        public void ResetScreen() { DisplayMode = DefaultDisplayMode; Width = Height = 0; }
+        public void ResetSound() => Volume = MusicVolume = DefaultVolume;
         public void ResetAccessibility() => ShakeLevel = FlashLevel = MaxLevel;
-        public bool ScreenIsDefault => Fullscreen && Width == 0 && Height == 0;
-        public bool SoundIsDefault => Mathf.Approximately(Volume, DefaultVolume);
+        public bool ScreenIsDefault => DisplayMode == DefaultDisplayMode && Width == 0 && Height == 0;
+        public bool SoundIsDefault => Mathf.Approximately(Volume, DefaultVolume) && Mathf.Approximately(MusicVolume, DefaultVolume);
         public bool AccessibilityIsDefault => ShakeLevel == MaxLevel && FlashLevel == MaxLevel;
 
         /// <summary>화면 모드·해상도를 뺀 값을 저장한다(바로 적용되는 옵션).</summary>
         public void Save()
         {
             PlayerPrefs.SetFloat(Prefix + "Volume", Volume);
+            PlayerPrefs.SetFloat(Prefix + "MusicVolume", MusicVolume);
             PlayerPrefs.SetInt(Prefix + "ShakeLevel", ShakeLevel);
             PlayerPrefs.SetInt(Prefix + "FlashLevel", FlashLevel);
             PlayerPrefs.SetString(Prefix + "Language", LanguageCodes[Mathf.Clamp(Language, 0, LanguageCodes.Length - 1)]);
@@ -121,26 +137,29 @@ namespace Knockbox.Game
         /// <summary>화면 모드·해상도 저장(적용 뒤 새 화면을 유지했을 때만).</summary>
         public void SaveDisplay()
         {
-            PlayerPrefs.SetInt(Prefix + "Fullscreen", Fullscreen ? 1 : 0);
+            int mode = DisplayMode switch { FullScreenMode.Windowed => 0, FullScreenMode.ExclusiveFullScreen => 2, _ => 1 };
+            PlayerPrefs.SetInt(Prefix + "Fullscreen", mode);
             PlayerPrefs.SetInt(Prefix + "Width", Width);
             PlayerPrefs.SetInt(Prefix + "Height", Height);
             PlayerPrefs.Save();
         }
 
         /// <summary>
-        /// 실제 적용. 소리는 AudioListener 전체 음량(지금 소리는 효과음뿐), 흔들림은 카메라 흔들림 배율, 번쩍임은 KO 화면 섬광·색수차·빛 번짐.
+        /// 소리는 채널별 음량, 흔들림은 카메라 흔들림 배율, 번쩍임은 KO 화면 섬광·색수차·빛 번짐.
         /// 화면 모드·해상도는 ApplyDisplay.
         /// </summary>
         public void Apply(MatchPresenter presenter)
         {
+            AudioListener.volume = 1f;
             ApplyEffects(presenter);
             ApplyDisplay();
         }
 
         public void ApplyEffects(MatchPresenter presenter)
         {
-            AudioListener.volume = Volume;
             if (presenter == null) return;
+            presenter.SfxPlayer?.SetVolume(GainAtVolume(Volume));
+            presenter.Music?.SetVolume(GainAtVolume(MusicVolume));
             if (presenter.CameraRig != null) presenter.CameraRig.ShakeScale = ShakeScaleOf(ShakeLevel);
             presenter.ShakeLevel = ShakeLevel;
             presenter.FlashLevel = FlashLevel;
@@ -150,14 +169,26 @@ namespace Knockbox.Game
         public void ApplyDisplay()
         {
             if (Application.isEditor) return;
-            var mode = Fullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
-            var size = DisplaySize;
-            Screen.SetResolution(size.x, size.y, mode);
+            var desktop = NativeSize; // 독점 모드가 운영체제 해상도를 바꾸기 전에 기억한다.
+            var size = Width > 0 && Height > 0 ? new Vector2Int(Width, Height) : desktop;
+            Screen.SetResolution(size.x, size.y, DisplayMode);
         }
 
         /// <summary>실제로 쓸 해상도(0이면 모니터 기본).</summary>
         public Vector2Int DisplaySize => Width > 0 && Height > 0 ? new Vector2Int(Width, Height) : NativeSize;
-        public static Vector2Int NativeSize => new Vector2Int(Screen.currentResolution.width, Screen.currentResolution.height);
+        static Vector2Int desktopSize;
+        public static Vector2Int NativeSize
+        {
+            get
+            {
+                if (desktopSize == Vector2Int.zero || Screen.fullScreenMode != FullScreenMode.ExclusiveFullScreen)
+                {
+                    var resolution = Screen.currentResolution;
+                    desktopSize = new Vector2Int(resolution.width, resolution.height);
+                }
+                return desktopSize;
+            }
+        }
 
         /// <summary>옵션 목록에 보일 해상도: 모니터가 알려 주는 크기(가로 1024 이상, 중복 없음)와 지금 크기, 큰 것부터.</summary>
         public List<Vector2Int> Resolutions()

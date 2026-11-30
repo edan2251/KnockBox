@@ -1,4 +1,5 @@
 using Knockbox.Simulation;
+using Knockbox.Presentation;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -17,15 +18,17 @@ namespace Knockbox.Game.UI
         const uint BotSeed = 0xB07u;
 
         readonly MatchRunner runner;
+        readonly SfxPlayer sound;
         readonly BrawlBot bot;
         readonly DummyInputSource dummy = new DummyInputSource();
         SimWorld world;
         float advanceAt = -1;
         int advanceFrom = -1;
 
-        public PracticeSession(MatchRunner runner)
+        public PracticeSession(MatchRunner runner, SfxPlayer sound = null)
         {
             this.runner = runner;
+            this.sound = sound;
             bot = new BrawlBot(() => runner.World, 1, BotSeed);
             runner.Ticked += Observe;
         }
@@ -63,6 +66,7 @@ namespace Knockbox.Game.UI
 
         void OnProgressed(int page, int task, bool done)
         {
+            if (done) sound?.Play(Checklist.PageDone(page) ? Sfx.SetPoint : Sfx.Score, .45f);
             if (!done || !Checklist.PageDone(page)) return;
             advanceFrom = page;
             advanceAt = Time.unscaledTime + AutoAdvanceSeconds;
@@ -81,12 +85,14 @@ namespace Knockbox.Game.UI
             if (!Active || on == BotOn) return;
             if (on) bot.Reset();
             runner.PracticeOpponent = on ? bot : dummy;
+            sound?.Play(Sfx.UiConfirm, .35f);
         }
 
         /// <summary>T: 다른 경기 맵으로 자유 연습을 처음 상태로 다시 연다. 진행도·연습 상대는 그대로.</summary>
         public void ChangeMap()
         {
             if (!Free || !runner.ChangePracticeMap()) return;
+            sound?.Play(Sfx.UiConfirm, .4f);
             world = runner.World;
             if (BotOn) bot.Reset();
         }
@@ -95,6 +101,7 @@ namespace Knockbox.Game.UI
         public void StartDuel()
         {
             if (!Free) return;
+            sound?.Play(Sfx.Ready, .5f);
             SetBot(true);
             int slot = runner.LocalPlayerSlot;
             if (!runner.IsReadyToggled(slot)) runner.ToggleReady(slot);

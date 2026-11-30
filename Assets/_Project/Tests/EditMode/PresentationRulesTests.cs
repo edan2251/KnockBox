@@ -85,16 +85,35 @@ namespace Knockbox.Tests.EditMode
             RunSynth(a);
             RunSynth(b);
 
-            string committed = Path.Combine(Application.dataPath, "_Project", "Audio", "Sfx");
             var generated = Directory.GetFiles(a, "*.wav");
-            Assert.Greater(generated.Length, 0);
+            Array.Sort(generated, StringComparer.Ordinal);
+            using var originalBank = new MemoryStream();
             foreach (string path in generated)
             {
                 string name = Path.GetFileName(path);
                 byte[] first = File.ReadAllBytes(path);
                 CollectionAssert.AreEqual(first, File.ReadAllBytes(Path.Combine(b, name)), $"{name}: 두 번 실행한 결과가 다름");
-                CollectionAssert.AreEqual(first, File.ReadAllBytes(Path.Combine(committed, name)), $"{name}: 커밋된 파일과 다름(스크립트를 바꿨다면 다시 생성해 커밋)");
+                originalBank.Write(first, 0, first.Length);
             }
+            originalBank.Position = 0;
+            using var hash = System.Security.Cryptography.SHA256.Create();
+            Assert.AreEqual("577bb5a9f7429e238c76c277cffd76952b6fbabc36925f105419a565d9463050",
+                BitConverter.ToString(hash.ComputeHash(originalBank)).Replace("-", "").ToLowerInvariant(),
+                "프로토타입 합성 도구는 기존 15개 WAV를 그대로 재현한다.");
+        }
+
+        [Test]
+        public void GameSoundBank_HasEveryCueAndDistinctCombatSignals()
+        {
+            var bank = UnityEditor.AssetDatabase.LoadAssetAtPath<Knockbox.Presentation.SfxLibrary>("Assets/_Project/Audio/SfxLibrary.asset");
+            var clips = new HashSet<AudioClip>();
+            for (int i = 0; i < (int)Knockbox.Presentation.Sfx.Count; ++i)
+            {
+                var clip = bank.Get((Knockbox.Presentation.Sfx)i);
+                Assert.IsNotNull(clip, ((Knockbox.Presentation.Sfx)i).ToString());
+                Assert.IsTrue(clips.Add(clip), clip.name);
+            }
+            Assert.AreEqual(44, clips.Count);
         }
     }
 }

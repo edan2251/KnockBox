@@ -17,6 +17,20 @@ namespace Knockbox.Game.UI
     [DefaultExecutionOrder(200)]
     public sealed partial class FrontendView : MonoBehaviour
     {
+        internal void PlayButtonSound(Sfx cue, float gain) => motionPresenter?.SfxPlayer?.Play(cue, gain);
+
+        internal void BindButtonSounds()
+        {
+            foreach (var button in GetComponentsInChildren<Button>(true))
+                if (!button.TryGetComponent<FrontendButtonAudio>(out _))
+                    FrontendButtonAudio.Bind(button, Sfx.UiConfirm);
+            FrontendButtonAudio.Bind(lobbyBack, Sfx.UiBack);
+            FrontendButtonAudio.Bind(join, Sfx.Count); // 성공과 입력 오류를 구분하는 참가 동작이 재생한다.
+            FrontendButtonAudio.Bind(resultBack, Sfx.UiBack);
+            FrontendButtonAudio.Bind(escBack, Sfx.UiBack);
+            FrontendButtonAudio.Bind(resultReady, Sfx.Count);
+            foreach (var button in cards) FrontendButtonAudio.Bind(button, Sfx.Count);
+        }
         public event Action CreateRoom, OpenJoin, JoinRoom, Practice, Back, CopyCode;
         public event Action Rematch;
         public event Action<int> CardClicked;

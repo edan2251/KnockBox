@@ -9,8 +9,8 @@ namespace Knockbox.Game.UI
 {
     /// <summary>
     /// 옵션 화면(2026-11-30 개편, 시안 3안 "다시 잡기"). 왼쪽은 묶음(화면·소리·접근성·조작)으로 나눈 세로 목록, 오른쪽은 실제 게임 장면을 담는 미리보기 테두리.
-    /// - 맨 위 언어(묶음 밖, 기본값 복원과 무관), 화면 모드·해상도는 펼침 목록, 효과음은 10칸 블록(누르거나 끌면 10 단위, 숫자를 누르면 0~100 입력,
-    ///   0이면 미리보기 선수 눈 감음), 화면 흔들림·번쩍임은 끄기·하·중·상 네 칸. 묶음마다 기본값 복원, 소리 묶음에 효과음 재생, 접근성 묶음에 화면 효과 재생.
+    /// - 언어·화면 모드·해상도는 펼침 목록, 효과음·배경음은 각각 10칸 블록과 0~100 숫자 입력을 사용한다.
+    ///   화면 흔들림·번쩍임은 끄기·하·중·상 네 칸. 묶음마다 기본값 복원, 소리 묶음에 효과음 재생, 접근성 묶음에 화면 효과 재생.
     ///   상자는 기존 메뉴·지형처럼 각지게(2026-11-30 사용자 결정).
     /// - 미리보기는 메인 화면 공간(혼자 로비 월드)을 메인 카메라가 테두리 크기의 텍스처에 그리고(CameraRig.SetRenderTarget) Preview/Frame_view가 보여 준다.
     ///   그래서 구도·흔들림·섬광·후처리가 실제 게임 규칙 그대로 이 안에서만 일어난다. 그동안 화면 바탕은 빈 카메라가 지운다.
@@ -20,7 +20,7 @@ namespace Knockbox.Game.UI
     /// </summary>
     public sealed partial class FrontendView
     {
-        public enum OptionsRow { None, Mode, Resolution, Language, Volume, Shake, Flash, Keys }
+        public enum OptionsRow { None, Mode, Resolution, Language, Volume, Shake, Flash, Keys, MusicVolume }
 
         /// <summary>접근성 묶음의 재생을 눌렀다(FrontendController가 미리보기 장면에 효과를 낸다).</summary>
         public event Action OptionsPreviewPlay;
@@ -33,7 +33,7 @@ namespace Knockbox.Game.UI
 
         /// <summary>해상도 목록이 열려 있어 미리보기가 경기 구도여야 하는지.</summary>
         public bool OptionsGameView => Screen == FrontendScreen.Options && optionsUi != null && optionsUi.Open == OptionsRow.Resolution;
-        /// <summary>효과음 숫자를 입력하는 중(또는 이번 프레임에 끝냄). Esc는 입력만 취소하고 옵션을 닫지 않는다.</summary>
+        /// <summary>음량 숫자를 입력하는 중(또는 이번 프레임에 끝냄). Esc는 입력만 취소하고 옵션을 닫지 않는다.</summary>
         public bool OptionsInputBusy => Screen == FrontendScreen.Options && optionsUi != null && optionsUi.InputBusy;
 
         public void BindOptionsSession(OptionsSession session)
@@ -261,21 +261,26 @@ namespace Knockbox.Game.UI
             Field(Row("Row_mode", "화면 모드"));
             Field(Row("Row_resolution", "해상도"));
             Group(1);
-            var volume = Row("Row_volume", "효과음");
-            // 10칸 블록(10%씩, DOOM·SuperTuxKart의 칸 게이지 참고). 누르는 곳은 칸 사이·왼쪽 바깥까지 포함한 영역 하나(Hit):
-            // 마우스 가로 위치로 칸을 정하므로 칸 사이를 누르면 왼쪽 칸, 첫 칸보다 왼쪽은 0이다.
-            var gauge = FrontendWidgets.Rect(volume, "Gauge", ControlX, 20, GaugeW, 24);
-            Img(gauge, "Hit", -GaugeLeftSlack, -10, GaugeW + GaugeLeftSlack + 6, 44, PaletteAsset.Transparent).raycastTarget = true;
-            for (int i = 0; i < 10; i++) Img(gauge, "Block_" + i, i * BlockPitch, 0, BlockPitch - 4, 24, theme.button);
-            // 숫자를 누르면 0~100을 직접 입력(Enter·바깥 누름 확정, Esc 취소).
-            var valueBox = Img(volume, "Value", ControlX + GaugeW + 8, 12, ControlW - GaugeW - 8, 40, PaletteAsset.Transparent);
-            valueBox.raycastTarget = true;
-            var valueText = Txt(valueBox.transform, "Text", 0, 0, ControlW - GaugeW - 8, 40, "", false, 26, theme.white, TextAnchor.MiddleRight);
-            valueText.supportRichText = false;
-            var input = valueBox.gameObject.AddComponent<InputField>();
-            input.textComponent = valueText; input.targetGraphic = valueBox; input.transition = Selectable.Transition.None;
-            input.lineType = InputField.LineType.SingleLine; input.characterLimit = 3;
-            input.caretColor = theme.white; input.customCaretColor = true;
+            void VolumeRow(string name, string label)
+            {
+                var volume = Row(name, label);
+                // 10칸 블록(10%씩, DOOM·SuperTuxKart의 칸 게이지 참고). 누르는 곳은 칸 사이·왼쪽 바깥까지 포함한 영역 하나(Hit):
+                // 마우스 가로 위치로 칸을 정하므로 칸 사이를 누르면 왼쪽 칸, 첫 칸보다 왼쪽은 0이다.
+                var gauge = FrontendWidgets.Rect(volume, "Gauge", ControlX, 20, GaugeW, 24);
+                Img(gauge, "Hit", -GaugeLeftSlack, -10, GaugeW + GaugeLeftSlack + 6, 44, PaletteAsset.Transparent).raycastTarget = true;
+                for (int i = 0; i < 10; i++) Img(gauge, "Block_" + i, i * BlockPitch, 0, BlockPitch - 4, 24, theme.button);
+                // 숫자를 누르면 0~100을 직접 입력(Enter·바깥 누름 확정, Esc 취소).
+                var valueBox = Img(volume, "Value", ControlX + GaugeW + 8, 12, ControlW - GaugeW - 8, 40, PaletteAsset.Transparent);
+                valueBox.raycastTarget = true;
+                var valueText = Txt(valueBox.transform, "Text", 0, 0, ControlW - GaugeW - 8, 40, "", false, 26, theme.white, TextAnchor.MiddleRight);
+                valueText.supportRichText = false;
+                var input = valueBox.gameObject.AddComponent<InputField>();
+                input.textComponent = valueText; input.targetGraphic = valueBox; input.transition = Selectable.Transition.None;
+                input.lineType = InputField.LineType.SingleLine; input.characterLimit = 3;
+                input.caretColor = theme.white; input.customCaretColor = true;
+            }
+            VolumeRow("Row_volume", "효과음");
+            VolumeRow("Row_music", "배경음");
             Group(2);
             Levels(Row("Row_shake", "화면 흔들림"));
             Levels(Row("Row_flash", "번쩍임"));
@@ -317,8 +322,8 @@ namespace Knockbox.Game.UI
                 public OptionsRow Id; public RectTransform Rect; public Image Background; public Text Label;
                 public Button Field; public Image FieldImage; public Text Value, Sub; public Image Chevron;
                 public Button[] Levels; public Image[] LevelFill; public Text[] LevelLabel; public Image LevelsBack;
-                public Image[] Blocks; public RectTransform Gauge; public bool GaugeHovered; public InputField ValueField; public Image ValueBox; public Text Note;
-                public bool Hovered;
+                public Image[] Blocks; public RectTransform Gauge, GaugeHit; public bool GaugeHovered; public InputField ValueField; public Image ValueBox; public Text Note;
+                public bool Hovered, WasEditing;
             }
             sealed class HeaderButton { public Button Button; public Image Back, Icon; public Text Label; public bool Hovered; }
             sealed class Group { public Button Reset; public Text ResetLabel, Name; public HeaderButton Action; }
@@ -342,15 +347,17 @@ namespace Knockbox.Game.UI
             readonly CanvasGroup listAlpha, previewAlpha;
             static Font cjkFont;
             public OptionsRow Open { get; private set; }
-            bool gaugeDrag, wasEditing;
+            Row draggedGauge;
             int inputEndedFrame = -1;
-            /// <summary>효과음 숫자를 입력하는 중이거나 이번 프레임에 끝냈다.</summary>
+            /// <summary>음량 숫자를 입력하는 중이거나 이번 프레임에 끝냈다.</summary>
             public bool InputBusy
             {
                 get
                 {
-                    var row = RowOf(OptionsRow.Volume);
-                    return row != null && row.ValueField != null && (row.ValueField.isFocused || inputEndedFrame >= Time.frameCount - 1);
+                    if (inputEndedFrame >= 0 && inputEndedFrame >= Time.frameCount - 1) return true;
+                    foreach (var row in rows)
+                        if (row.ValueField != null && row.ValueField.isFocused) return true;
+                    return false;
                 }
             }
             Vector2Int? hoverSize;
@@ -418,6 +425,7 @@ namespace Knockbox.Game.UI
                         actionHover.Hover = _ => a.Hovered = true; actionHover.Leave = () => a.Hovered = false;
                         group.Action = a;
                         int groupIndex = g;
+                        FrontendButtonAudio.Bind(a.Button, Sfx.Count); // 미리듣기 소리만 재생한다.
                         Bind(a.Button, () =>
                         {
                             Close();
@@ -467,7 +475,8 @@ namespace Knockbox.Game.UI
                         for (Transform b; (b = gauge.Find("Block_" + blocks.Count)) != null;) blocks.Add(b.GetComponent<Image>());
                         row.Blocks = blocks.ToArray();
                         row.Gauge = (RectTransform)gauge;
-                        var gaugeHover = Ensure<FrontendHover>(gauge.Find("Hit").gameObject);
+                        row.GaugeHit = (RectTransform)gauge.Find("Hit");
+                        var gaugeHover = Ensure<FrontendHover>(row.GaugeHit.gameObject);
                         gaugeHover.Hover = _ => row.GaugeHovered = true; gaugeHover.Leave = () => row.GaugeHovered = false;
                         var value = rect.Find("Value");
                         row.ValueField = value.GetComponent<InputField>(); row.ValueBox = value.GetComponent<Image>();
@@ -478,7 +487,7 @@ namespace Knockbox.Game.UI
                         {
                             inputEndedFrame = Time.frameCount;
                             if (row.ValueField.wasCanceled || view.optionsSession == null) return;
-                            if (int.TryParse(text, out int typed)) view.optionsSession.SetVolume(Mathf.Clamp(typed, 0, 100) / 100f);
+                            if (int.TryParse(text, out int typed)) SetAudioLevel(row, view.optionsSession, Mathf.Clamp(typed, 0, 100) / 100f);
                         });
                     }
                     var note = rect.Find("Note");
@@ -487,8 +496,11 @@ namespace Knockbox.Game.UI
                     return row;
                 }
                 AddRow(OptionsRow.Language, "Row_language"); AddRow(OptionsRow.Mode, "Row_mode"); AddRow(OptionsRow.Resolution, "Row_resolution");
-                AddRow(OptionsRow.Volume, "Row_volume"); AddRow(OptionsRow.Shake, "Row_shake"); AddRow(OptionsRow.Flash, "Row_flash"); AddRow(OptionsRow.Keys, "Row_keys");
+                AddRow(OptionsRow.Volume, "Row_volume"); AddRow(OptionsRow.MusicVolume, "Row_music");
+                AddRow(OptionsRow.Shake, "Row_shake"); AddRow(OptionsRow.Flash, "Row_flash"); AddRow(OptionsRow.Keys, "Row_keys");
                 Bind(blocker, Close);
+                FrontendButtonAudio.Bind(blocker, Sfx.UiBack);
+                FrontendButtonAudio.Bind(cancel, Sfx.UiBack);
                 Bind(cancel, () => { var s = view.optionsSession; if (s == null) return; if (s.Confirming) s.Revert(); else s.CancelPending(); });
                 Bind(apply, () => { var s = view.optionsSession; if (s == null) return; if (s.Confirming) s.Keep(); else s.ApplyDisplay(); });
                 var popHover = Ensure<FrontendHover>(popover.gameObject);
@@ -504,8 +516,8 @@ namespace Knockbox.Game.UI
                 scroll.verticalNormalizedPosition = 1;
                 shownRatio = null; ratioChangedAt = -10; tickAt = -10;
                 frameSize = -Vector2.one; frameVelocity = Vector2.zero;
-                gaugeDrag = false;
-                foreach (var row in rows) { row.Hovered = false; row.GaugeHovered = false; }
+                draggedGauge = null;
+                foreach (var row in rows) { row.Hovered = false; row.GaugeHovered = false; row.WasEditing = false; }
             }
 
             public void Close()
@@ -531,7 +543,10 @@ namespace Knockbox.Game.UI
                 foreach (var b in items) if (b != null) UnityEngine.Object.Destroy(b.gameObject);
                 items.Clear(); itemSizes.Clear();
                 var labels = new List<string>(); var subs = new List<string>();
-                if (id == OptionsRow.Mode) { labels.Add(Localization.T("전체 화면")); labels.Add(Localization.T("창 모드")); subs.Add(""); subs.Add(""); }
+                if (id == OptionsRow.Mode)
+                {
+                    foreach (var mode in session.DisplayModes) { labels.Add(ModeLabel(mode)); subs.Add(""); }
+                }
                 else if (id == OptionsRow.Language) foreach (var l in GameSettings.Languages) { labels.Add(l); subs.Add(""); }
                 else
                 {
@@ -554,6 +569,7 @@ namespace Knockbox.Game.UI
                     var value = rect.Find("Value").GetComponent<Text>();
                     value.text = labels[i];
                     if (id == OptionsRow.Language && i >= 2) value.font = CjkFont(value.font);
+                    else if (id == OptionsRow.Mode) value.font = Localization.FontFor(value.font, view.Theme, labels[i]);
                     rect.Find("Sub").GetComponent<Text>().text = subs[i];
                     var button = copy.GetComponent<Button>();
                     int index = i;
@@ -578,7 +594,7 @@ namespace Knockbox.Game.UI
                 var session = view.optionsSession;
                 if (session != null)
                 {
-                    if (id == OptionsRow.Mode) session.ChooseFullscreen(index == 0);
+                    if (id == OptionsRow.Mode) session.ChooseDisplayMode(session.DisplayModes[index]);
                     else if (id == OptionsRow.Language) session.SetLanguage(index);
                     else if (index < itemSizes.Count) session.ChooseSize(itemSizes[index]);
                 }
@@ -737,7 +753,7 @@ namespace Knockbox.Game.UI
                     }
                     switch (row.Id)
                     {
-                        case OptionsRow.Mode: SetText(row.Value, Localization.T(session.PendingFullscreen ? "전체 화면" : "창 모드")); SetText(row.Sub, ""); break;
+                        case OptionsRow.Mode: SetText(row.Value, ModeLabel(session.PendingMode)); SetText(row.Sub, ""); break;
                         case OptionsRow.Resolution:
                             SetText(row.Value, session.PendingSize.x + " × " + session.PendingSize.y);
                             SetText(row.Sub, pendingRatio); break;
@@ -746,9 +762,11 @@ namespace Knockbox.Game.UI
                             row.Value.font = settings.Language >= 2 ? CjkFont(view.Theme.textFont) : view.Theme.textFont;
                             SetText(row.Sub, ""); break;
                         case OptionsRow.Volume:
+                        case OptionsRow.MusicVolume:
                             HandleGauge(row, session);
-                            int volume = Mathf.RoundToInt(settings.Volume * 100), filled = Mathf.RoundToInt(settings.Volume * row.Blocks.Length);
-                            int hoverLevel = row.GaugeHovered && !gaugeDrag ? LevelAt(row) : -1;
+                            float audioLevel = AudioLevel(row, settings);
+                            int volume = Mathf.RoundToInt(audioLevel * 100), filled = Mathf.RoundToInt(audioLevel * row.Blocks.Length);
+                            int hoverLevel = row.GaugeHovered && draggedGauge == null ? LevelAt(row) : -1;
                             for (int i = 0; i < row.Blocks.Length; i++)
                             {
                                 bool on = i < filled;
@@ -760,13 +778,13 @@ namespace Knockbox.Game.UI
                             }
                             // 숫자: 평소에는 값(0도 숫자 0), 누르면 입력칸(지금 값을 전부 선택).
                             bool editing = row.ValueField.isFocused;
-                            if (editing && !wasEditing)
+                            if (editing && !row.WasEditing)
                             {
                                 row.ValueField.text = volume.ToString();
                                 row.ValueField.selectionAnchorPosition = 0; row.ValueField.selectionFocusPosition = row.ValueField.text.Length;
                             }
                             if (!editing && row.ValueField.text != volume.ToString()) row.ValueField.text = volume.ToString();
-                            wasEditing = editing;
+                            row.WasEditing = editing;
                             row.ValueBox.color = editing ? (lit ? PaletteAsset.WithAlpha(ink, .14f) : view.Theme.input) : PaletteAsset.Transparent;
                             row.Note.color = fg;
                             row.ValueField.selectionColor = PaletteAsset.WithAlpha(lit ? ink : yellow, .35f);
@@ -810,7 +828,7 @@ namespace Knockbox.Game.UI
                     popoverImage.color = PaletteAsset.FrontendDefaults.Button;
                     for (int i = 0; i < items.Count; i++)
                     {
-                        bool current = Open == OptionsRow.Mode ? (i == 0) == session.PendingFullscreen
+                        bool current = Open == OptionsRow.Mode ? session.DisplayModes[i] == session.PendingMode
                             : Open == OptionsRow.Language ? i == settings.Language
                             : i < itemSizes.Count && itemSizes[i] == session.PendingSize;
                         items[i].image.color = i == hoverItem ? PaletteAsset.Scaled(PaletteAsset.FrontendDefaults.Button, 1.45f) : PaletteAsset.Transparent;
@@ -844,7 +862,7 @@ namespace Knockbox.Game.UI
                     }
                     else
                     {
-                        string mode = session.PendingFullscreen != settings.Fullscreen ? Localization.T(session.PendingFullscreen ? " / 전체 화면" : " / 창 모드") : "";
+                        string mode = session.PendingMode != settings.DisplayMode ? " / " + ModeLabel(session.PendingMode) : "";
                         SetText(info, Localization.F("{0} 적용 전", pendingRatio + " / " + p.x + " × " + p.y + mode));
                         info.rectTransform.anchoredPosition = Vector2.zero;
                         SetText(cancelLabel, Localization.T("취소")); SetText(applyLabel, Localization.T("적용"));
@@ -857,6 +875,21 @@ namespace Knockbox.Game.UI
 
             static void SetText(Text text, string value) { if (text.text != value) text.text = value; }
 
+            static string ModeLabel(FullScreenMode mode) => Localization.T(mode switch
+            {
+                FullScreenMode.ExclusiveFullScreen => "전체 화면",
+                FullScreenMode.Windowed => "창 모드",
+                _ => "테두리 없는 창"
+            });
+
+            static float AudioLevel(Row row, GameSettings settings) => row.Id == OptionsRow.MusicVolume ? settings.MusicVolume : settings.Volume;
+
+            static void SetAudioLevel(Row row, OptionsSession session, float value)
+            {
+                if (row.Id == OptionsRow.MusicVolume) session.SetMusicVolume(value);
+                else session.SetVolume(value);
+            }
+
             /// <summary>마우스 가로 위치의 칸 단계(0~칸 수): 첫 칸 왼쪽은 0, 칸 사이는 왼쪽 칸.</summary>
             int LevelAt(Row row)
             {
@@ -868,7 +901,7 @@ namespace Knockbox.Game.UI
             }
 
             /// <summary>
-            /// 효과음 칸 입력: 누르면 그 위치의 칸까지, 누른 채 끌면 따라가며(왼쪽 끝 밖까지 끌면 끔, 오른쪽 끝 밖이면 100).
+            /// 음량 칸 입력: 누르면 그 위치의 칸까지, 누른 채 끌면 따라가며(왼쪽 끝 밖까지 끌면 끔, 오른쪽 끝 밖이면 100).
             /// 저장은 OptionsSession이 잠깐 미뤄 한 번만 한다.
             /// </summary>
             void HandleGauge(Row row, OptionsSession session)
@@ -876,13 +909,14 @@ namespace Knockbox.Game.UI
                 var mouse = UnityEngine.InputSystem.Mouse.current;
                 if (mouse == null) return;
                 int steps = row.Blocks.Length;
-                if (mouse.leftButton.wasPressedThisFrame && row.GaugeHovered && Open == OptionsRow.None) gaugeDrag = true;
-                if (gaugeDrag && mouse.leftButton.isPressed)
+                if (draggedGauge == null && mouse.leftButton.wasPressedThisFrame && row.GaugeHovered && Open == OptionsRow.None
+                    && RectTransformUtility.RectangleContainsScreenPoint(row.GaugeHit, mouse.position.ReadValue(), null)) draggedGauge = row;
+                if (draggedGauge == row && mouse.leftButton.isPressed)
                 {
                     int level = LevelAt(row);
-                    if (level >= 0 && Mathf.Abs(level / (float)steps - session.Settings.Volume) > .001f) session.SetVolume(level / (float)steps);
+                    if (level >= 0 && Mathf.Abs(level / (float)steps - AudioLevel(row, session.Settings)) > .001f) SetAudioLevel(row, session, level / (float)steps);
                 }
-                if (!mouse.leftButton.isPressed) gaugeDrag = false;
+                if (!mouse.leftButton.isPressed) draggedGauge = null;
             }
         }
     }

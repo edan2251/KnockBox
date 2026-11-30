@@ -1,11 +1,11 @@
-"""KNOCKBOX 효과음 합성기 (05-presentation.md 7절).
+"""KNOCKBOX 프로토타입 효과음 합성기.
 
 파이썬 표준 라이브러리만 쓴다. 효과음마다 고정 시드라 다시 실행해도 같은 파일이 나온다.
 
-    python Tools/sfx_synth.py                  # Assets/_Project/Audio/Sfx 에 전부 생성
+    python Tools/sfx_synth.py                  # Tools/out/prototype_sfx에 전부 생성
     python Tools/sfx_synth.py --out DIR jump   # DIR 에 jump.wav 만 생성
 
-새 효과음은 SOUNDS 표에 함수를 더한다. 소리를 바꾸면 이 파일과 WAV를 함께 커밋한다.
+초기 효과음의 재현성 검사에 사용한다. 실제 게임은 Audio/Sfx의 채택 음원을 사용한다.
 """
 import argparse
 import math
@@ -15,7 +15,7 @@ import struct
 import wave
 
 RATE = 44100
-DEFAULT_OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Assets", "_Project", "Audio", "Sfx")
+DEFAULT_OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out", "prototype_sfx")
 
 
 def envelope(t, attack, decay_time):

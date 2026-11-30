@@ -51,7 +51,7 @@ namespace Knockbox.Game.UI
                     MonolithRiseBeats.Land(presenter, baseCenter, BaseEdge(i, -1), BaseEdge(i, 1), settings); // 쾅 멈춤(공용).
             }
             // 조명이 팍 켜지는 순간: 경기 GO처럼 밝은 신호음(선택 중 표시도 이때 튀어나온다).
-            if (Due(11, entrance.LightAt(usedCount)) && sfx != null) sfx.Play(Sfx.Countdown, .7f, 1.5f);
+            if (Due(11, entrance.LightAt(usedCount)) && sfx != null) sfx.Play(Sfx.CardLight, .7f);
             PlayConfirmBeats();
         }
 
@@ -69,20 +69,20 @@ namespace Knockbox.Game.UI
                 // 클릭 반응: 비석이 쿵 하고 깨어난다(묵직한 흔들림·짧은 확대·밑동 먼지·낮은 소리).
                 BaseDust(c, 5, 3.2f);
                 if (rig != null) { rig.AddTrauma(.28f); rig.Punch(.014f, .1f); }
-                if (sfx != null) { sfx.Play(Sfx.HitStrong, .55f, .6f); sfx.Play(Sfx.Land, .6f, .7f); }
+                if (sfx != null) sfx.Play(Sfx.CardWake, .7f);
             }
             if (Due(20, pickStart + confirm.SecondSurgeTime))
             {
                 // 두 번째 박동: 한 번 더 울린다.
                 BaseDust(c, 3, 2.2f);
                 if (rig != null) rig.AddTrauma(.18f);
-                if (sfx != null) sfx.Play(Sfx.HitWeak, .5f, .55f);
+                if (sfx != null) sfx.Play(Sfx.StageStop, .3f);
             }
             if (Due(21, pickStart + confirm.FilledTime))
             {
                 // 꽉 참: 밝게 번쩍이며 아래로 눌리는 반동과 맑은 소리.
                 if (rig != null) { rig.AddTrauma(.2f); rig.Kick(Vector2.down, .08f, .012f, .16f); }
-                if (sfx != null) sfx.Play(Sfx.Countdown, .4f, 1.35f);
+                if (sfx != null) sfx.Play(Sfx.CardLight, .3f);
             }
             if (Due(12, pickStart + confirm.LaunchTime))
             {
@@ -97,7 +97,7 @@ namespace Knockbox.Game.UI
                 presenter.Dust.Burst(foot, 8, 5.5f, -1);
                 presenter.Dust.Burst(foot, 8, 5.5f, 1);
                 if (rig != null) rig.Kick(Vector2.up, .1f, .01f, .16f);
-                if (sfx != null) sfx.Play(Sfx.Jump, .8f, .8f);
+                if (sfx != null) sfx.Play(Sfx.Lunge, .65f);
             }
             if (Due(17, pickStart + confirm.TopLandTime))
             {
@@ -127,7 +127,7 @@ namespace Knockbox.Game.UI
                 presenter.Fx.RingBurst(topWorld, accent, .3f, 3f, .16f);
                 presenter.Fx.Shards(topWorld, Vector2.up, 160f, 12, rim, 12f, .17f, .55f);
                 if (rig != null) { rig.AddTrauma(.6f); rig.Punch(.03f, .12f); }
-                if (sfx != null) { sfx.Play(Sfx.HitStrong, 1f, .55f); sfx.Play(Sfx.WallSplat, .7f, .65f); }
+                if (sfx != null) sfx.Play(Sfx.CardSlam, .9f);
             }
             if (Due(15, pickStart + confirm.FloorTime))
             {
@@ -146,7 +146,7 @@ namespace Knockbox.Game.UI
                 // 충격파가 다른 비석 밑까지 닿는다.
                 for (int i = 0; i < monoliths.Length; i++) if (i != c && options[i] >= 0) BaseDust(i, 4, 2.8f);
                 if (rig != null) { rig.AddTrauma(.8f); rig.Kick(Vector2.down, .24f, .025f, .26f); rig.Punch(.025f, .14f); }
-                if (sfx != null) { sfx.Play(Sfx.Land, 1f, .45f); sfx.Play(Sfx.HitStrong, .8f, .42f); }
+                if (sfx != null) sfx.Play(Sfx.StageStop, .7f);
             }
             if (Due(14, pickStart + confirm.AbsorbedTime))
             {
@@ -154,7 +154,7 @@ namespace Knockbox.Game.UI
                 fighter.Flash(.15f);
                 fighter.FlashOutline(.3f);
                 fighter.OnEvent(new SimEvent { Type = SimEventType.Jump });
-                if (sfx != null) sfx.Play(Sfx.Countdown, .45f, 1.8f);
+                if (sfx != null) sfx.Play(Sfx.CardAbsorb, .7f);
             }
         }
 
