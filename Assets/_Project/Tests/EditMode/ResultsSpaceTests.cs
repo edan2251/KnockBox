@@ -15,8 +15,8 @@ namespace Knockbox.Tests.EditMode
 
         static SimConfig Config(bool online = false, bool results = true)
         {
-            var combat = BrawlParams.Combat(CombatParams.Default, weaponsEnabled: false,
-                combinedAttackInput: true, throwEnabled: true, revisedBalance: true);
+            var combat = BrawlParams.Combat(CombatParams.Default,
+                combinedAttackInput: true, revisedBalance: true);
             var original = new SimConfig(BrawlParams.Movement(MovementParams.Default), BrawlParams.Match(MatchParams.Default), combat, RuleSet.Brawl);
             var config = CardCollectionRules.Apply(original, resultsSpace: results);
             var match = config.Match;

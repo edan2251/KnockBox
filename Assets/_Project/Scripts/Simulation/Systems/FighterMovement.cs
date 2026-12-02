@@ -788,6 +788,15 @@ namespace Knockbox.Simulation
             {
                 bounced = LungeBounce(ref f, contacts, config, index, tick, events);
             }
+            else if (FighterCombat.ThrowSlamArmed(f, config) && ThrowSlamContact(f, contacts, config))
+            {
+                // 박힘 피해 규칙(2026-12-03): 던져진 상태(30틱)가 끝나 조작이 풀린 뒤에도 던진 힘으로 날아가 박히면
+                // 가까운 벽과 같은 벽꽝(피해 한 번·반동·경직·히트스탑)을 받는다. 먼 벽에서 피해가 빠지지 않게 한다.
+                FighterCombat.EnterStun(ref f, ActionState.Hitstun);
+                f.StunTicks = 0;
+                f.ComboHits = 0;
+                bounced = Rebound(ref f, contacts, config, index, tick, events);
+            }
 
             // 표면 이동(CR-004 7절): 붙어 있거나 이번 틱에 붙으면 접지·벽 미끄러짐 처리 대신 여기서 끝낸다.
             if (config.Combat.Body.SurfaceMode == 1 && SurfaceContacts(ref f, scratch, config, arena, index, tick, events))
@@ -894,9 +903,10 @@ namespace Knockbox.Simulation
             float strongest = SimMath.Max(wall, SimMath.Max(floor, ceiling));
             if (strongest < c.BounceMinSpeed)
                 return false;
-            // 던져진 상태는 벽꽝 기준이 낮고(12) 데미지가 크다(10).
+            // 던져진 상태는 벽꽝 기준이 낮고(12) 데미지가 크다(10). 박힘 피해 규칙에서는 던진 힘이 남은 동안 같은 기준을 쓴다.
             bool thrown = f.Action == ActionState.Thrown;
-            float splatSpeed = thrown ? c.Grab.ThrownSplatSpeed : c.WallSplatSpeed;
+            bool slamRule = config.Rules.ThrowSlamOnly;
+            float splatSpeed = thrown || FighterCombat.ThrowSlamArmed(f, config) ? c.Grab.ThrownSplatSpeed : c.WallSplatSpeed;
             int splatDamage = thrown ? c.Grab.ThrownSplatDamage : c.WallSplatDamage;
 
             var v = f.Velocity;
@@ -930,11 +940,19 @@ namespace Knockbox.Simulation
             f.GroundBox = FighterState.NoBox;
             if (splat && c.Body.Enabled)
             {
-                // CR-004(5.2): 벽꽝 추가 피해는 충돌 속도에 비례하고, 한 번 날아가는 동안의 합이 상한을 넘지 않는다. 경직은 고정(누적하지 않음).
-                int damage = SimMath.Min(c.Body.SplatDamageMax - f.SplatDamageTaken, (int)(strongest * c.Body.SplatDamagePerSpeed + 0.5f));
-                damage = SimMath.Max(0, damage);
-                f.SplatDamageTaken += damage;
-                f.Health = SimMath.Max(0, f.Health - damage);
+                if (slamRule)
+                {
+                    // 박힘 피해 규칙(2026-12-03): 던진 힘으로 박힌 첫 면에서만 한 번 피해. 튕긴 뒤·맞아 날아간 몸의 벽꽝은 연출·반동·경직만.
+                    SlamOnSurfaces(ref f, contacts, wall, floor, ceiling, config);
+                }
+                else
+                {
+                    // CR-004(5.2): 벽꽝 추가 피해는 충돌 속도에 비례하고, 한 번 날아가는 동안의 합이 상한을 넘지 않는다. 경직은 고정(누적하지 않음).
+                    int damage = SimMath.Min(c.Body.SplatDamageMax - f.SplatDamageTaken, (int)(strongest * c.Body.SplatDamagePerSpeed + 0.5f));
+                    damage = SimMath.Max(0, damage);
+                    f.SplatDamageTaken += damage;
+                    f.Health = SimMath.Max(0, f.Health - damage);
+                }
                 f.StunTicks = SimMath.Max(f.StunTicks, c.Body.SplatHitstun);
                 f.HitstopTicks = SimMath.Max(f.HitstopTicks, c.WallSplatHitstop);
                 events.Add(new SimEvent(tick, SimEventType.WallSplat, index, point, normal, strongest));
@@ -951,6 +969,29 @@ namespace Knockbox.Simulation
                 events.Add(new SimEvent(tick, SimEventType.BounceRebound, index, point, normal, strongest));
             }
             return true;
+        }
+
+        /// <summary>박힘 피해 규칙: 이번 틱에 닿은 벽·바닥·천장 중 던진 방향 쪽이고 박힘 기준 이상인 첫 면에서 던지기 피해를 준다.</summary>
+        static int SlamOnSurfaces(ref FighterState f, in MoveContacts contacts, float wall, float floor, float ceiling, SimConfig config)
+        {
+            int damage = 0;
+            if (contacts.HitWall != 0)
+                damage = FighterCombat.TryThrowSlam(ref f, new Vec2(-contacts.HitWall, 0f), wall, config);
+            if (damage == 0 && contacts.Landed)
+                damage = FighterCombat.TryThrowSlam(ref f, new Vec2(0f, 1f), floor, config);
+            if (damage == 0 && contacts.HitCeiling)
+                damage = FighterCombat.TryThrowSlam(ref f, new Vec2(0f, -1f), ceiling, config);
+            return damage;
+        }
+
+        /// <summary>박힘 피해 규칙: 이번 틱 접촉 중 박힘으로 셀 면이 있는가(피해는 주지 않음).</summary>
+        static bool ThrowSlamContact(in FighterState f, in MoveContacts contacts, SimConfig config)
+        {
+            float min = config.Combat.Grab.ThrownSplatSpeed;
+            var d = f.SlamDirection;
+            return (contacts.HitWall != 0 && contacts.WallImpactSpeed >= min && -contacts.HitWall * d.X < 0f)
+                || (contacts.Landed && contacts.ImpactSpeed >= min && d.Y < 0f)
+                || (contacts.HitCeiling && contacts.CeilingImpactSpeed >= min && -d.Y < 0f);
         }
 
         /// <summary>
@@ -1134,14 +1175,22 @@ namespace Knockbox.Simulation
             bool topOnly = contacts.BoundaryY > 0 && contacts.BoundaryX == 0;
             bool immune = f.BoundaryImmunityTicks > 0;
             int damage = 0;
+            // 박힘 피해 규칙(2026-12-03): 던진 힘으로 경계에 박히면 경계 피해(5) 대신 던지기 피해를 한 번. 경계에 닿으면 던진 힘은 끝난다.
+            int slam = 0;
+            if (config.Rules.ThrowSlamOnly)
+            {
+                slam = FighterCombat.TryThrowSlam(ref f, normal, SimMath.Max(contacts.BoundarySpeedX, contacts.BoundarySpeedY), config);
+                FighterCombat.EndThrowSlam(ref f);
+            }
             if (topOnly)
             {
                 f.Velocity.Y = SimMath.Min(f.Velocity.Y, -r.TopPushSpeed);
-                if (f.Action != ActionState.Thrown || !config.Rules.LandThrowsAtTopBoundary)
+                if (slam == 0 && (f.Action != ActionState.Thrown || !config.Rules.LandThrowsAtTopBoundary))
                 {
                     events.Add(new SimEvent(tick, SimEventType.BoundaryHit, index, point, normal, 0f));
                     return;
                 }
+                damage = slam;
             }
             else
             {
@@ -1149,14 +1198,19 @@ namespace Knockbox.Simulation
                 float vy = contacts.BoundaryY < 0 ? r.PopSpeed
                     : contacts.BoundaryY > 0 ? SimMath.Min(f.Velocity.Y, -r.TopPushSpeed) : r.SideLiftSpeed;
                 f.Velocity = new Vec2(vx, vy);
-                if (!immune)
+                if (slam > 0)
+                {
+                    damage = slam;
+                    f.BoundaryImmunityTicks = r.ImmunityTicks;
+                }
+                else if (!immune)
                 {
                     damage = r.Damage;
                     f.Health = SimMath.Max(0, f.Health - damage);
                     f.BoundaryImmunityTicks = r.ImmunityTicks;
                 }
             }
-            if (!immune) f.HitstopTicks = SimMath.Max(f.HitstopTicks, r.Hitstop);
+            if (!immune || slam > 0) f.HitstopTicks = SimMath.Max(f.HitstopTicks, r.Hitstop);
             // 경직 없이 곧바로 공중 조작.
             f.StunTicks = 0;
             f.ComboHits = 0;

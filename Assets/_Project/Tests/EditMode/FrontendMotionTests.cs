@@ -12,7 +12,7 @@ namespace Knockbox.Tests.EditMode
         {
             var m = BrawlParams.Match(MatchParams.Default); m.RematchBothHold = online;
             return CardCollectionRules.Apply(new SimConfig(BrawlParams.Movement(MovementParams.Default), m,
-                BrawlParams.Combat(CombatParams.Default, weaponsEnabled: true, combinedAttackInput: true, throwEnabled: true, revisedBalance: true), RuleSet.Brawl));
+                BrawlParams.Combat(CombatParams.Default, combinedAttackInput: true, revisedBalance: true), RuleSet.Brawl));
         }
         static ArenaDef Arena => ArenaFiles.LoadByName(MatchRunner.BrawlArenaName);
         sealed class HeldAttack : IInputSource { public InputFrame Poll(int tick) => new InputFrame(0, 0, InputButtons.Attack); }

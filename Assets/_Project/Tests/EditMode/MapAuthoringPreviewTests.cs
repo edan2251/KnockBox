@@ -205,7 +205,6 @@ namespace Knockbox.Tests.EditMode
         {
             runner.FrontendEnabled = true; runner.OnlineRematch = online;
             var config = runner.CreateConfig();
-            Assert.IsFalse(config.Combat.Weapons.Enabled); Assert.IsFalse(config.Combat.Weapons.ThrowEnabled);
             Assert.IsTrue(config.Combat.Body.CombinedAttackInput); Assert.IsFalse(config.Combat.Body.SeparateChargeInput);
             Assert.AreEqual(12, config.Combat.Body.MinLungeChargeTicks);
             var arenas = new[] { saved.ToArena() };
@@ -215,13 +214,12 @@ namespace Knockbox.Tests.EditMode
             var rec = InputRecording.Begin(config, arenas, initial.Match.Rotation, initial.Rng.State,
                 initial.Fighter0.Position, initial.Fighter1.Position, initial.Match.Phase, config.Rules.Format());
             var hashes = new List<uint>();
-            int ticks = BrawlWeaponParams.Default.SpawnDelayTicks + BrawlWeaponParams.Default.WarningTicks + BrawlWeaponParams.Default.FallTicks + 180;
+            int ticks = 300 + 60 + 36 + 180; // 2026-12-03 무기 삭제 전과 같은 길이(옛 무기 등장·경고·낙하 틱 + 180).
             for (int t = 0; t < ticks; t++)
             {
                 var input = new InputFrame(0, 0, t % 60 < 30 ? InputButtons.Attack : InputButtons.None, 1);
                 rec.Append(input, default);
                 Assert.IsTrue(sync.Advance(input, default));
-                Assert.IsFalse(world.State.Weapon.Enabled);
                 Assert.Zero(world.State.Projectiles.CountActive(0) + world.State.Projectiles.CountActive(1));
                 hashes.Add(world.ComputeChecksum());
             }

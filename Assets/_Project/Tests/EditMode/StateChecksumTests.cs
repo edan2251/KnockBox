@@ -71,7 +71,7 @@ namespace Knockbox.Tests.EditMode
             }
         }
 
-        static bool StateLeafIsActive(string path, bool weaponsEnabled, bool throwEnabled, bool graphEnabled)
+        static bool StateLeafIsActive(string path, bool graphEnabled)
         {
             if(path.StartsWith("Props.Graph.",StringComparison.Ordinal))return graphEnabled;
             // 결과 공간의 착지 전 표시(2026-11-16)는 참일 때만 해시한다. 기준 상태는 거짓이며 참으로 바꾸면 해시가 바뀌는지는 위 검사가 본다.
@@ -79,46 +79,41 @@ namespace Knockbox.Tests.EditMode
             // 미룬 던지기 피해(2026-11-26)도 0이 아닐 때만 해시한다.
             if (path == "Fighter0.PendingThrowDamage" || path == "Fighter1.PendingThrowDamage") return false;
             if (path == "Fighter0.LungeStage" || path == "Fighter1.LungeStage") return false;
+            // 박힘 피해 방향(2026-12-03)도 0이 아닐 때만 해시한다.
+            if (IsSlamDirection(path)) return false;
             // 리워크 3단계 지형 상태는 파괴 칸 맵에서만 해시한다. 켜진 경우는 TerrainState_EveryLeafIsHashedWhenEnabled가 본다.
             if (path.StartsWith("Terrain.", StringComparison.Ordinal)) return false;
-            if (!path.StartsWith("Weapon.", StringComparison.Ordinal)) return true;
-            if (!weaponsEnabled) return false;
-            // v7에는 투척 확장이 없었다. v8 사례는 어떤 말단 필드도 제외하지 않는다.
-            return throwEnabled || !(path == "Weapon.ThrowEnabled" || path == "Weapon.Thrower"
-                || path == "Weapon.ThrowHit" || path.StartsWith("Weapon.Velocity.", StringComparison.Ordinal));
+            return true;
         }
 
-        static SimState StateForChecksum(bool weaponsEnabled, bool throwEnabled = false, bool graphEnabled = false, bool forfeit = false)
+        static bool IsSlamDirection(string path) =>
+            path.StartsWith("Fighter0.SlamDirection.", StringComparison.Ordinal) || path.StartsWith("Fighter1.SlamDirection.", StringComparison.Ordinal);
+
+        static SimState StateForChecksum(bool graphEnabled = false, bool forfeit = false)
         {
             var state = TestWorlds.Create().State;
             state.Props.Graph.Enabled=graphEnabled;
-            state.Weapon.Enabled = weaponsEnabled;
-            state.Weapon.ThrowEnabled = throwEnabled;
             // 항복 확장은 활성 상태에서 모든 말단 필드를 검사한다. 기본 상태·구 리플레이 해시 검사는 확장을 끈 채 유지한다.
             if (forfeit) state.Match.EndKind = MatchEndKind.SurrenderP1;
             return state;
         }
 
-        [TestCase(false, false, false)]
-        [TestCase(true, false, false)]
-        [TestCase(true, true, false)]
-        [TestCase(false, false, true)]
-        [TestCase(true, true, true)]
-        public void Checksum_ChangesWhenAnyStateFieldChanges(bool weaponsEnabled, bool throwEnabled, bool graphEnabled)
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Checksum_ChangesWhenAnyStateFieldChanges(bool graphEnabled)
         {
-            var baseState = StateForChecksum(weaponsEnabled, throwEnabled, graphEnabled, forfeit: true);
+            var baseState = StateForChecksum(graphEnabled, forfeit: true);
             uint baseChecksum = baseState.ComputeChecksum();
             var missing = new StringBuilder();
             int count = 0;
 
             foreach (var (path, mutate) in Leaves(typeof(SimState), ""))
             {
-                // 구기록에는 무기 블록 자체가 없다. 활성 사례에서는 새 필드를 하나도 제외하지 않는다.
-                // 참일 때만 해시하는 결과 공간 표시도 거짓→참 변경은 해시를 바꿔야 한다.
+                // 참(0 아님)일 때만 해시하는 필드도 거짓→참 변경은 해시를 바꿔야 한다.
                 bool arriving = path == "Fighter0.Arriving" || path == "Fighter1.Arriving"
                     || path == "Fighter0.PendingThrowDamage" || path == "Fighter1.PendingThrowDamage"
-                    || path == "Fighter0.LungeStage" || path == "Fighter1.LungeStage";
-                if (!arriving && !StateLeafIsActive(path, weaponsEnabled, throwEnabled, graphEnabled))
+                    || path == "Fighter0.LungeStage" || path == "Fighter1.LungeStage" || IsSlamDirection(path);
+                if (!arriving && !StateLeafIsActive(path, graphEnabled))
                     continue;
                 count++;
                 object boxed = baseState;
@@ -131,18 +126,15 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(string.Empty, missing.ToString(), "체크섬에 빠진 필드");
         }
 
-        [TestCase(false, false, false)]
-        [TestCase(true, false, false)]
-        [TestCase(true, true, false)]
-        [TestCase(false, false, true)]
-        [TestCase(true, true, true)]
-        public void Visit_ListsEveryLeafFieldOnce(bool weaponsEnabled, bool throwEnabled, bool graphEnabled)
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Visit_ListsEveryLeafFieldOnce(bool graphEnabled)
         {
             int leafCount = 0;
             foreach (var (path, _) in Leaves(typeof(SimState), ""))
-                if (StateLeafIsActive(path, weaponsEnabled, throwEnabled, graphEnabled))
+                if (StateLeafIsActive(path, graphEnabled))
                     leafCount++;
-            var recorded = StateDiff.Record(StateForChecksum(weaponsEnabled, throwEnabled, graphEnabled, forfeit: true));
+            var recorded = StateDiff.Record(StateForChecksum(graphEnabled, forfeit: true));
             // 필드가 없어진 폼 시대 자리도 기록 호환을 위해 고정값으로 해시에 남는다. 목록에 적은 것만 허용한다.
             foreach (string slot in LegacyHashSlots)
                 CollectionAssert.Contains(recorded.Names, slot, "기록 호환용 고정값 자리가 해시에서 빠짐");
@@ -153,7 +145,7 @@ namespace Knockbox.Tests.EditMode
         [Test]
         public void TerrainState_EveryLeafIsHashedWhenEnabled()
         {
-            var off = StateForChecksum(false);
+            var off = StateForChecksum();
             uint offChecksum = off.ComputeChecksum();
             var on = off;
             on.Terrain.Enabled = true;
@@ -190,13 +182,9 @@ namespace Knockbox.Tests.EditMode
             "Fighter1.DropThroughTicks", "Fighter1.DropThroughBox", "Fighter1.SpikeImmunityTicks",
         };
 
-        [TestCase(false, false, false)]
-        [TestCase(true, false, false)]
-        [TestCase(true, true, false)]
-        [TestCase(false, false, true)]
-        [TestCase(true, false, true)]
-        [TestCase(true, true, true)]
-        public void ConfigChecksum_ChangesWhenAnyParamChanges(bool weaponsEnabled, bool throwEnabled, bool smoothBoxes)
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ConfigChecksum_ChangesWhenAnyParamChanges(bool smoothBoxes)
         {
             uint baseChecksum = SimConfig.CreateDefault().ComputeChecksum();
             var missing = new StringBuilder();
@@ -230,19 +218,9 @@ namespace Knockbox.Tests.EditMode
             var combat = CombatParams.Default;
             combat.Props.SmoothBoxRelease = smoothBoxes;
             combat.Props.ReleasedBoxFrictionScale = .15f;
-            combat.Weapons = weaponsEnabled ? BrawlWeaponParams.Default : default;
-            if (throwEnabled)
-                combat.Weapons = BrawlWeaponParams.WithThrowing(combat.Weapons);
-            // Prepare의 방향 정규화 때문에 축 방향 X만 바꿔 같은 방향이 되는 무의미한 변이를 피한다.
-            if (weaponsEnabled)
-                combat.Weapons.Pistol.KnockbackDirection = new Vec2(0.8f, 0.6f);
             uint combatBase = new SimConfig(MovementParams.Default, MatchParams.Default, combat, rules).ComputeChecksum();
             foreach (var (path, mutate) in Leaves(typeof(CombatParams), "Combat."))
             {
-                if (!weaponsEnabled && path.StartsWith("Combat.Weapons.", StringComparison.Ordinal) && path != "Combat.Weapons.Enabled")
-                    continue;
-                if (!throwEnabled && path.StartsWith("Combat.Weapons.Throw", StringComparison.Ordinal) && path != "Combat.Weapons.ThrowEnabled")
-                    continue;
                 var c = (CombatParams)mutate(combat);
                 if ((path.StartsWith("Combat.Grip.", StringComparison.Ordinal) && path != "Combat.Grip.Enabled")
                     || (path.StartsWith("Combat.Destruct.", StringComparison.Ordinal) && path != "Combat.Destruct.Enabled")
@@ -253,6 +231,13 @@ namespace Knockbox.Tests.EditMode
                     // 경계 구조 튕김(2026-11-26)도 꺼져 있으면 예전 설정 체크섬 그대로다.
                     Assert.AreEqual(combatBase, new SimConfig(MovementParams.Default, MatchParams.Default, c, rules).ComputeChecksum(),
                         "Inactive grip values must preserve the legacy config hash: " + path);
+                    continue;
+                }
+                if (path.StartsWith("Combat.FixedDamage.", StringComparison.Ordinal))
+                {
+                    // 고정 피해(2026-12-03)는 박힘 규칙이 켜졌을 때만 해시한다. 켜진 경우는 FixedDamage_EveryLeafIsHashedWhenSlamRuleIsOn이 확인한다.
+                    Assert.AreEqual(combatBase, new SimConfig(MovementParams.Default, MatchParams.Default, c, rules).ComputeChecksum(),
+                        "박힘 규칙이 꺼진 설정은 고정 피해 수치와 상관없이 예전 체크섬 그대로여야 함: " + path);
                     continue;
                 }
                 if(!smoothBoxes && path=="Combat.Props.ReleasedBoxFrictionScale")
@@ -330,29 +315,33 @@ namespace Knockbox.Tests.EditMode
         }
 
         [Test]
-        public void DisabledWeaponState_PreservesTheLegacyChecksumSchema()
+        public void FixedDamage_EveryLeafIsHashedWhenSlamRuleIsOn()
         {
-            var state = StateForChecksum(false);
-            var h = Hasher.Create();
-            // CP4까지의 순서와 값만 해시한다. 비활성 무기의 0값도 추가되면 구기록이 깨진다.
-            h.Value(nameof(SimState.Tick), state.Tick);
-            h.Value(nameof(SimState.Rng), state.Rng.State);
-            state.Fighter0.Visit(ref h);
-            state.Fighter1.Visit(ref h);
-            state.Match.Visit(ref h);
-            state.Props.Visit(ref h);
-            state.Projectiles.Visit(ref h);
-            Assert.AreEqual(h.Hash, state.ComputeChecksum());
-            state.Weapon.Enabled = true;
-            Assert.AreNotEqual(h.Hash, state.ComputeChecksum(), "활성 무기 상태는 반드시 체크섬에 들어간다");
+            var combat = CombatParams.Default;
+            var rules = RuleSet.Brawl;
+            rules.ThrowSlamOnly = true;
+            uint baseChecksum = new SimConfig(MovementParams.Default, MatchParams.Default, combat, rules).ComputeChecksum();
+            var missing = new System.Text.StringBuilder();
+            int count = 0;
+            foreach (var (path, mutate) in Leaves(typeof(CombatParams), "Combat."))
+            {
+                if (!path.StartsWith("Combat.FixedDamage.", StringComparison.Ordinal))
+                    continue;
+                count++;
+                var c = (CombatParams)mutate(combat);
+                if (new SimConfig(MovementParams.Default, MatchParams.Default, c, rules).ComputeChecksum() == baseChecksum)
+                    missing.AppendLine(path);
+            }
+            Assert.AreEqual(5, count, "고정 피해 수치 5개(박힘·박치기 1~3단·파편)");
+            Assert.AreEqual(string.Empty, missing.ToString(), "박힘 규칙 경기의 고정 피해 수치가 설정 체크섬에 빠짐");
         }
 
         [Test]
-        public void DisabledThrowState_PreservesTheV7WeaponChecksumSchema()
+        public void DefaultState_PreservesTheLegacyChecksumSchema()
         {
-            var state = StateForChecksum(true);
-            var weapon = state.Weapon;
+            var state = StateForChecksum();
             var h = Hasher.Create();
+            // CP4까지의 순서와 값만 해시한다. 2026-12-03에 지운 무기 상태도 꺼진 경기에서는 원래 해시에 없었다.
             h.Value(nameof(SimState.Tick), state.Tick);
             h.Value(nameof(SimState.Rng), state.Rng.State);
             state.Fighter0.Visit(ref h);
@@ -360,21 +349,7 @@ namespace Knockbox.Tests.EditMode
             state.Match.Visit(ref h);
             state.Props.Visit(ref h);
             state.Projectiles.Visit(ref h);
-            // v7에서 실제 사용한 무기 필드 순서. 투척이 꺼지면 새 bool의 false조차 추가하지 않는다.
-            h.AddBool(weapon.Enabled);
-            h.AddInt((int)weapon.Kind);
-            h.AddInt((int)weapon.Phase);
-            h.AddInt(weapon.Owner);
-            h.AddInt(weapon.AgeTicks);
-            h.AddInt(weapon.PhaseTick);
-            h.AddFloat(weapon.Position.X); h.AddFloat(weapon.Position.Y);
-            h.AddFloat(weapon.LandingPosition.X); h.AddFloat(weapon.LandingPosition.Y);
-            h.AddFloat(weapon.FallStart.X); h.AddFloat(weapon.FallStart.Y);
-            h.AddInt(weapon.FallDurationTicks);
-            h.AddInt(weapon.Ammo);
             Assert.AreEqual(h.Hash, state.ComputeChecksum());
-            state.Weapon.ThrowEnabled = true;
-            Assert.AreNotEqual(h.Hash, state.ComputeChecksum());
         }
 
         [TestCase("", 0x811C9DC5u)]

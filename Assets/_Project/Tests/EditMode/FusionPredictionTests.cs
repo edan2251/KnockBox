@@ -293,7 +293,7 @@ namespace Knockbox.Tests.EditMode
         [Test]
         public void ConfirmedCards_FiveSetsAndBothReadyRematchReplayWithoutUiSideEffects()
         {
-            var combat = BrawlParams.Combat(CombatParams.Default, weaponsEnabled: false, combinedAttackInput: true);
+            var combat = BrawlParams.Combat(CombatParams.Default, combinedAttackInput: true);
             combat.MaxHealth = 1; // Fast test fixture only. Keep the real two-round/five-set rules.
             var original = CardCollectionRules.Apply(new SimConfig(BrawlParams.Movement(MovementParams.Default),
                 BrawlParams.Match(MatchParams.Default), combat, RuleSet.Brawl));
@@ -342,7 +342,7 @@ namespace Knockbox.Tests.EditMode
         [Test]
         public void ConfirmedResultsSpace_BothReadyRematch_MatchesOnBothPeersAndReplays()
         {
-            var combat = BrawlParams.Combat(CombatParams.Default, weaponsEnabled: false, combinedAttackInput: true);
+            var combat = BrawlParams.Combat(CombatParams.Default, combinedAttackInput: true);
             combat.MaxHealth = 1;
             var original = CardCollectionRules.Apply(new SimConfig(BrawlParams.Movement(MovementParams.Default),
                 BrawlParams.Match(MatchParams.Default), combat, RuleSet.Brawl), resultsSpace: true);

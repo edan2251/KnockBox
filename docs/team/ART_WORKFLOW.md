@@ -61,12 +61,6 @@
 
 셰이더는 문자열 Resources 경로로도 읽습니다. 파일을 누락하거나 임의로 이동하면 안 됩니다.
 
-### 프라이팬·권총
-
-`Prefabs/Frontend/WeaponVisual.prefab`과 `Scripts/Presentation/Fighter/BrawlWeaponView.cs`를 확인합니다. 현재 외형은 원·사각형으로 조립한 임시 모양입니다.
-
-모델과 pan/pistol/face 등의 참조를 유지하면서 새 그림을 연결합니다. 들기·던지기·총구 표현은 실제 공격 판정과 별개입니다. 그림을 바꾸면서 판정까지 함께 바뀐다고 가정하지 마세요.
-
 ### 타격·먼지·KO·후처리
 
 타격·먼지·KO는 `Scripts/Presentation/Fx/ImpactFx.cs`, `DustPool.cs`, `KoShatter.cs`와 ShapeLibrary/Palette를 사용합니다. 도형 효과를 풀에서 재사용하며 코드로 제어합니다.

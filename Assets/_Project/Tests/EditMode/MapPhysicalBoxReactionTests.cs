@@ -14,7 +14,7 @@ namespace Knockbox.Tests.EditMode
             var movement=AssetDatabase.LoadAssetAtPath<MovementTuning>("Assets/_Project/Data/Tuning/MovementTuning.asset");
             var combat=AssetDatabase.LoadAssetAtPath<CombatTuning>("Assets/_Project/Data/Tuning/CombatTuning.asset");
             return new SimConfig(BrawlParams.Movement(movement.Movement),BrawlParams.Match(movement.Match),
-                BrawlParams.Combat(combat.Combat,0,true,false,true,false,true),RuleSet.Brawl);
+                BrawlParams.Combat(combat.Combat,0,true,combinedAttackInput:true,revisedBalance:true),RuleSet.Brawl);
         }
         public static ArenaDef Lab(int count)
         {

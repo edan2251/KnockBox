@@ -58,8 +58,7 @@ namespace Knockbox.Simulation
         /// 행동 전환. 이번 틱에 새로 눌린 버튼(히트스탑 동안 눌러 둔 것 포함)을 돌려준다.
         /// 경직이 끝나는 틱과 공격이 끝나는 틱에는 바로 다음 행동을 할 수 있다.
         /// </summary>
-        public static InputButtons BeginTick(ref FighterState f, in InputFrame input, SimConfig config, int index, int tick, SimEventBuffer events,
-            BrawlWeaponKind heldWeapon = BrawlWeaponKind.None)
+        public static InputButtons BeginTick(ref FighterState f, in InputFrame input, SimConfig config, int index, int tick, SimEventBuffer events)
         {
             ref readonly var c = ref config.Combat;
             var pressed = InputFrame.Pressed(input.Buttons, f.PrevButtons) | f.PendingPresses;
@@ -131,7 +130,7 @@ namespace Knockbox.Simulation
                         }
                         return pressed;
                     }
-                    BodyCharge(ref f, input, config, index, tick, events, heldWeapon);
+                    BodyCharge(ref f, input, config, index, tick, events);
                     return pressed;
                 case ActionState.Grab:
                     // 시작 → 활성 → 헛잡기 후딜. 잡으면 상호작용 판정이 Holding으로 바꾼다.
@@ -214,9 +213,7 @@ namespace Knockbox.Simulation
             {
                 if (c.Body.SeparateChargeInput)
                 {
-                    int attackId = heldWeapon == BrawlWeaponKind.Pan ? AttackIds.Pan
-                        : heldWeapon == BrawlWeaponKind.Pistol ? AttackIds.Pistol : AttackIds.Punch;
-                    StartAttack(ref f, AimFacing(input), attackId, index, tick, events);
+                    StartAttack(ref f, AimFacing(input), AttackIds.Punch, index, tick, events);
                     f.AttackDir = AimOrMove(f, input);
                 }
                 else
@@ -342,11 +339,10 @@ namespace Knockbox.Simulation
 
         /// <summary>
         /// 몸 폼 차징. 행동 틱 = 누른 뒤 지난 틱. 별도 Charge 입력의 구 기록은 T 전에 떼면 취소한다.
-        /// 좌클릭은 T 전에 떼면 선딜 진행분을 이어받아 주먹/보유 무기 사용. T 이후는 뗀 틱의 조준으로 박치기(충전은 T부터 센다).
+        /// 좌클릭은 T 전에 떼면 선딜 진행분을 이어받아 주먹. T 이후는 뗀 틱의 조준으로 박치기(충전은 T부터 센다).
         /// 현재 규칙은 최소 충전에 못 미친 해제를 공격 없이 취소한다. 최대 충전 뒤 유지 시간이 지나면 자동 발사.
         /// </summary>
-        static void BodyCharge(ref FighterState f, in InputFrame input, SimConfig config, int index, int tick, SimEventBuffer events,
-            BrawlWeaponKind heldWeapon)
+        static void BodyCharge(ref FighterState f, in InputFrame input, SimConfig config, int index, int tick, SimEventBuffer events)
         {
             ref readonly var c = ref config.Combat;
             int t = c.Body.TapHoldTicks;
@@ -379,12 +375,9 @@ namespace Knockbox.Simulation
                     return;
                 }
                 int elapsed = f.ActionTick;
-                int attackId = c.Body.CombinedAttackInput && heldWeapon == BrawlWeaponKind.Pan ? AttackIds.Pan
-                    : c.Body.CombinedAttackInput && heldWeapon == BrawlWeaponKind.Pistol ? AttackIds.Pistol : AttackIds.Punch;
-                StartAttack(ref f, 0, attackId, index, tick, events);
+                StartAttack(ref f, 0, AttackIds.Punch, index, tick, events);
                 f.AttackDir = AimOrMove(f, input);
-                // 권총 선딜은 0이므로 발사 틱(ActionTick 0)을 건너뛰지 않는다.
-                f.ActionTick = SimMath.Min(elapsed, config.GetAttack(attackId).StartupTicks);
+                f.ActionTick = SimMath.Min(elapsed, config.GetAttack(AttackIds.Punch).StartupTicks);
                 return;
             }
             if (ChargeTicks(f, config) < c.Body.MinLungeChargeTicks)
@@ -953,8 +946,16 @@ namespace Knockbox.Simulation
                 }
             }
             victim.Velocity = direction * g.ThrowSpeed;
+            int throwDamage = g.ThrowDamage;
+            if (config.Rules.ThrowSlamOnly)
+            {
+                // 2026-12-03 박힘 피해 규칙: 던지기 자체는 피해 0. 던진 힘으로 박힐 때만 한 번 준다(TryThrowSlam).
+                victim.PendingThrowDamage = (byte)SimMath.Clamp(config.Combat.FixedDamage.Slam, 0, 255);
+                victim.SlamDirection = SimMath.Normalize(direction);
+                throwDamage = 0;
+            }
             // 리워크(2026-11-26): 잡기 조작에서는 피해를 비행이 끝날 때 준다(SettleThrowDamage). 기존 조작은 던지는 순간 그대로.
-            if (config.Combat.Grip.Enabled)
+            else if (config.Combat.Grip.Enabled)
                 victim.PendingThrowDamage = (byte)SimMath.Clamp(g.ThrowDamage, 0, 255);
             else
                 victim.Health = SimMath.Max(0, victim.Health - g.ThrowDamage);
@@ -962,13 +963,70 @@ namespace Knockbox.Simulation
             // 던지기를 연속 명중의 첫 타로 센다(이어지는 공격은 감쇠를 받고 상한에 걸린다).
             victim.ComboHits = 1;
             EnterStun(ref victim, ActionState.Thrown);
-            events.Add(new SimEvent(tick, SimEventType.Throw, victimIndex, victim.Position, direction, g.ThrowDamage));
+            events.Add(new SimEvent(tick, SimEventType.Throw, victimIndex, victim.Position, direction, throwDamage));
+        }
+
+        /// <summary>박힘 피해 규칙에서 던진 힘이 남아 있는가(아직 박히지 않음).</summary>
+        public static bool ThrowSlamArmed(in FighterState f, SimConfig config) =>
+            config.Rules.ThrowSlamOnly && f.PendingThrowDamage != 0 && (f.SlamDirection.X != 0f || f.SlamDirection.Y != 0f);
+
+        /// <summary>
+        /// 박힘 피해 규칙(2026-12-03): 던진 힘으로 면(지형·무거운 구조물·경계)에 박혔으면 남은 던지기 피해를 한 번 주고 던진 힘을 지운다.
+        /// normal은 면에서 선수 쪽 법선, speed는 그 면으로 다가온 속도. 던진 방향 쪽 면이고 박힘 기준(ThrownSplatSpeed) 이상일 때만.
+        /// 준 피해를 돌려준다(아니면 0). 연출·반동·경직은 부른 쪽이 기존대로 정한다.
+        /// </summary>
+        public static int TryThrowSlam(ref FighterState f, Vec2 normal, float speed, SimConfig config)
+        {
+            if (!ThrowSlamArmed(f, config) || speed < config.Combat.Grab.ThrownSplatSpeed || Vec2.Dot(normal, f.SlamDirection) >= 0f)
+                return 0;
+            int damage = f.PendingThrowDamage;
+            EndThrowSlam(ref f);
+            f.Health = SimMath.Max(0, f.Health - damage);
+            // 재그랩 보호(5.2)가 벽꽝을 맞았는지로 판단하므로 기존 합계에도 더한다.
+            f.SplatDamageTaken += damage;
+            return damage;
+        }
+
+        /// <summary>던진 힘을 지운다(피해 없음).</summary>
+        public static void EndThrowSlam(ref FighterState f)
+        {
+            f.PendingThrowDamage = 0;
+            f.SlamDirection = Vec2.Zero;
         }
 
         /// <summary>
-        /// 리워크(2026-11-26): 던져진 비행이 끝났으면(던져짐 상태를 벗어남: 벽꽝·경직·착지 뒤) 미뤄 둔 던지기 피해를 준다.
-        /// 선수 이동·전투 판정 뒤, KO 확인 전에 부른다.
+        /// 박힘 피해 규칙: 틱 끝에 던진 방향 속도가 박힘 기준 아래로 떨어졌거나(멈춤·방향 바뀜·감속) 잡혔거나 KO면 던진 힘을 지운다.
+        /// 점프·대시 입력은 따로 판정하지 않는다. 속도가 그대로면 조작이 풀린 뒤에도 박힐 수 있다.
+        /// 히트스탑 동안은 속도가 멈춰 있지 않으므로 그대로 둔다.
         /// </summary>
+        public static void UpdateThrowSlam(ref FighterState f, SimConfig config)
+        {
+            if (!ThrowSlamArmed(f, config))
+                return;
+            if (f.Action == ActionState.Held || f.Action == ActionState.KO
+                || Vec2.Dot(f.Velocity, f.SlamDirection) < config.Combat.Grab.ThrownSplatSpeed)
+                EndThrowSlam(ref f);
+        }
+
+        /// <summary>
+        /// 리워크(2026-11-26): 던져진 비행이 끝났으면(던져짐 상태를 벗어남: 경직이 풀리거나 다른 상태로 바뀜) 미뤄 둔 던지기 피해를 준다.
+        /// 선수 이동·전투 판정 뒤, KO 확인 전에 부른다. 박힘 피해 규칙에서는 아무것도 하지 않는다(UpdateThrowSlam).
+        /// </summary>
+        public static void SettleThrowDamage(ref FighterState f, int index, SimConfig config, int tick, SimEventBuffer events)
+        {
+            if (config.Rules.ThrowSlamOnly)
+            {
+                UpdateThrowSlam(ref f, config);
+                return;
+            }
+            if (f.PendingThrowDamage == 0 || f.Action == ActionState.Thrown)
+                return;
+            int damage = f.PendingThrowDamage;
+            f.PendingThrowDamage = 0;
+            f.Health = SimMath.Max(0, f.Health - damage);
+            events.Add(new SimEvent(tick, SimEventType.ThrowLanded, index, f.Position, Vec2.Zero, damage));
+        }
+
         /// <summary>
         /// 남은 붙잡힘 풀기(2026-11-28): 잡은 쪽이 상대가 아닌 것(던진 조각·구조물)에 맞아 붙잡기가 끝났는데 잡힌 쪽만 Held로 남으면
         /// 라운드 끝까지 움직이지 못했다(잡힌 쪽은 스스로 풀리는 시간이 없다). 틱 끝에 상대가 잡고 있지 않으면 피해·속도 없이 놓아준다.
@@ -981,16 +1039,6 @@ namespace Knockbox.Simulation
             held.Velocity = Vec2.Zero;
             held.RestartAction(ActionState.Airborne);
             events.Add(new SimEvent(tick, SimEventType.GrabRelease, index, held.Position, Vec2.Zero, 0f));
-        }
-
-        public static void SettleThrowDamage(ref FighterState f, int index, int tick, SimEventBuffer events)
-        {
-            if (f.PendingThrowDamage == 0 || f.Action == ActionState.Thrown)
-                return;
-            int damage = f.PendingThrowDamage;
-            f.PendingThrowDamage = 0;
-            f.Health = SimMath.Max(0, f.Health - damage);
-            events.Add(new SimEvent(tick, SimEventType.ThrowLanded, index, f.Position, Vec2.Zero, damage));
         }
 
         /// <summary>잡기 풀기: 둘 다 반대로 10만큼 튕기고 12틱 반동, 히트스탑 6.</summary>
@@ -1076,6 +1124,7 @@ namespace Knockbox.Simulation
             var toward = SimMath.Normalize(snapMelee.Position - snapLunger.Position);
             BodyStrikeValues(snapLunger.Velocity, toward, power, p, out int damage, out var direction, out float knockback);
             var strike = new Strike { Damage = damage, Direction = direction, Knockback = knockback, Point = point };
+            FixLungeDamage(ref strike, snapLunger, config);
             events.Add(new SimEvent(tick, SimEventType.AttackInterrupted, meleeIndex, snapMelee.Position, direction, power));
             ApplyStrike(ref lunger, ref melee, snapLunger, snapMelee, strike, meleeIndex, config, tick, events);
             melee.AttackId = FighterState.NoAttack;
@@ -1190,6 +1239,7 @@ namespace Knockbox.Simulation
                 Body = true,
                 ContactNormal = towardLoser,
             };
+            FixLungeDamage(ref strike, snapWinner, config);
             ApplyStrike(ref winner, ref loser, snapWinner, snapLoser, strike, loserIndex, config, tick, events);
             winner.ContactCooldown = p.ContactCooldownTicks;
             loser.ContactCooldown = p.ContactCooldownTicks;
@@ -1207,18 +1257,42 @@ namespace Knockbox.Simulation
             public bool Body;
             /// <summary>몸 충돌의 접촉 법선(이긴 쪽 → 진 쪽).</summary>
             public Vec2 ContactNormal;
+            /// <summary>
+            /// 타격 세기(2026-12-03 고정 피해): 0보다 크면 히트스탑과 Hit 사건 세기(연출)를 Damage 대신 이 값으로 정한다.
+            /// 0이면 Damage가 체력 손실과 타격 세기를 겸한다(규칙이 꺼진 기존 동작).
+            /// </summary>
+            public int Impact;
+        }
+
+        /// <summary>
+        /// 박힘 규칙 경기(2026-12-03): 박치기의 체력 손실을 출발 단계 고정값(1단 6·2단 8·3단 12)으로 바꾼다.
+        /// 속도로 계산한 값은 타격 세기(Impact)로 남겨 히트스탑·연출이 예전과 같게 한다. 넉백·경직은 위력 그대로다.
+        /// </summary>
+        static void FixLungeDamage(ref Strike strike, in FighterState lunger, SimConfig config)
+        {
+            if (!config.Rules.ThrowSlamOnly)
+                return;
+            int fixedDamage = config.Combat.FixedDamage.ForLungeStage(lunger.LungeStage);
+            if (fixedDamage < 0)
+                return;
+            strike.Impact = strike.Damage;
+            strike.Damage = fixedDamage;
         }
 
         /// <summary>명중 적용(2026-11-11 폼 전투 제거로 가드·패링 결과는 없다).</summary>
         static void ApplyStrike(ref FighterState attacker, ref FighterState defender, in FighterState snapAttacker, in FighterState snapDefender, in Strike strike, int defenderIndex, SimConfig config, int tick, SimEventBuffer events)
         {
             ref readonly var c = ref config.Combat;
-            int hitstop = HitstopFor(strike.Damage, c);
+            int impact = strike.Impact > 0 ? strike.Impact : strike.Damage;
+            int hitstop = HitstopFor(impact, c);
             // 명중: 넉백은 속도를 대체한다. 경직이 풀리기 전에 다시 맞으면 넉백 × 0.85^n, 경직 × 0.8^n.
             int n = snapDefender.IsLaunched ? snapDefender.ComboHits : 0;
             float knockback = strike.Knockback * SimMath.Pow(c.ComboKnockbackDecay, n);
             defender.Velocity = strike.Direction * knockback;
             defender.Health = SimMath.Max(0, defender.Health - strike.Damage);
+            // 박힘 피해 규칙: 다른 공격에 맞으면 던진 힘이 끝난다(이후 박혀도 던지기 피해 없음).
+            if (config.Rules.ThrowSlamOnly)
+                EndThrowSlam(ref defender);
             defender.StunTicks = HitstunFor(knockback, n, c);
             defender.ComboHits = n + 1;
             EnterStun(ref defender, ActionState.Hitstun);
@@ -1226,14 +1300,15 @@ namespace Knockbox.Simulation
             defender.HitstopTicks = hitstop;
             if (strike.Body)
                 Rebound(ref attacker, snapAttacker, config);
-            events.Add(new SimEvent(tick, SimEventType.Hit, defenderIndex, strike.Point, strike.Direction, strike.Damage));
+            events.Add(new SimEvent(tick, SimEventType.Hit, defenderIndex, strike.Point, strike.Direction, impact));
         }
 
         /// <summary>
-        /// 투사체·무기에 맞음(CP19): 명중·연속 명중 감쇠·경직. 쏜 쪽은 멀리 있으므로 히트스탑은 맞은 쪽만.
+        /// 투사체(파편)에 맞음(CP19): 명중·연속 명중 감쇠·경직. 쏜 쪽은 멀리 있으므로 히트스탑은 맞은 쪽만.
+        /// damage는 타격 세기(히트스탑·Hit 사건 세기)이고, healthDamage가 0 이상이면 체력은 그만큼만 깎는다(2026-12-03 고정 피해).
         /// </summary>
         public static void ProjectileHit(ref FighterState defender, int defenderIndex, int damage, Vec2 direction, float knockback, Vec2 point,
-            SimConfig config, int tick, SimEventBuffer events)
+            SimConfig config, int tick, SimEventBuffer events, int healthDamage = -1)
         {
             ref readonly var c = ref config.Combat;
             int hitstop = HitstopFor(damage, c);
@@ -1241,7 +1316,9 @@ namespace Knockbox.Simulation
             int n = defender.IsLaunched ? defender.ComboHits : 0;
             float k = knockback * SimMath.Pow(c.ComboKnockbackDecay, n);
             defender.Velocity = direction * k;
-            defender.Health = SimMath.Max(0, defender.Health - damage);
+            defender.Health = SimMath.Max(0, defender.Health - (healthDamage >= 0 ? healthDamage : damage));
+            if (config.Rules.ThrowSlamOnly)
+                EndThrowSlam(ref defender);
             defender.StunTicks = HitstunFor(k, n, c);
             defender.ComboHits = n + 1;
             EnterStun(ref defender, ActionState.Hitstun);

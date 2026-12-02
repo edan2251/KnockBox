@@ -486,6 +486,20 @@
 
 ## 현재 승인 범위
 
+- **2026-12-03 박힘 피해 규칙과 무기 코드 삭제(사용자 지시: "상자·구조물도 0으로 하고 추천값대로 구현해 주세요 / 무기관련 코드 다 없애주세요").** [현행 명세의 피해 규칙](../CURRENT_DEV_SPEC.md#현재-입력과-전투) · [삭제 범위](../INACTIVE_FEATURES.md)
+  - 피해: 던진 힘으로 벽·바닥(법선 속도 12 이상)·천장·구조물·장외에 박힐 때만 거리와 상관없이 12를 한 번. 던지기·착지·튕김·두 번째 충돌·상자·구조물·떨어진 파편은 0, 던지기가 아닌 장외 5와 박치기·손으로 던진 파편 직격은 그대로. 점프·대시를 회피로 따로 판정하지 않는다. 규칙 플래그 `RuleSet.ThrowSlamOnly`(규칙 문자열 ` throw-slam`, 켤 때만 설정 체크섬에 들어감)를 Main(`LandThrowsAtTopBoundary`와 같은 조건)에서 켠다. 새 상태 `FighterState.SlamDirection`(0이 아닐 때만 해시).
+  - 원인(조사): 먼 벽은 박힘 판정이 `IsLaunched`·30틱 던져짐에 묶여 던져짐이 끝난 뒤 닿으면 피해가 없었고, 가까운 벽은 벽꽝·미룬 던지기 6·통과·상자·경계 5가 각자 피해를 줘 겹쳤다.
+  - 무기 삭제: 무기 소스·표시·검사 7개 파일과 .meta, 설정·상태·사건·공격 번호, `MatchRunner`의 무기 설정 후보, `FighterView`의 숨긴 막대 무기 코드. 무기가 켜진 기록(v7 피드백 전·v8 균형 전 고정 기록 포함)은 더 이상 재생하지 않으며 이를 재생하던 검사를 지웠다(기준 파일은 그대로 둠). 무기 없는 설정·상태 체크섬은 그대로.
+  - 온라인 스냅숏 9936 → 9884(`FusionWorldSnapshot.ByteCount`, 접속 버전 `snapshot9884`), `FusionConnectionTests` 기대 문자열 갱신.
+  - 검사: 새 EditMode `ThrowSlamTests`(가까운·먼·윗각도 먼 벽, 점프·뒤로 걷기, 바닥 내리꽂기, 부서지는 벽, 장외, 일반 장외 5, 규칙 꺼짐 예전 피해, 상자·구조물 0, 규칙 문자열·설정·상태 체크섬). `StateChecksumTests`·`BrawlInputCompatibilityTests`·`BrawlChargeInputTests` 등에서 무기 경우를 지우고 `SlamDirection` 조건부 해시를 등록했다.
+  - 수행: Simulation 코드만 .NET으로 따로 컴파일해 시나리오를 돌렸다(Unity 밖). 규칙 꺼짐은 변경 전과 같은 HP 기록, 규칙 켬은 모든 경우 12 한 번, 상자·구조물 0, 일반 장외 5, `sizeof(SimState)` 9884.
+  - 씬 정리(같은 날 사용자 승인 "Main saved, go ahead"): 작업 전 Main.unity·WeaponVisual.prefab과 .meta를 세션 임시 폴더에 복사해 두고, Main에서 `Brawl_Weapon` 프리팹 인스턴스(스트립 블록 2개 포함)·부모 자식 목록 항목·`brawlWeaponView` 저장값을 뺐다(75줄 삭제, 다른 줄 변화 없음). `WeaponVisual.prefab`과 .meta를 지웠다. `LocalOnly` 밖에 두 GUID 참조가 남지 않았다. 이어서 사용자 요청으로 Main·Frontend 프리팹의 숨긴 `WeaponOutline`/`WeaponFill` 오브젝트 각 4개와 그 참조도 지웠다(파일마다 372줄 삭제, 작업 전 사본을 임시 폴더에 둠, 다른 에셋에서 그 오브젝트를 가리키는 곳 없음). 박치기 피해를 거리·단계별로 측정해 현행 명세의 피해 표에 넣었다.
+  - 미확인: Unity 컴파일·EditMode·PlayMode·Play는 실행하지 않았다(Game·Presentation·Tests 컴파일 포함). 에디터가 Main 변경을 다시 읽었는지, `MapAuthoringTests`의 빠진 스크립트 검사 통과는 Unity에서 확인해야 한다. 피해 12와 바닥 기준 12의 손맛은 사용자 Play 확인이 필요하다.
+  - **고정 피해(같은 날 사용자 결정 "파편 데미지는 8로, 박치기 3단 12, 2단 8, 1단 6으로 하면 어떨까요?"):** 같은 `ThrowSlamOnly` 규칙에서 박치기는 출발 단계(`FighterState.LungeStage`)별 1단 6·2단 8·3단 12, 손으로 던진 파편은 8, 박힘은 12로 체력 손실을 고정한다. 밀려나는 힘·경직·히트스탑·화면 연출은 예전 속도·크기 기준 값(`Hit` 사건 Strength = 타격 세기)을 그대로 쓴다. 새 형식 `FixedDamageParams`(`CombatParams.FixedDamage`): 규칙별 고정 피해 수치를 둘 자리가 없었고, Grip·Body 수치에 넣으면 잡기 조작 기록의 설정 체크섬이 바뀌므로 따로 두고 `SimConfig.Visit`에서 규칙이 켜졌을 때만 해시한다. 코드: `FighterCombat`의 `Strike.Impact`·`FixLungeDamage`, `ProjectileHit`의 `healthDamage` 선택 인수, `TerrainDestruction` 파편 명중, `Throw`의 박힘 값. 규칙이 꺼진 설정·기록은 예전 피해 그대로다.
+    - 검사: `ThrowSlamTests`에 기본값 확인과 박치기 단계 6경우(체력은 고정값, 히트스탑·경직·밀림·타격 세기는 규칙 꺼짐과 같음), 박힘 기대값을 `FixedDamage.Slam`으로. `TerrainDestructionTests`에 파편 크기 2경우. `StateChecksumTests`에 규칙 꺼짐이면 고정 피해 수치가 체크섬에 없고, 켜지면 5개 모두 들어가는지.
+    - 수행(Unity 밖 .NET 하네스): 박치기 1·2·3단 × 간격 0.3~6칸에서 체력 6·8·12, 히트스탑·경직·넉백·Hit 세기는 규칙 꺼짐과 같음. 파편 작은(0.3)·큰(0.6) 조각 모두 8(타격 세기 4·10 유지). 던지기 박힘 시나리오 12 한 번, 규칙 꺼짐 기록 변화 없음, 고정 피해 수치의 체크섬 조건부 해시.
+    - 미확인: Unity 컴파일·위 EditMode 검사 실행, Play 손맛.
+
 - **2026-12-02 연습 더미 외형과 R 대결 시작 연출(사용자 확정안, 진행 중).** 자유 연습의 상대는 맵 공통 회색 몸·후광(봇 꺼짐: 눈 없음, 맞아도 찡그린 눈 없음 / B 켜짐: 눈을 뜨고 움직임). R은 예약이며 두 선수가 땅 위에 서면 "더미가 봇으로 진화" 연출(깨어남 → 점프 전부터 아래에서 P2 색으로 차오름 → 로비 퇴장과 같은 도약, 정점에서 다 물듦 → 낙하 뒤 기존 재구성·3·2·1·GO). 시뮬레이션·기록은 바꾸지 않고, 연출이 끝날 때 기존 준비 비트를 보낸다. [현행 명세](../CURRENT_DEV_SPEC.md) · [검수 절차](../../team/PLAYTEST.md)
   - 새 파일 없음. 새 표시 API: `PaletteAsset.SetFighterDisplayOverride`(몸에서 나오는 파편·KO 조각·잔상·경계 표시까지 같은 회색을 따르게, 저장되지 않음), `FighterView.EyeShow/Rise/RiseColor/GlowBoost/Pulse`, `SlimeLook.EyeHide/Rise/RiseColor`, `MatchRunner.PracticeInputHeld`(→ `FrontendInputSource.Held`), `MatchPresenter.PresentEvolveBurst/ShowFighterShadows`.
   - 검사 수정: `SlimeHandlingTests`의 정점 수 기대값에 물듦 영역을 더하고 물들지 않으면 투명한지 확인, 새 EditMode `Slime_Rise_FillsFromBottom_AndEyeHideHidesHurtEyes`. PlayMode `ActualMain_PracticeSpace_…`의 대결 시작을 예약 → 연출 → 1라운드로 바꾸고 회색/P2 색을 확인.

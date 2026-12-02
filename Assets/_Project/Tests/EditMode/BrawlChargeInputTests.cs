@@ -352,64 +352,40 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(expected, loaded.Replay(config, Arena));
         }
 
-        static SimWorld CombinedWorld(BrawlWeaponKind kind = BrawlWeaponKind.None, int owner = 0, int surfaceMode = 0,
-            bool revisedBalance = false)
+        // 2026-12-03 무기 코드 삭제: 무기를 든 경우의 검사는 지우고 주먹(맨손) 경우만 남겼다.
+        static SimWorld CombinedWorld(int surfaceMode = 0, bool revisedBalance = false)
         {
-            var combat = BrawlParams.Combat(CombatParams.Default, surfaceMode, false, true,
+            var combat = BrawlParams.Combat(CombatParams.Default, surfaceMode, false,
                 combinedAttackInput: true, revisedBalance: revisedBalance);
             var config = new SimConfig(MovementParams.Default, BrawlParams.Match(MatchParams.Default), combat, RuleSet.Brawl);
             float y = Arena.SpawnFoot0.Y + config.HalfBody;
-            var w = TestWorlds.CreateAt(new Vec2(-8f, y), new Vec2(8f, y), config, Arena);
-            if (kind != BrawlWeaponKind.None)
-            {
-                w.State.Weapon.Kind = kind;
-                w.State.Weapon.Phase = BrawlWeaponPhase.Held;
-                w.State.Weapon.Owner = owner;
-                w.State.Weapon.Position = w.State.GetFighter(owner).Position;
-                w.State.Weapon.Ammo = 6;
-            }
-            return w;
+            return TestWorlds.CreateAt(new Vec2(-8f, y), new Vec2(8f, y), config, Arena);
         }
 
-        [TestCase(BrawlWeaponKind.None, 0, 1)]
-        [TestCase(BrawlWeaponKind.None, 1, 7)]
-        [TestCase(BrawlWeaponKind.Pan, 0, 1)]
-        [TestCase(BrawlWeaponKind.Pan, 1, 7)]
-        [TestCase(BrawlWeaponKind.Pistol, 0, 1)]
-        [TestCase(BrawlWeaponKind.Pistol, 1, 7)]
-        public void CombinedTap_UsesPunchOrHeldWeaponOnlyOnRelease(BrawlWeaponKind kind, int slot, int heldTicks)
+        [TestCase(0, 1)]
+        [TestCase(1, 7)]
+        public void CombinedTap_UsesPunchOnlyOnRelease(int slot, int heldTicks)
         {
-            var w = CombinedWorld(kind, slot);
+            var w = CombinedWorld();
             for (int i = 0; i < heldTicks; i++)
             {
                 Step(w, slot, Input(InputButtons.Attack));
                 Assert.AreEqual(ActionState.Charge, w.State.GetFighter(slot).Action);
                 Assert.AreEqual(0, Count(w, SimEventType.AttackStart, slot));
-                if (kind == BrawlWeaponKind.Pistol) Assert.AreEqual(6, w.State.Weapon.Ammo);
             }
             Step(w, slot, Input(InputButtons.None, 16));
             var f = w.State.GetFighter(slot);
             Assert.AreEqual(ActionState.Attack, f.Action);
-            int expected = kind == BrawlWeaponKind.Pan ? AttackIds.Pan : kind == BrawlWeaponKind.Pistol ? AttackIds.Pistol : AttackIds.Punch;
-            Assert.AreEqual(expected, f.AttackId);
+            Assert.AreEqual(AttackIds.Punch, f.AttackId);
             Assert.AreEqual(AimDirections.Direction(16), f.AttackDir);
             Assert.AreEqual(1, Count(w, SimEventType.AttackStart, slot));
-            if (kind == BrawlWeaponKind.Pistol)
-            {
-                Assert.AreEqual(5, w.State.Weapon.Ammo);
-                Assert.AreEqual(1, Count(w, SimEventType.BrawlWeaponShot, slot));
-            }
         }
 
-        [TestCase(BrawlWeaponKind.None, 0, false)]
-        [TestCase(BrawlWeaponKind.Pan, 1, false)]
-        [TestCase(BrawlWeaponKind.Pistol, 0, false)]
-        [TestCase(BrawlWeaponKind.None, 1, true)]
-        [TestCase(BrawlWeaponKind.Pan, 0, true)]
-        [TestCase(BrawlWeaponKind.Pistol, 1, true)]
-        public void CombinedHold_LaunchesOnReleaseOrMaximumWithoutUsingWeapon(BrawlWeaponKind kind, int slot, bool automatic)
+        [TestCase(0, false)]
+        [TestCase(1, true)]
+        public void CombinedHold_LaunchesOnReleaseOrMaximum(int slot, bool automatic)
         {
-            var w = CombinedWorld(kind, slot);
+            var w = CombinedWorld();
             int duration = automatic ? 56 : 8;
             for (int t = 0; t < duration; t++)
             {
@@ -423,22 +399,13 @@ namespace Knockbox.Tests.EditMode
             for (int i = 0; i < w.Events.Count; i++)
                 if (w.Events[i].Type == SimEventType.LungeStart && w.Events[i].Fighter == slot)
                     Assert.AreEqual(AimDirections.Direction(16), w.Events[i].Direction);
-            if (kind != BrawlWeaponKind.None)
-            {
-                Assert.AreEqual(slot, w.State.Weapon.Owner);
-                Assert.AreEqual(6, w.State.Weapon.Ammo);
-            }
         }
 
-        [TestCase(BrawlWeaponKind.None, 0)]
-        [TestCase(BrawlWeaponKind.None, 1)]
-        [TestCase(BrawlWeaponKind.Pan, 0)]
-        [TestCase(BrawlWeaponKind.Pan, 1)]
-        [TestCase(BrawlWeaponKind.Pistol, 0)]
-        [TestCase(BrawlWeaponKind.Pistol, 1)]
-        public void CombinedTapBufferedNearRecoveryEnd_FiresExactlyOnce(BrawlWeaponKind kind, int slot)
+        [TestCase(0)]
+        [TestCase(1)]
+        public void CombinedTapBufferedNearRecoveryEnd_FiresExactlyOnce(int slot)
         {
-            var w = CombinedWorld(kind, slot);
+            var w = CombinedWorld();
             Step(w, slot, Input(InputButtons.Attack));
             Step(w, slot, Input(InputButtons.None));
             var f = w.State.GetFighter(slot);
@@ -453,7 +420,6 @@ namespace Knockbox.Tests.EditMode
                 starts += Count(w, SimEventType.AttackStart, slot);
             }
             Assert.AreEqual(1, starts, "후딜 중 탭을 놓아도 저장된 공격은 한 번만 발동");
-            if (kind == BrawlWeaponKind.Pistol) Assert.AreEqual(4, w.State.Weapon.Ammo);
         }
 
         [TestCase(0)]
@@ -473,39 +439,32 @@ namespace Knockbox.Tests.EditMode
         [Test]
         public void CombinedTapDuringHitstop_IsConsumedOnceAfterResume()
         {
-            var w = CombinedWorld(BrawlWeaponKind.Pistol);
+            var w = CombinedWorld();
             w.State.Fighter0.HitstopTicks = 2;
             w.Step(Input(InputButtons.Attack), default);
             w.Step(default, default);
-            int shots = 0;
+            int attacks = 0;
             for (int i = 0; i < 40; i++)
             {
                 w.Step(Input(InputButtons.None), default);
-                shots += Count(w, SimEventType.BrawlWeaponShot);
+                attacks += Count(w, SimEventType.AttackStart, 0);
             }
-            Assert.AreEqual(1, shots);
-            Assert.AreEqual(5, w.State.Weapon.Ammo);
+            Assert.AreEqual(1, attacks);
         }
 
-        [TestCase(BrawlWeaponKind.None, 0)]
-        [TestCase(BrawlWeaponKind.None, 1)]
-        [TestCase(BrawlWeaponKind.Pan, 0)]
-        [TestCase(BrawlWeaponKind.Pan, 1)]
-        [TestCase(BrawlWeaponKind.Pistol, 0)]
-        [TestCase(BrawlWeaponKind.Pistol, 1)]
-        public void MinimumCharge_EveryReleaseFromEightThroughNineteenCancels(BrawlWeaponKind kind, int slot)
+        [TestCase(0)]
+        [TestCase(1)]
+        public void MinimumCharge_EveryReleaseFromEightThroughNineteenCancels(int slot)
         {
             for (int release = 8; release < 20; release++)
             {
-                var w = CombinedWorld(kind, slot, revisedBalance: true);
+                var w = CombinedWorld(revisedBalance: true);
                 for (int t = 0; t < release; t++) Step(w, slot, Input(InputButtons.Attack));
                 Assert.IsFalse(FighterCombat.IsLungeReady(w.State.GetFighter(slot), w.Config));
                 Step(w, slot, Input(InputButtons.None));
                 Assert.IsTrue(w.State.GetFighter(slot).InMovementState, $"release {release}");
                 Assert.AreEqual(0, Count(w, SimEventType.LungeStart, slot));
                 Assert.AreEqual(0, Count(w, SimEventType.AttackStart, slot));
-                Assert.AreEqual(0, Count(w, SimEventType.BrawlWeaponShot, slot));
-                if (kind != BrawlWeaponKind.None) Assert.AreEqual(6, w.State.Weapon.Ammo);
             }
         }
 
@@ -515,7 +474,7 @@ namespace Knockbox.Tests.EditMode
         [TestCase(1, 56, true)]
         public void MinimumCharge_ExactBoundaryAndAutomaticLaunchKeepReleaseAim(int slot, int duration, bool automatic)
         {
-            var w = CombinedWorld(BrawlWeaponKind.Pistol, slot, revisedBalance: true);
+            var w = CombinedWorld(revisedBalance: true);
             for (int t = 0; t < duration; t++)
             {
                 Step(w, slot, Input(InputButtons.Attack));
@@ -526,16 +485,15 @@ namespace Knockbox.Tests.EditMode
             for (int i = 0; i < w.Events.Count; i++)
                 if (w.Events[i].Type == SimEventType.LungeStart)
                     Assert.AreEqual(AimDirections.Direction(16), w.Events[i].Direction);
-            Assert.AreEqual(6, w.State.Weapon.Ammo);
         }
 
         [TestCase(0)]
         [TestCase(1)]
-        public void MinimumCharge_ShortChargeSpamCannotLungeOrBecomeWeaponAttacks(int slot)
+        public void MinimumCharge_ShortChargeSpamCannotLungeOrAttack(int slot)
         {
-            var w = CombinedWorld(BrawlWeaponKind.Pistol, slot, revisedBalance: true);
+            var w = CombinedWorld(revisedBalance: true);
             var start = w.State.GetFighter(slot).Position;
-            int lunges = 0, attacks = 0, shots = 0;
+            int lunges = 0, attacks = 0;
             for (int repeat = 0; repeat < 36; repeat++)
             {
                 int hold = 8 + repeat % 12;
@@ -544,26 +502,20 @@ namespace Knockbox.Tests.EditMode
                     Step(w, slot, Input(t < hold ? InputButtons.Attack : InputButtons.None));
                     lunges += Count(w, SimEventType.LungeStart, slot);
                     attacks += Count(w, SimEventType.AttackStart, slot);
-                    shots += Count(w, SimEventType.BrawlWeaponShot, slot);
                 }
             }
             Assert.AreEqual(0, lunges);
             Assert.AreEqual(0, attacks);
-            Assert.AreEqual(0, shots);
             Assert.AreEqual(start.X, w.State.GetFighter(slot).Position.X);
-            Assert.AreEqual(6, w.State.Weapon.Ammo);
         }
 
-        [TestCase(BrawlWeaponKind.None)]
-        [TestCase(BrawlWeaponKind.Pan)]
-        [TestCase(BrawlWeaponKind.Pistol)]
-        public void MinimumCharge_SevenTickTapStillUsesTheExpectedAttack(BrawlWeaponKind kind)
+        [Test]
+        public void MinimumCharge_SevenTickTapStillPunches()
         {
-            var w = CombinedWorld(kind, revisedBalance: true);
+            var w = CombinedWorld(revisedBalance: true);
             for (int t = 0; t < 7; t++) w.Step(Input(InputButtons.Attack), default);
             w.Step(Input(InputButtons.None), default);
-            int attack = kind == BrawlWeaponKind.None ? AttackIds.Punch : kind == BrawlWeaponKind.Pan ? AttackIds.Pan : AttackIds.Pistol;
-            Assert.AreEqual(attack, w.State.Fighter0.AttackId);
+            Assert.AreEqual(AttackIds.Punch, w.State.Fighter0.AttackId);
             Assert.AreEqual(ActionState.Attack, w.State.Fighter0.Action);
         }
 

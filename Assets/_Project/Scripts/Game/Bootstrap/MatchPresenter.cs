@@ -28,7 +28,6 @@ namespace Knockbox.Game
         [SerializeField] PostFx postFx;
         [SerializeField] ArenaView arenaView;
         [SerializeField] PropView propView;
-        [SerializeField] BrawlWeaponView brawlWeaponView;
         [SerializeField] PropShadowView propShadows;
         [SerializeField] FighterShadowView fighterShadows;
         [SerializeField] BoundaryView boundaryView;
@@ -159,8 +158,6 @@ namespace Knockbox.Game
             fighter1 = CreateFighter(1);
             dust = Reuse(dust, "Dust");
             dust.Setup(palette, shapes);
-            brawlWeaponView = Reuse(brawlWeaponView, "Brawl_Weapon");
-            brawlWeaponView.Setup(palette, shapes);
             boundaryView = Reuse(boundaryView, "Boundary");
             boundaryView.Setup(palette, shapes);
             fx = Reuse(fx, "Impact_Fx");
@@ -426,7 +423,6 @@ namespace Knockbox.Game
             fighterShadows.gameObject.SetActive(false);
             aimLine.gameObject.SetActive(false);
             boundaryView.gameObject.SetActive(false);
-            brawlWeaponView.gameObject.SetActive(false);
             fx.gameObject.SetActive(true);
             dust.gameObject.SetActive(true);
         }
@@ -454,7 +450,6 @@ namespace Knockbox.Game
             dust.Clear();
             fx.Clear();
             propView.ResetFeedback();
-            brawlWeaponView.Clear();
             overlay.ClearPower();
             if (cameraRig != null)
                 cameraRig.ResetEffects();
@@ -604,7 +599,6 @@ namespace Knockbox.Game
                 fighter0.ResetPose();
                 fighter1.ResetPose();
                 koShatter.Clear();
-                brawlWeaponView.Clear();
                 shattered[0] = shattered[1] = false;
                 alpha = 1f;
             }
@@ -617,7 +611,6 @@ namespace Knockbox.Game
                 fighter0.ResetPose();
                 fighter1.ResetPose();
                 koShatter.Clear();
-                brawlWeaponView.Clear();
                 for (int k = 0; k < 2; k++)
                 {
                     if (shattered[k]) Fighter(k).SetShattered(false);
@@ -660,7 +653,6 @@ namespace Knockbox.Game
                     carry1.Offset, carry1.Pull);
             }
             ApplyPredictionCorrection(stage, current);
-            brawlWeaponView.Render(previous, current, alpha, dt, world.Config);
             aimLine.Render(runner, alpha);
             if (world.InFreeSpace || world.InPractice) UpdateResultsKnockout(current, world.Config);
             else UpdateKnockout(current, world.Config);
@@ -953,7 +945,6 @@ namespace Knockbox.Game
             float frameAway = followFrame ? ArenaView.FrameAway(progress, entering) : 0f;
             boundaryView.SetEntrance(frameAway, !animateFreeSpaceBoundary || combat);
             boundaryView.gameObject.SetActive(followFrame ? frameAway < 1f : combat);
-            brawlWeaponView.gameObject.SetActive(combat);
             fx.gameObject.SetActive(opacity > .05f);
             dust.gameObject.SetActive(opacity > .05f);
             // 라운드/세트/최종 경기 종료에 공통 적용. 낙하한 조각이 그 자리에서 작은 먼지로 사라진다.
@@ -1202,7 +1193,6 @@ namespace Knockbox.Game
 
         void Consume(in SimEvent e)
         {
-            brawlWeaponView.OnEvent(e);
             if (e.Fighter == 0)
                 fighter0.OnEvent(e);
             else if (e.Fighter == 1)

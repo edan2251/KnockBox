@@ -150,7 +150,6 @@ namespace Knockbox.Tests.EditMode
             view.Build(w.Arena,palette.Theme(0),shapes);view.Render(w.State.Props,w.State.Props,1);
             Set(presenter,"runner",runner);Set(presenter,"palette",palette);Set(presenter,"propView",view);
             Set(presenter,"fx",fx);Set(presenter,"cameraRig",camera);Set(presenter,"fighter0",players[0]);Set(presenter,"fighter1",players[1]);
-            Set(presenter,"brawlWeaponView",host.AddComponent<BrawlWeaponView>());
             var sound=host.AddComponent<SfxPlayer>();sound.Setup(null);Set(presenter,"sfxPlayer",sound);
             uint before=runner.World.ComputeChecksum();
             typeof(MatchPresenter).GetMethod("Consume",Fields).Invoke(presenter,new object[]{impact});

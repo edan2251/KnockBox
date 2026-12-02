@@ -2,17 +2,18 @@ using System;
 
 namespace Knockbox.Simulation
 {
-    /// <summary>SimConfig.GetAttack의 공격 번호. 0~3은 폼 시대의 시험 공격·휘두르기 번호였다(번호는 체크섬에 들어가므로 비워 둔다).</summary>
+    /// <summary>
+    /// SimConfig.GetAttack의 공격 번호. 0~3은 폼 시대의 시험 공격·휘두르기 번호였고, 5·6은 2026-12-03에 지운 무기(프라이팬·권총) 번호였다
+    /// (번호는 체크섬에 들어가므로 비워 둔다).
+    /// </summary>
     public static class AttackIds
     {
         /// <summary>몸 폼의 주먹(CR-004). 판정 원은 조준 방향(AttackDir) 기준으로 놓인다.</summary>
         public const int Punch = 4;
-        public const int Pan = 5;
-        public const int Pistol = 6;
     }
 
     /// <summary>
-    /// 몸 폼: 현재는 Attack 탭 = 주먹/무기, 홀드 = 박치기(CombinedAttackInput).
+    /// 몸 폼: 현재는 Attack 탭 = 주먹, 홀드 = 박치기(CombinedAttackInput).
     /// 구 기록의 별도 Charge 버튼과 대시가 있던 탭/홀드도 각각 유지한다. TapHoldTicks 뒤부터 박치기 충전을 센다.
     /// 기본값(0)은 몸 폼이 없는 설정이다(BrawlParams.Combat가 채운다).
     /// </summary>
@@ -253,6 +254,48 @@ namespace Knockbox.Simulation
             v.Value(nameof(ObjectsLeave), ObjectsLeave);
             v.Value(nameof(Hitstop), Hitstop);
             v.Value(nameof(ImmunityTicks), ImmunityTicks);
+        }
+    }
+
+    /// <summary>
+    /// 고정 피해(2026-12-03 사용자 결정): 박힘 규칙(<see cref="RuleSet.ThrowSlamOnly"/>)이 켜진 경기에서 체력 손실을 단계·종류별 고정값으로 정한다.
+    /// 박힘 Slam, 박치기 1·2·3단 Lunge1·Lunge2·Lunge3, 파편 명중 Fragment. 거리·속도와 상관없이 이 값만큼 체력이 깎인다.
+    /// 밀려나는 힘·경직·히트스탑·타격 연출은 예전처럼 속도·크기로 계산한 "타격 세기"를 쓴다(손맛 유지).
+    /// 규칙이 꺼진 설정에서는 쓰지 않고 설정 체크섬에도 들어가지 않는다(<see cref="SimConfig"/>의 Visit에서 규칙이 켜졌을 때만 해시).
+    /// </summary>
+    [Serializable]
+    public struct FixedDamageParams
+    {
+        public int Slam;
+        public int Lunge1;
+        public int Lunge2;
+        public int Lunge3;
+        public int Fragment;
+
+        public static FixedDamageParams Default => new FixedDamageParams
+        {
+            Slam = 12,
+            Lunge1 = 6,
+            Lunge2 = 8,
+            Lunge3 = 12,
+            Fragment = 8,
+        };
+
+        /// <summary>박치기 단계(1~3)의 고정 피해. 단계가 0이면 -1(고정값 없음).</summary>
+        public readonly int ForLungeStage(int stage)
+        {
+            if (stage <= 0) return -1;
+            if (stage >= 3) return Lunge3;
+            return stage == 2 ? Lunge2 : Lunge1;
+        }
+
+        public readonly void Visit<T>(ref T v) where T : struct, IStateVisitor
+        {
+            v.Value(nameof(Slam), Slam);
+            v.Value(nameof(Lunge1), Lunge1);
+            v.Value(nameof(Lunge2), Lunge2);
+            v.Value(nameof(Lunge3), Lunge3);
+            v.Value(nameof(Fragment), Fragment);
         }
     }
 
@@ -1007,18 +1050,18 @@ namespace Knockbox.Simulation
         public PropParams Props;
         /// <summary>폼 시대 공격 에너지. 규칙은 없고 Max가 파이터 상태의 고정 시작값으로만 쓰인다(체크섬 호환, 2단계에서 제거).</summary>
         public EnergyParams Energy;
-        /// <summary>폼 시대 바위 투사체 수치. 무기 피격의 돌진 중 경직(LungeStunVelocityScale·LungeStunTicks)만 동작에 쓰이고 나머지는 해시 호환용이다.</summary>
+        /// <summary>폼 시대 바위 투사체 수치. 투사체(던진 파편) 피격의 돌진 중 경직(LungeStunVelocityScale·LungeStunTicks)만 동작에 쓰이고 나머지는 해시 호환용이다.</summary>
         public RockParams Rock;
         /// <summary>몸 폼(CR-004). 기본은 꺼짐(0).</summary>
         public BodyParams Body;
-        /// <summary>라운드당 하나의 프라이팬/권총 프로토타입. 구 기록에서는 기본값(꺼짐).</summary>
-        public BrawlWeaponParams Weapons;
         /// <summary>리워크 2단계 조작(잡기 자세·좌클릭 잡기/던지기·우클릭 박치기). 구 기록·기본 설정에서는 꺼짐.</summary>
         public GripParams Grip;
         /// <summary>리워크 3단계 경기장 부분 파괴와 파편. 구 기록·기본 설정에서는 꺼짐.</summary>
         public DestructParams Destruct;
         /// <summary>경계 구조 튕김(2026-11-26). 구 기록·기본 설정에서는 꺼짐(기존 경계 튕김).</summary>
         public BoundaryRescueParams Rescue;
+        /// <summary>박힘 규칙 경기의 고정 피해(2026-12-03). CombatParams.Visit에는 넣지 않고 SimConfig.Visit이 규칙이 켜졌을 때만 해시한다.</summary>
+        public FixedDamageParams FixedDamage;
 
         public static CombatParams Default => new CombatParams
         {
@@ -1080,6 +1123,7 @@ namespace Knockbox.Simulation
             Props = PropParams.Default,
             Energy = EnergyParams.Default,
             Rock = RockParams.Default,
+            FixedDamage = FixedDamageParams.Default,
         };
 
         public readonly void Visit<T>(ref T v) where T : struct, IStateVisitor
@@ -1156,13 +1200,7 @@ namespace Knockbox.Simulation
             v.Begin(nameof(Body));
             Body.Visit(ref v);
             v.End();
-            // 꺼진 구 기록은 기존 설정 체크섬을 그대로 유지한다.
-            if (Weapons.Enabled)
-            {
-                v.Begin(nameof(Weapons));
-                Weapons.Visit(ref v);
-                v.End();
-            }
+            // 2026-12-03 무기 코드 삭제: 무기가 꺼진 설정은 원래 이 자리에 아무것도 넣지 않았으므로 체크섬이 그대로다.
             if (Grip.Enabled)
             {
                 v.Begin(nameof(Grip));

@@ -713,7 +713,14 @@ namespace Knockbox.Simulation
             // 뚫고 지나감: 속도는 PassThroughKeep만. 던져진 몸은 벽꽝과 같은 충돌 피해를 받는다(뚫었다고 덜 아프지 않게,
             // 한 비행의 벽꽝 피해 상한을 함께 쓴다). 몸 폼이 꺼진 설정은 그대로.
             ref readonly var c = ref config.Combat;
-            if (f.Action == ActionState.Thrown && c.Body.Enabled)
+            if (config.Rules.ThrowSlamOnly)
+            {
+                // 박힘 피해 규칙(2026-12-03): 던진 힘으로 뚫었으면 박힌 것과 같은 피해를 한 번(그 비행의 첫 박힘만).
+                float hit = SimMath.Length(velocity);
+                if (hit > 0f)
+                    FighterCombat.TryThrowSlam(ref f, velocity * (-1f / hit), hit, config);
+            }
+            else if (f.Action == ActionState.Thrown && c.Body.Enabled)
             {
                 float hit = SimMath.Length(velocity);
                 int damage = SimMath.Max(0, SimMath.Min(c.Body.SplatDamageMax - f.SplatDamageTaken, (int)(hit * c.Body.SplatDamagePerSpeed + 0.5f)));
@@ -1815,8 +1822,10 @@ namespace Knockbox.Simulation
             {
                 ref var victim = ref struck == 0 ? ref s.Fighter0 : ref s.Fighter1;
                 int damage = SimMath.Clamp(SimMath.RoundToInt(area * d.ShotDamagePerArea), d.ShotDamageMin, d.ShotDamageMax);
+                // 박힘 규칙 경기(2026-12-03): 체력은 크기와 상관없이 고정값만 깎고, 크기로 계산한 값은 타격 세기(히트스탑·연출)로 쓴다.
+                int healthDamage = config.Rules.ThrowSlamOnly ? config.Combat.FixedDamage.Fragment : -1;
                 if (FighterCombat.CanBeHit(victim, config))
-                    FighterCombat.ProjectileHit(ref victim, struck, damage, direction, d.ShotKnockback, at, config, s.Tick, events);
+                    FighterCombat.ProjectileHit(ref victim, struck, damage, direction, d.ShotKnockback, at, config, s.Tick, events, healthDamage);
                 events.Add(new SimEvent(s.Tick, SimEventType.FragmentHit, struck, at, direction, area));
             }
             else

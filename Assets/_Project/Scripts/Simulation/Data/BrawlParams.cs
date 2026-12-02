@@ -31,8 +31,7 @@ namespace Knockbox.Simulation
         /// </summary>
         /// <param name="surfaceMode">표면 이동(7절): 0 끔, 1 D, 2 E.</param>
         public static CombatParams Combat(CombatParams combat, int surfaceMode = 0, bool separateChargeInput = true,
-            bool weaponsEnabled = false, bool combinedAttackInput = false, bool throwEnabled = false, bool revisedBalance = false,
-            bool grip = false, bool slime = false)
+            bool combinedAttackInput = false, bool revisedBalance = false, bool grip = false, bool slime = false)
         {
             combat.Charge.FullChargeTicks = 24;
             combat.Charge.LungeMinSpeed = 24f;
@@ -46,17 +45,9 @@ namespace Knockbox.Simulation
             combat.Body = BodyParams.Default;
             combat.Body.SeparateChargeInput = separateChargeInput && !combinedAttackInput;
             combat.Body.CombinedAttackInput = combinedAttackInput;
-            // 현재 실행기는 명시적으로 켠다. 구 조작/물리 고정 자료는 기존 설정을 유지한다.
-            combat.Weapons = weaponsEnabled ? BrawlWeaponParams.Default : default;
-            if (weaponsEnabled && throwEnabled)
-                combat.Weapons = BrawlWeaponParams.WithThrowing(combat.Weapons);
-            // 피드백 2: 이전 v8 기록의 수치는 보존하고 현재 경기에서만 최소 충전·투척 속도를 조정한다.
+            // 피드백 2: 이전 v8 기록의 수치는 보존하고 현재 경기에서만 최소 충전을 조정한다(2026-12-03 무기 코드 삭제).
             if (combinedAttackInput && revisedBalance)
-            {
                 combat.Body.MinLungeChargeTicks = 12; // 준비 8 + 충전 12 = 총 20틱(1/3초).
-                if (combat.Weapons.ThrowEnabled)
-                    combat.Weapons.ThrowSpeed = 22f;
-            }
             combat.Body.Punch.Circle0 = Scale(combat.Body.Punch.Circle0);
             combat.Body.Punch.Circle1 = Scale(combat.Body.Punch.Circle1);
             // 단계 C(5.2): 마우스로 겨누고 클릭하기에 20틱은 짧다 → 60틱. 피드백 뒤로는 자동 던짐 대신 그때 놓아준다.

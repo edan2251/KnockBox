@@ -7,6 +7,11 @@ namespace Knockbox.Simulation
         WallSlideStart,
         WallJump,
         Dash,
+        /// <summary>
+        /// 명중. Fighter는 맞은 쪽, Direction은 넉백 방향, Strength는 타격 세기(히트스탑·화면 연출 기준).
+        /// 보통은 체력 손실과 같지만, 박힘 피해 규칙(RuleSet.ThrowSlamOnly)의 박치기·파편은 체력이 고정 피해(CombatParams.FixedDamage)만큼 줄고
+        /// Strength는 속도·크기로 계산한 예전 피해값이다(2026-12-03).
+        /// </summary>
         Hit,
         Clash,
         Grab,
@@ -31,7 +36,8 @@ namespace Knockbox.Simulation
         GrabStart,
         /// <summary>잡기 풀기: 서로 잡아 반대로 튕김.</summary>
         GrabBreak,
-        /// <summary>경계 튕김(CR-002). Position은 닿은 점, Direction은 안쪽 법선, Strength는 경계 자체의 피해. 던지기 피해는 ThrowLanded가 알린다.</summary>
+        /// <summary>경계 튕김(CR-002). Position은 닿은 점, Direction은 안쪽 법선, Strength는 경계 자체의 피해. 던지기 피해는 ThrowLanded가 알린다.
+        /// 박힘 피해 규칙(RuleSet.ThrowSlamOnly)에서는 던져서 박힌 경우 Strength가 박힘 피해이고 ThrowLanded는 나오지 않는다.</summary>
         BoundaryHit,
         /// <summary>구조물에 맞음(CP14). Fighter는 맞은 쪽, Direction은 넉백 방향, Strength는 데미지.</summary>
         PropHit,
@@ -63,15 +69,6 @@ namespace Knockbox.Simulation
         GrabRelease,
         /// <summary>표면에 붙음(CR-004 7절). Direction은 표면 바깥쪽 법선, Strength는 외곽이면 1.</summary>
         SurfaceAttach,
-        BrawlWeaponWarning,
-        BrawlWeaponLanded,
-        BrawlWeaponPickup,
-        BrawlWeaponDrop,
-        /// <summary>Position은 실제 발사점, Direction은 발사점부터 충돌 끝점까지의 벡터, Strength는 남은 탄약.</summary>
-        BrawlWeaponShot,
-        BrawlWeaponEmpty,
-        /// <summary>보유 무기 투척. Position은 출발점, Direction은 초기 속도, Strength는 종류.</summary>
-        BrawlWeaponThrow,
         /// <summary>독립 연결 상자에 일반 접촉. PropIndex는 몸체, Strength는 접근 속도, Fighter는 접촉한 선수.</summary>
         ConnectorContact,
         /// <summary>독립 연결 상자 파괴. PropIndex는 몸체, Direction은 공격 방향, Strength는 충격 속도/펀치 위력.</summary>

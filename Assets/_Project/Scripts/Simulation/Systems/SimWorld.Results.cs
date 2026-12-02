@@ -31,7 +31,6 @@ namespace Knockbox.Simulation
             PropPhysics.Init(ref s.Props, resultsArena, Config);
             s.Terrain = TerrainDestruction.Init(resultsArena);
             KeepScoreBodies(ref s.Props, s.Match, resultsArena);
-            BrawlWeapons.Clear(ref s.Weapon);
             // 승자는 시상대 위에 바로 서고(화면에서 시상대와 함께 솟아오름, CP5), 패자는 자기 자리 위에서 떨어진다.
             // 결과 발표(2026-11-20)가 켜진 설정은 둘 다 처음부터 자기 자리에 서 있고, 낙하는 조작 잠금 동안의 화면 연출이다.
             int winner = ResultsWinner(s.Match);

@@ -12,7 +12,11 @@ using SessionState = Knockbox.Game.Online.SessionState;
 
 namespace Knockbox.Tests.EditMode
 {
-    /// <summary>좌클릭 통합·무기 투척과 기존 v4/v5/v6/v7 기록·온라인 연결의 호환 경계를 검사한다.</summary>
+    /// <summary>
+    /// 좌클릭 통합과 기존 v4/v5/v6/v7 기록·온라인 연결의 호환 경계를 검사한다.
+    /// 2026-12-03 무기 코드 삭제: 무기가 켜진 설정의 기록(v7 피드백 전 고정 기록, v8 균형 조정 전 고정 기록)은 더 이상 재생하지 않으므로 그 검사를 지웠다.
+    /// 기준 파일(Tools/ReplayCheck/reference/brawl-v7-before-feedback*, brawl-v8-before-balance*)은 덮어쓰거나 지우지 않고 그대로 둔다.
+    /// </summary>
     public class BrawlInputCompatibilityTests
     {
         GameObject root;
@@ -37,66 +41,50 @@ namespace Knockbox.Tests.EditMode
         [TearDown]
         public void TearDown() => UnityEngine.Object.DestroyImmediate(root);
 
-        SimConfig Config(bool separateCharge, bool online = false, bool weaponsEnabled = false,
-            bool combinedAttackInput = false, bool throwEnabled = false, bool revisedBalance = false)
+        SimConfig Config(bool separateCharge, bool online = false, bool combinedAttackInput = false, bool revisedBalance = false)
         {
             var match = BrawlParams.Match(runner.Tuning.Match);
             match.RematchBothHold = online;
             return new SimConfig(BrawlParams.Movement(runner.Tuning.Movement), match,
-                BrawlParams.Combat(runner.CombatTuning.Combat, 0, separateCharge, weaponsEnabled, combinedAttackInput, throwEnabled,
-                    revisedBalance), RuleSet.Brawl);
+                BrawlParams.Combat(runner.CombatTuning.Combat, 0, separateCharge, combinedAttackInput, revisedBalance), RuleSet.Brawl);
         }
 
         InputRecording Recording(SimConfig config) => InputRecording.Begin(config, new[] { arena }, default,
             7u, arena.SpawnFoot0, arena.SpawnFoot1, MatchPhase.Countdown, config.Rules.Format());
 
-        [TestCase(false, false, false)]
-        [TestCase(false, true, false)]
-        [TestCase(true, false, false)]
-        [TestCase(true, true, false)]
-        [TestCase(false, false, true)]
-        [TestCase(false, true, true)]
-        [TestCase(true, false, true)]
-        [TestCase(true, true, true)]
-        public void ConfigLookup_SelectsExactControlSchemeRematchAndWeapons(bool separateCharge, bool online, bool weaponsEnabled)
-        {
-            var config = Config(separateCharge, online, weaponsEnabled);
-            Assert.AreNotEqual(config.ComputeChecksum(), Config(!separateCharge, online, weaponsEnabled).ComputeChecksum(),
-                "조작 의미가 다르면 설정 체크섬도 달라야 한다");
-            Assert.AreNotEqual(config.ComputeChecksum(), Config(separateCharge, online, !weaponsEnabled).ComputeChecksum(),
-                "무기 규칙이 다르면 설정 체크섬도 달라야 한다");
-            var found = runner.FindRecordedConfig(Recording(config));
-            Assert.IsNotNull(found);
-            Assert.AreEqual(separateCharge, found.Combat.Body.SeparateChargeInput);
-            Assert.AreEqual(online, found.Match.RematchBothHold);
-            Assert.AreEqual(weaponsEnabled, found.Combat.Weapons.Enabled);
-            Assert.IsFalse(found.Combat.Body.CombinedAttackInput);
-            Assert.IsFalse(found.Combat.Weapons.ThrowEnabled);
-            Assert.AreEqual(config.ComputeChecksum(), found.ComputeChecksum());
-            Assert.IsFalse(runner.CreateConfig().Combat.Body.SeparateChargeInput, "새 경기는 좌클릭 통합 규칙");
-            Assert.IsTrue(runner.CreateConfig().Combat.Body.CombinedAttackInput);
-            Assert.IsFalse(runner.CreateConfig().Combat.Weapons.Enabled, "새 경기는 무기 보류, 위 검사는 구 기록 설정 보존");
-            Assert.IsFalse(runner.CreateConfig().Combat.Weapons.ThrowEnabled, "새 경기에는 무기 투척도 비활성");
-        }
-
         [TestCase(false, false)]
         [TestCase(false, true)]
         [TestCase(true, false)]
         [TestCase(true, true)]
-        public void CurrentConfigLookup_DistinguishesCombinedInputThrowingAndOnline(bool online, bool throwing)
+        public void ConfigLookup_SelectsExactControlSchemeAndRematch(bool separateCharge, bool online)
         {
-            var config = Config(false, online, true, true, throwing);
+            var config = Config(separateCharge, online);
+            Assert.AreNotEqual(config.ComputeChecksum(), Config(!separateCharge, online).ComputeChecksum(),
+                "조작 의미가 다르면 설정 체크섬도 달라야 한다");
+            var found = runner.FindRecordedConfig(Recording(config));
+            Assert.IsNotNull(found);
+            Assert.AreEqual(separateCharge, found.Combat.Body.SeparateChargeInput);
+            Assert.AreEqual(online, found.Match.RematchBothHold);
+            Assert.IsFalse(found.Combat.Body.CombinedAttackInput);
+            Assert.AreEqual(config.ComputeChecksum(), found.ComputeChecksum());
+            Assert.IsFalse(runner.CreateConfig().Combat.Body.SeparateChargeInput, "새 경기는 좌클릭 통합 규칙");
+            Assert.IsTrue(runner.CreateConfig().Combat.Body.CombinedAttackInput);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CurrentConfigLookup_DistinguishesCombinedInputAndOnline(bool online)
+        {
+            var config = Config(false, online, true);
             var found = runner.FindRecordedConfig(Recording(config));
             Assert.IsNotNull(found);
             Assert.IsTrue(found.Combat.Body.CombinedAttackInput);
             Assert.IsFalse(found.Combat.Body.SeparateChargeInput);
-            Assert.AreEqual(throwing, found.Combat.Weapons.ThrowEnabled);
             Assert.AreEqual(online, found.Match.RematchBothHold);
             Assert.AreEqual(config.ComputeChecksum(), found.ComputeChecksum());
-            Assert.AreNotEqual(config.ComputeChecksum(), Config(false, online, true, false, throwing).ComputeChecksum());
-            Assert.AreNotEqual(config.ComputeChecksum(), Config(true, online, true, false, throwing).ComputeChecksum(),
+            Assert.AreNotEqual(config.ComputeChecksum(), Config(false, online, false).ComputeChecksum());
+            Assert.AreNotEqual(config.ComputeChecksum(), Config(true, online, false).ComputeChecksum(),
                 "Hasher는 이름을 무시하므로 구 Separate=true와 새 Combined=true가 같은 bool 한 바이트가 되면 안 된다");
-            Assert.AreNotEqual(config.ComputeChecksum(), Config(false, online, true, true, !throwing).ComputeChecksum());
         }
 
         [TestCase(false, false)]
@@ -105,49 +93,21 @@ namespace Knockbox.Tests.EditMode
         [TestCase(true, true)]
         public void BalanceRevision_SelectsExactV8ConfigWithoutChangingFormat(bool online, bool revisedBalance)
         {
-            var config = Config(false, online, true, true, true, revisedBalance);
+            var config = Config(false, online, true, revisedBalance);
             var found = runner.FindRecordedConfig(Recording(config));
             Assert.IsNotNull(found);
             Assert.AreEqual(config.ComputeChecksum(), found.ComputeChecksum());
             Assert.AreEqual(revisedBalance ? 12 : 0, found.Combat.Body.MinLungeChargeTicks);
-            Assert.AreEqual(revisedBalance ? 22f : 16f, found.Combat.Weapons.ThrowSpeed);
-            Assert.AreNotEqual(config.ComputeChecksum(), Config(false, online, true, true, true, !revisedBalance).ComputeChecksum());
+            Assert.AreNotEqual(config.ComputeChecksum(), Config(false, online, true, !revisedBalance).ComputeChecksum());
             Assert.AreEqual(12, runner.CreateConfig().Combat.Body.MinLungeChargeTicks);
-            Assert.AreEqual(0f, runner.CreateConfig().Combat.Weapons.ThrowSpeed, "현재 경기는 무기 보류. 위에서 구 투척 수치를 별도 검증");
             Assert.AreEqual(8, InputRecording.FormatVersion);
             Assert.AreEqual(11, LockstepSession.ProtocolVersion, "재대결에도 같은 경기장 순서를 이어가는 빌드끼리 시작한다");
         }
 
         [Test]
-        public void CapturedV8BeforeBalance_ReplaysAllTicksWithItsOriginalRules()
-        {
-            const string prefix = "Tools/ReplayCheck/reference/brawl-v8-before-balance";
-            var bytes = File.ReadAllBytes(prefix + ".kbrp");
-            using (var sha = System.Security.Cryptography.SHA256.Create())
-                Assert.AreEqual("4C07FF89FA9890646CA2A503AEEA935E75F71765BB1CEDB8031664657102A7DF",
-                    BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", ""));
-            var rec = InputRecording.FromBytes(bytes);
-            var config = runner.FindRecordedConfig(rec);
-            Assert.IsNotNull(config);
-            Assert.AreEqual(0xC7A71637u, config.ComputeChecksum());
-            Assert.AreEqual(0, config.Combat.Body.MinLungeChargeTicks);
-            Assert.AreEqual(16f, config.Combat.Weapons.ThrowSpeed);
-            var lines = File.ReadAllLines(prefix + "-checksums.txt");
-            var expected = new uint[lines.Length];
-            for (int i = 0; i < lines.Length; i++)
-                expected[i] = uint.Parse(lines[i], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
-            var actual = ReplayTrace.Run(rec, config, new[] { arena }, null, null);
-            Assert.AreEqual(701, actual.Length);
-            Assert.AreEqual(-1, ReplayTrace.FirstMismatch(actual, expected));
-            Assert.AreEqual(0xBD05880Eu, actual[actual.Length - 1]);
-        }
-
-        [Test]
-        public void CurrentConfig_DisablesWeaponsAndPreservesBodyControlScheme()
+        public void CurrentConfig_PreservesBodyControlScheme()
         {
             runner.Rules = RuleSet.Brawl;
-            Assert.IsFalse(runner.CreateConfig().Combat.Weapons.Enabled);
-            Assert.IsFalse(runner.CreateConfig().Combat.Weapons.ThrowEnabled);
             Assert.IsTrue(runner.CreateConfig().Combat.Body.CombinedAttackInput);
         }
 
@@ -161,7 +121,6 @@ namespace Knockbox.Tests.EditMode
             Assert.IsNotNull(config, "실제 구기록의 튜닝과 좌클릭 탭/홀드 규칙을 찾아야 한다");
             Assert.IsFalse(config.Combat.Body.SeparateChargeInput);
             Assert.IsFalse(config.Combat.Body.CombinedAttackInput);
-            Assert.IsFalse(config.Combat.Weapons.Enabled);
             Assert.AreEqual(0x1E671E55u, config.ComputeChecksum());
             var arenas = new ArenaDef[recording.ArenaNames.Length];
             for (int i = 0; i < arenas.Length; i++)
@@ -175,23 +134,21 @@ namespace Knockbox.Tests.EditMode
         }
 
         [Test]
-        public void V7WeaponsChargeAndAim_RoundTripInFourByteFrames()
+        public void V7ChargeAndAim_RoundTripInFourByteFrames()
         {
-            var recording = Recording(Config(true, weaponsEnabled: true));
+            var recording = Recording(Config(true));
             var first = new InputFrame(1, -1, InputButtons.Charge | InputButtons.Jump, 63);
             var second = new InputFrame(-1, 1, InputButtons.Attack | InputButtons.Grab, 17);
             recording.Append(first, second);
             var bytes = recording.ToBytes();
             Assert.AreEqual(8, BitConverter.ToUInt16(bytes, 4));
-            bytes[4] = 7; // v7의 동일한 헤더·4바이트 입력을 계속 읽는다. 조작·투척은 config hash로 구분한다.
+            bytes[4] = 7; // v7의 동일한 헤더·4바이트 입력을 계속 읽는다. 조작은 config hash로 구분한다.
             bytes[5] = 0;
             Assert.AreEqual(4, InputFrame.Size);
             var restored = InputRecording.FromBytes(bytes);
             Assert.AreEqual(first, restored.GetP1(0));
             Assert.AreEqual(second, restored.GetP2(0));
             Assert.IsTrue(runner.FindRecordedConfig(restored).Combat.Body.SeparateChargeInput);
-            Assert.IsTrue(runner.FindRecordedConfig(restored).Combat.Weapons.Enabled);
-            Assert.IsFalse(runner.FindRecordedConfig(restored).Combat.Weapons.ThrowEnabled);
         }
 
         /// <summary>
@@ -260,23 +217,29 @@ namespace Knockbox.Tests.EditMode
             runner.GripControls = runner.DestructibleTerrain = true;
             var current = runner.CreateConfig();
             Assert.IsTrue(current.Rules.LandThrowsAtTopBoundary);
+            Assert.IsTrue(current.Rules.ThrowSlamOnly, "2026-12-03 현재 경기는 박힘 피해 규칙");
             var rules = current.Rules;
+            rules.ThrowSlamOnly = false;
+            // 박힘 피해 규칙 전(2026-12-02까지)의 기록.
+            var beforeSlam = new SimConfig(current.Movement, current.Match, current.Combat, rules, current.Augments);
             rules.LandThrowsAtTopBoundary = false;
             var previous = new SimConfig(current.Movement, current.Match, current.Combat, rules, current.Augments);
             Assert.AreNotEqual(previous.ComputeChecksum(), current.ComputeChecksum());
-            foreach (var config in new[] { previous, current })
+            Assert.AreNotEqual(beforeSlam.ComputeChecksum(), current.ComputeChecksum());
+            foreach (var config in new[] { previous, beforeSlam, current })
             {
                 var found = runner.FindRecordedConfig(InputRecording.FromBytes(Recording(config).ToBytes()));
                 Assert.IsNotNull(found);
                 Assert.AreEqual(config.Rules.LandThrowsAtTopBoundary, found.Rules.LandThrowsAtTopBoundary);
+                Assert.AreEqual(config.Rules.ThrowSlamOnly, found.Rules.ThrowSlamOnly);
                 Assert.AreEqual(config.ComputeChecksum(), found.ComputeChecksum());
             }
         }
 
         [Test]
-        public void V8CombinedAttackAndThrowing_RoundTripWithoutChangingFrameSize()
+        public void V8CombinedAttack_RoundTripWithoutChangingFrameSize()
         {
-            var config = Config(false, weaponsEnabled: true, combinedAttackInput: true, throwEnabled: true);
+            var config = Config(false, combinedAttackInput: true);
             var recording = Recording(config);
             var first = new InputFrame(1, -1, InputButtons.Attack | InputButtons.Jump, 63);
             var second = new InputFrame(-1, 1, InputButtons.Grab, 17);
@@ -290,11 +253,10 @@ namespace Knockbox.Tests.EditMode
             var found = runner.FindRecordedConfig(restored);
             Assert.IsNotNull(found);
             Assert.IsTrue(found.Combat.Body.CombinedAttackInput);
-            Assert.IsTrue(found.Combat.Weapons.ThrowEnabled);
         }
 
         [TestCase(6, 0x2FA7B5FDu, 0xF610901Bu, 0xDF28D399u, "CD2137BDFFD7FDEB67802141DC3FB98685A70EE3DEC2E87D2EA4E4F8D3CAD3EB")]
-        [TestCase(7, 0xAF35129Eu, 0x595CAA6Au, 0xE2966174u, "EE6E807A3524CA37E2D5B1D11D39E3D6FCC848CEDEE9280354F92A8F1C721E05")]
+
         public void CapturedBeforeFeedbackFixtures_PreserveEveryV6AndV7Tick(int version, uint configHash, uint initialHash, uint finalHash, string fileHash)
         {
             // CP5 피드백 구현 전에 실행 중이던 어셈블리에서 수집했다. 현재 코드로 기대값을 다시 생성하지 않는다.
@@ -304,14 +266,8 @@ namespace Knockbox.Tests.EditMode
                 Assert.AreEqual(fileHash, BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", ""));
             Assert.AreEqual(version, BitConverter.ToUInt16(bytes, 4));
             var recording = InputRecording.FromBytes(bytes);
-            var combat = BrawlParams.Combat(CombatParams.Default, weaponsEnabled: version == 7);
-            if (version == 7)
-            {
-                combat.Weapons.SpawnDelayTicks = 3;
-                combat.Weapons.WarningTicks = 2;
-                combat.Weapons.FallTicks = 3;
-                combat.Weapons.DropTicks = 2;
-            }
+            // v7 고정 기록은 무기가 켜진 설정이라 2026-12-03 무기 코드 삭제 뒤로 재생하지 않는다(기준 파일은 그대로 둔다).
+            var combat = BrawlParams.Combat(CombatParams.Default);
             var match = BrawlParams.Match(MatchParams.Default);
             match.CountdownTicks = 3;
             var config = new SimConfig(MovementParams.Default, match, combat, RuleSet.Brawl);
@@ -337,9 +293,9 @@ namespace Knockbox.Tests.EditMode
 
         [TestCase(false)]
         [TestCase(true)]
-        public void V6ChargeRecording_SelectsWeaponsDisabledAndReplays(bool online)
+        public void V6ChargeRecording_SelectsChargeConfigAndReplays(bool online)
         {
-            var config = Config(true, online, false);
+            var config = Config(true, online);
             var recording = Recording(config);
             var world = new SimWorld(config, arena, recording.BuildState(config, new[] { arena }));
             var expected = new uint[121];
@@ -360,7 +316,6 @@ namespace Knockbox.Tests.EditMode
             var found = runner.FindRecordedConfig(restored);
             Assert.IsNotNull(found);
             Assert.IsTrue(found.Combat.Body.SeparateChargeInput);
-            Assert.IsFalse(found.Combat.Weapons.Enabled);
             Assert.AreEqual(config.ComputeChecksum(), found.ComputeChecksum());
             var actual = ReplayTrace.Run(restored, found, new[] { arena }, null, null);
             Assert.AreEqual(-1, ReplayTrace.FirstMismatch(actual, expected));

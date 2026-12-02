@@ -23,7 +23,7 @@ namespace Knockbox.Tests.EditMode
         static SimConfig CardConfig()
         {
             var original = new SimConfig(BrawlParams.Movement(MovementParams.Default), BrawlParams.Match(MatchParams.Default),
-                BrawlParams.Combat(CombatParams.Default, weaponsEnabled: true, combinedAttackInput: true, throwEnabled: true, revisedBalance: true), RuleSet.Brawl);
+                BrawlParams.Combat(CombatParams.Default, combinedAttackInput: true, revisedBalance: true), RuleSet.Brawl);
             return CardCollectionRules.Apply(original);
         }
 

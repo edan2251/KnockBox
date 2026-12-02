@@ -301,7 +301,16 @@ namespace Knockbox.Simulation
                         if (stableConnector && !onThis && -vn >= 1.5f)
                             events.Add(new SimEvent(tick, SimEventType.ConnectorContact, index, point, -n, -vn) { PropIndex = i });
                         float j = -(1f + c.FighterRestitution) * vn / (1f / c.FighterMass + kProp);
-                        bool splat = f.IsLaunched && m >= c.SplatMinMass && -vn >= config.Combat.WallSplatSpeed;
+                        // 박힘 피해 규칙: 던진 힘이 남았으면 조작이 풀린 뒤에도 지형과 같은 기준(ThrownSplatSpeed)으로 벽꽝.
+                        bool armed = FighterCombat.ThrowSlamArmed(f, config);
+                        bool splat = (f.IsLaunched || armed) && m >= c.SplatMinMass
+                            && -vn >= (armed ? config.Combat.Grab.ThrownSplatSpeed : config.Combat.WallSplatSpeed);
+                        if (splat && !f.IsLaunched)
+                        {
+                            FighterCombat.EnterStun(ref f, ActionState.Hitstun);
+                            f.StunTicks = 0;
+                            f.ComboHits = 0;
+                        }
                         if (!frozen)
                             f.Velocity += n * (j / c.FighterMass);
                         // 서 있는 캐릭터의 잔떨림은 무시하되 현재 경기는 옆에서 천천히 미는 힘도 전달한다.
@@ -395,6 +404,10 @@ namespace Knockbox.Simulation
             ref readonly var p = ref c.Props;
             impulses.Hit(body, index, p.HitCooldownTicks);
             int damage = SimMath.Clamp(SimMath.RoundToInt(speed * mass * p.HitDamageScale), p.HitMinDamage, p.HitMaxDamage);
+            // 박힘 피해 규칙(2026-12-03): 상자·구조물·떨어진 파편에 맞아도 피해 0. 밀림·경직·충격 연출(히트스탑)은 그대로.
+            int hitstop = FighterCombat.HitstopFor(damage, c);
+            if (config.Rules.ThrowSlamOnly)
+                damage = 0;
             if (box)
             {
                 // 상자 피해 상한(CP16): 작은 상자 여러 개에 연속으로 맞아 순식간에 쓰러지지 않게, 창 안의 합을 BoxDamageCap까지.
@@ -402,9 +415,10 @@ namespace Knockbox.Simulation
                 if (f.BoxDamageTicks == 0)
                     f.BoxDamageTicks = p.BoxDamageWindowTicks;
                 f.BoxDamageSum += damage;
+                if (!config.Rules.ThrowSlamOnly)
+                    hitstop = FighterCombat.HitstopFor(damage, c);
             }
             float knockback = SimMath.Max(p.HitKnockbackMin, speed * p.HitKnockbackScale);
-            int hitstop = FighterCombat.HitstopFor(damage, c);
             int combo = f.IsLaunched ? f.ComboHits : 0;
             float scaled = knockback * SimMath.Pow(c.ComboKnockbackDecay, combo);
             f.Velocity = n * scaled;
@@ -416,11 +430,14 @@ namespace Knockbox.Simulation
             events.Add(new SimEvent(tick, box ? SimEventType.BoxHit : SimEventType.PropHit, index, point, n, damage));
         }
 
-        /// <summary>무거운 구조물에 벽꽝(03 3절과 같은 수치).</summary>
+        /// <summary>무거운 구조물에 벽꽝(03 3절과 같은 수치). 박힘 피해 규칙에서는 던진 힘으로 박힌 첫 충돌만 던지기 피해를 받는다.</summary>
         static void Splat(ref FighterState f, Vec2 n, float speed, Vec2 point, int index, SimConfig config, int tick, SimEventBuffer events)
         {
             ref readonly var c = ref config.Combat;
-            f.Health = SimMath.Max(0, f.Health - c.WallSplatDamage);
+            if (config.Rules.ThrowSlamOnly)
+                FighterCombat.TryThrowSlam(ref f, n, speed, config);
+            else
+                f.Health = SimMath.Max(0, f.Health - c.WallSplatDamage);
             float along = Vec2.Dot(f.Velocity, n);
             f.Velocity = (f.Velocity - n * (2f * SimMath.Min(along, 0f))) * c.WallSplatRestitution;
             f.StunTicks += c.WallSplatHitstun;

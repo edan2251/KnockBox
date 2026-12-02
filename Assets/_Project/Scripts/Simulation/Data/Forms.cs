@@ -28,6 +28,7 @@ namespace Knockbox.Simulation
     {
         const string BoundaryReleaseSuffix = " grab-boundary";
         const string TopThrowSuffix = " throw-top";
+        const string ThrowSlamSuffix = " throw-slam";
 
         public FeatureSwitches Switches;
         /// <summary>참이면 라운드 RoundsToWin 선승, 선택 없음. 거짓이면 라운드·세트·경기와 세트 패자 선택(카드 흐름, D-049~D-052).</summary>
@@ -36,6 +37,11 @@ namespace Knockbox.Simulation
         [NonSerialized] public bool ReleaseGrabAtBoundary;
         /// <summary>던져진 상대가 위 경계에 닿은 틱에 던지기를 끝낸다.</summary>
         [NonSerialized] public bool LandThrowsAtTopBoundary;
+        /// <summary>
+        /// 2026-12-03 피해 규칙: 던지기·착지·튕김·파편·상자·구조물은 피해 0이고, 던진 힘으로 지형·경계에 박힐 때만 거리와 관계없이 한 번 피해를 준다
+        /// (FighterCombat.TryThrowSlam). 새 경기와 이 규칙으로 저장한 기록에서 켠다.
+        /// </summary>
+        [NonSerialized] public bool ThrowSlamOnly;
 
         /// <summary>CR-004 경기(D-061·D-062): 몸 폼, 라운드 선승 흐름, 잡기 켬.</summary>
         public static RuleSet Brawl => new RuleSet
@@ -48,7 +54,8 @@ namespace Knockbox.Simulation
         public readonly string Format() =>
             $"Body g0 r{(Switches.GrabEnabled ? 1 : 0)} e0" + (LegacyMatch ? " legacy" : "")
             + (ReleaseGrabAtBoundary ? BoundaryReleaseSuffix : "")
-            + (LandThrowsAtTopBoundary ? TopThrowSuffix : "");
+            + (LandThrowsAtTopBoundary ? TopThrowSuffix : "")
+            + (ThrowSlamOnly ? ThrowSlamSuffix : "");
 
         /// <summary>현재 형식만 읽는다. 폼 시대 문자열(다른 폼, 가드·에너지 켬, 보유 폼)은 거부한다.</summary>
         public static bool TryParse(string text, out RuleSet rules)
@@ -56,6 +63,7 @@ namespace Knockbox.Simulation
             rules = default;
             if (string.IsNullOrEmpty(text))
                 return false;
+            bool throwSlamOnly = ReadSuffix(ref text, ThrowSlamSuffix);
             bool landThrowsAtTopBoundary = ReadSuffix(ref text, TopThrowSuffix);
             bool releaseGrabAtBoundary = ReadSuffix(ref text, BoundaryReleaseSuffix);
             string[] parts = text.Split(' ');
@@ -72,6 +80,7 @@ namespace Knockbox.Simulation
                 LegacyMatch = legacy,
                 ReleaseGrabAtBoundary = releaseGrabAtBoundary,
                 LandThrowsAtTopBoundary = landThrowsAtTopBoundary,
+                ThrowSlamOnly = throwSlamOnly,
             };
             return true;
         }

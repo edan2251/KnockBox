@@ -508,6 +508,51 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(FragmentMode.None, w.State.Terrain.GetFragment(0).Mode, "맞힌 조각은 가루가 됨(여러 번 맞히지 않음)");
         }
 
+        /// <summary>half 크기 조각을 집어 던져 1번을 맞힌다. 반환: 체력 손실, Hit 사건 세기, 히트스탑, 경직, 가로 속도.</summary>
+        static (int loss, float impact, int hitstop, int stun, float vx) ThrowFragmentAt(SimConfig config, float half)
+        {
+            var arena = Arena(config);
+            var w = World(config, arena, -6f, -1f);
+            PlaceFragment(w, arena, new Vec2(-5.4f, Floor + half), half);
+            w.Step(In(InputButtons.Grab, 0), default);
+            w.Step(In(InputButtons.None, 0), default);
+            w.Step(In(InputButtons.Grab, 0), default);
+            for (int i = 0; i < config.Combat.Destruct.ShotWindupTicks; i++)
+                w.Step(In(InputButtons.None, 0), default);
+            int before = w.State.Fighter1.Health;
+            for (int i = 0; i < 40; i++)
+            {
+                w.Step(In(InputButtons.None, 0), default);
+                for (int e = 0; e < w.Events.Count; e++)
+                {
+                    if (w.Events[e].Type != SimEventType.Hit || w.Events[e].Fighter != 1) continue;
+                    var f = w.State.Fighter1;
+                    return (before - f.Health, w.Events[e].Strength, f.HitstopTicks, f.StunTicks, f.Velocity.X);
+                }
+            }
+            Assert.Fail("던진 조각이 상대를 맞히지 않음");
+            return default;
+        }
+
+        [TestCase(0.3f)]
+        [TestCase(0.6f)]
+        public void Fragment_UnderSlamRule_TakesFixedHealth_ButKeepsSizeBasedFeel(float half)
+        {
+            // 2026-12-03 고정 피해: 박힘 규칙 경기에서 파편은 크기와 상관없이 체력 8. 히트스탑·연출 세기·밀림·경직은 크기 기준 그대로.
+            var old = Config();
+            var rules = RuleSet.Brawl;
+            rules.LandThrowsAtTopBoundary = true;
+            rules.ThrowSlamOnly = true;
+            var slam = new SimConfig(old.Movement, old.Match, old.Combat, rules);
+            var before = ThrowFragmentAt(old, half);
+            var now = ThrowFragmentAt(slam, half);
+            Assert.AreEqual(slam.Combat.FixedDamage.Fragment, now.loss, "크기와 상관없는 고정 피해");
+            Assert.AreEqual(before.loss, (int)now.impact, "Hit 사건 세기는 크기로 계산한 예전 피해");
+            Assert.AreEqual(before.hitstop, now.hitstop);
+            Assert.AreEqual(before.stun, now.stun);
+            Assert.AreEqual(before.vx, now.vx, 1e-4f);
+        }
+
         [Test]
         public void Fragment_Shot_FliesNearlyStraight_AndTurnsToDustOnTheFirstWall_WithoutBreakingIt()
         {

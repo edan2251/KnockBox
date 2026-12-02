@@ -78,11 +78,6 @@ namespace Knockbox.Presentation
         const float TrailLifePerPower = 0.011f;
         /// <summary>충전 2·3단계가 시작되는 충전 틱 비율.</summary>
         const float ChargeStage2 = 1f / 3f;
-        const float WeaponOutline = 0.17f;
-        const float WeaponFill = 0.09f;
-        /// <summary>휴식 자세 무기 길이(손잡이 뒤 0.12 포함 전 길이는 손 → 끝 + 0.12).</summary>
-        const float WeaponRestLength = 0.72f;
-        const float WeaponHandle = 0.12f;
         /// <summary>피격 경직 중 회전 속도(도/초)를 속력에 곱하는 값.</summary>
         const float SpinPerSpeed = 38f;
 
@@ -99,10 +94,6 @@ namespace Knockbox.Presentation
         readonly float[] ghostAge = new float[GhostCount];
         readonly float[] ghostLife = new float[GhostCount];
         [SerializeField] LimbRig rig;
-        [SerializeField] SpriteRenderer weaponOutline;
-        [SerializeField] SpriteRenderer weaponFill;
-        Vector2 weaponTip;
-        bool weaponVisible;
 
         Vector2 scale = Vector2.one;
         Vector2 scaleVelocity;
@@ -222,9 +213,6 @@ namespace Knockbox.Presentation
         }
 
         void OnDestroy() => slime?.Dispose();
-        /// <summary>그린 무기 끝(모드 B). 활성 틱에는 마지막 판정 원 중심과 같다.</summary>
-        public Vector2 WeaponTip => weaponTip;
-        public bool WeaponVisible => weaponVisible;
         public Vector2 BodyScale => scale;
         public SpriteRenderer Body => body;
         /// <summary>몸 그림의 월드 중심(떨림·변형 포함).</summary>
@@ -269,7 +257,6 @@ namespace Knockbox.Presentation
             shattered = value;
             pose.gameObject.SetActive(!value);
             rig.gameObject.SetActive(!value);
-            weaponOutline.enabled = weaponFill.enabled = weaponVisible && !value;
         }
 
         public bool Shattered => shattered;
@@ -350,9 +337,6 @@ namespace Knockbox.Presentation
             rig.transform.SetParent(transform, false);
             rig.Setup(shapes, palette.ink, palette.FighterBody(fighter), palette.FighterShade(fighter));
 
-            if(weaponOutline == null) weaponOutline = ShapeLibrary.CreateSliced(transform, "WeaponOutline", shapes.LimbCapsule, SortingLayers.Weapon, 0, palette.ink);
-            if(weaponFill == null) weaponFill = ShapeLibrary.CreateSliced(transform, "WeaponFill", shapes.LimbCapsule, SortingLayers.Weapon, 1, palette.FighterShade(fighter));
-            weaponOutline.enabled = weaponFill.enabled = false;
         }
 
         /// <summary>몸 그림(스프라이트·팔다리)을 보이거나 숨긴다. 3D 시험 외형이 이 파이터를 대신 그릴 때 숨긴다(CR-004).</summary>
@@ -562,8 +546,6 @@ namespace Knockbox.Presentation
             // 다음 프레임의 몸 따라오기 목표: 두 손 목표가 어깨보다 얼마나 들렸는지(서 있을 때만).
             float handRise = ((rig.Hand(0).y + rig.Hand(1).y) - (shoulder0.y + shoulder1.y)) * 0.5f / size;
             raiseTarget = current.Grounded ? Mathf.Clamp01((handRise + 0.30f) / 0.44f) : 0f;
-            // 보 폼의 막대 무기는 폼 전투와 함께 제거했다(2026-11-11). 프리팹의 무기 그림은 숨긴 채 둔다.
-            UpdateWeapon(current, false, false, default);
         }
 
         static Vector2 V(Vec2 v) => new Vector2(v.X, v.Y);
@@ -615,40 +597,6 @@ namespace Knockbox.Presentation
             }
             // 팔 벌리기·잡기 자세에서는 발을 한 발씩 넓게 고쳐 디뎌 버틴다.
             rig.StanceWiden = 1f + 0.45f * open + (grip && f.Grounded ? 0.3f : 0f);
-        }
-
-        /// <summary>휴식 자세의 무기 방향(앞 위로 세워 든다. 아래로 늘어뜨리면 바닥을 뚫는다).</summary>
-        static readonly Vector2 WeaponRestDirection = new Vector2(0.35f, 0.94f).normalized;
-
-        /// <summary>무기를 그린 손에서 끝까지 그린다. 공격 중이 아니면 손에서 앞 위로 세워 든다(가드 중에는 거의 수직).</summary>
-        void UpdateWeapon(in FighterState f, bool visible, bool tipFixed, Vector2 tip)
-        {
-            weaponVisible = visible;
-            weaponOutline.enabled = weaponFill.enabled = visible && !shattered;
-            if (!visible)
-                return;
-            int facing = f.Facing >= 0 ? 1 : -1;
-            Vector2 hand = rig.DrawnHand(facing > 0 ? 1 : 0);
-            if (!tipFixed)
-            {
-                var up = new Vector2(WeaponRestDirection.x * facing, WeaponRestDirection.y);
-                tip = hand + up * WeaponRestLength;
-            }
-            weaponTip = tip;
-            Vector2 d = tip - hand;
-            float length = d.magnitude;
-            Vector2 dir = length > 1e-4f ? d / length : new Vector2(facing, 0f);
-            Vector2 butt = hand - dir * WeaponHandle;
-            PlaceStick(weaponOutline, butt, tip, WeaponOutline);
-            PlaceStick(weaponFill, butt + dir * 0.03f, tip - dir * 0.03f, WeaponFill);
-        }
-
-        static void PlaceStick(SpriteRenderer sr, Vector2 a, Vector2 b, float thickness)
-        {
-            Vector2 d = b - a;
-            sr.transform.position = new Vector3((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, 0f);
-            sr.transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
-            sr.size = new Vector2(d.magnitude + thickness, thickness);
         }
 
         static float ChargeProgress(in FighterState f, SimConfig config)

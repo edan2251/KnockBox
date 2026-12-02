@@ -19,8 +19,6 @@ namespace Knockbox.Simulation
         public PropState Props;
         /// <summary>투사체 풀(CP19). 라운드가 시작될 때 비운다.</summary>
         public ProjectileState Projectiles;
-        /// <summary>현재 라운드의 무기. 소유·낙하·탄약을 포함한 값 타입 상태.</summary>
-        public BrawlWeaponState Weapon;
         /// <summary>리워크 3단계 경기장 부분 파괴(없어진 칸·파편). 파괴 칸 맵의 라운드에서만 켜진다.</summary>
         public TerrainState Terrain;
 
@@ -50,13 +48,7 @@ namespace Knockbox.Simulation
             v.Begin(nameof(Projectiles));
             Projectiles.Visit(ref v);
             v.End();
-            // 구 경기의 상태 체크섬/리플레이는 무기 확장을 포함하지 않는다.
-            if (Weapon.Enabled)
-            {
-                v.Begin(nameof(Weapon));
-                Weapon.Visit(ref v);
-                v.End();
-            }
+            // 2026-12-03 무기 상태 삭제: 무기가 꺼진 경기는 원래 이 자리를 해시하지 않았으므로 체크섬이 그대로다.
             // 파괴 칸이 없는 경기(예전 기록 전부)는 지형 상태를 해시하지 않는다.
             if (Terrain.Enabled)
             {
@@ -178,7 +170,6 @@ namespace Knockbox.Simulation
             state.Match.PickedAt = -1;
             state.Match.SetPhase(startPhase);
             PropPhysics.Init(ref state.Props, arena, config);
-            state.Weapon = BrawlWeapons.Init(config);
             state.Terrain = TerrainDestruction.Init(arena);
             return state;
         }
@@ -204,7 +195,6 @@ namespace Knockbox.Simulation
             state.Match.SetPhase(MatchPhase.Countdown);
             state.Projectiles = default;
             PropPhysics.Init(ref state.Props, arena, config);
-            state.Weapon = BrawlWeapons.Init(config);
             state.Terrain = TerrainDestruction.Init(arena);
         }
 

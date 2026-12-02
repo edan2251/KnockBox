@@ -165,8 +165,9 @@ namespace Knockbox.Simulation
         /// </summary>
         public bool Arriving;
         /// <summary>
-        /// 리워크(2026-11-26, 잡기 조작): 던지기 피해는 던지는 순간이 아니라 던져진 비행이 끝날 때(벽꽝·착지·던져짐 끝) 들어간다.
+        /// 리워크(2026-11-26, 잡기 조작): 던지기 피해는 던지는 순간이 아니라 던져진 상태가 끝날 때(경직이 풀리거나 다른 상태로 바뀜) 들어간다.
         /// 그래서 치명적인 던지기도 날아가 벽을 깨고 부딪힌 뒤 KO된다. 0이 아닐 때만 체크섬에 넣는다(기존 기록·기대 체크섬 유지).
+        /// 박힘 피해 규칙(RuleSet.ThrowSlamOnly)에서는 박힐 때 줄 피해이고, SlamDirection과 함께 지워진다.
         /// </summary>
         public byte PendingThrowDamage;
         /// <summary>
@@ -174,6 +175,12 @@ namespace Knockbox.Simulation
         /// 잡기 조작에서만 쓰고, 0이 아닐 때만 체크섬에 넣는다(기존 기록 유지).
         /// </summary>
         public byte LungeStage;
+        /// <summary>
+        /// 박힘 피해 규칙(2026-12-03, RuleSet.ThrowSlamOnly): 던진 힘이 남은 방향(단위 벡터, 0이면 없음).
+        /// 던질 때 정하고, 박혀 피해를 받거나 이 방향 속도가 박힘 기준 아래로 떨어지거나 다른 공격에 맞거나 잡히면 지운다.
+        /// 점프·대시 입력은 따로 보지 않는다(속도만 본다). 0이 아닐 때만 체크섬에 넣는다(기존 기록 유지).
+        /// </summary>
+        public Vec2 SlamDirection;
 
         public const int NoAttack = -1;
         public const sbyte SurfaceNone = 0;
@@ -292,6 +299,11 @@ namespace Knockbox.Simulation
                 v.Value(nameof(PendingThrowDamage), (int)PendingThrowDamage);
             if (LungeStage != 0)
                 v.Value(nameof(LungeStage), (int)LungeStage);
+            if (SlamDirection.X != 0f || SlamDirection.Y != 0f)
+            {
+                v.Value("SlamDirection.X", SlamDirection.X);
+                v.Value("SlamDirection.Y", SlamDirection.Y);
+            }
         }
     }
 }

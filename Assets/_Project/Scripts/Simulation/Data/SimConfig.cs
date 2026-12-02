@@ -295,11 +295,6 @@ namespace Knockbox.Simulation
             Combat.Swing.Down = Prepare(combat.Swing.Down);
             if (combat.Body.Enabled)
                 Combat.Body.Punch = Prepare(combat.Body.Punch);
-            if (combat.Weapons.Enabled)
-            {
-                Combat.Weapons.Pan = Prepare(combat.Weapons.Pan);
-                Combat.Weapons.Pistol = Prepare(combat.Weapons.Pistol);
-            }
             Combat.Grab.NeutralThrowDirection = SimMath.Normalize(combat.Grab.NeutralThrowDirection);
             Rules = rules;
             HalfBody = movement.BodySize * 0.5f;
@@ -316,9 +311,7 @@ namespace Knockbox.Simulation
             switch (id)
             {
                 case AttackIds.Punch: return ref Combat.Body.Punch;
-                case AttackIds.Pan: return ref Combat.Weapons.Pan;
-                case AttackIds.Pistol: return ref Combat.Weapons.Pistol;
-                // 폼 시대의 시험 공격(TestAttack)은 설정 해시에만 남는 데이터다. 알 수 없는 번호는 주먹으로 본다.
+                // 폼 시대의 시험 공격(TestAttack)은 설정 해시에만 남는 데이터다. 알 수 없는 번호(지운 무기 포함)는 주먹으로 본다.
                 default: return ref Combat.Body.Punch;
             }
         }
@@ -369,6 +362,14 @@ namespace Knockbox.Simulation
                 v.Value(nameof(Rules.ReleaseGrabAtBoundary), true);
             if (Rules.LandThrowsAtTopBoundary)
                 v.Value(nameof(Rules.LandThrowsAtTopBoundary), true);
+            if (Rules.ThrowSlamOnly)
+            {
+                v.Value(nameof(Rules.ThrowSlamOnly), true);
+                // 고정 피해(2026-12-03)는 박힘 규칙에서만 쓰므로 규칙이 켜졌을 때만 해시한다(규칙 없는 기록의 설정 체크섬 유지).
+                v.Begin(nameof(Combat.FixedDamage));
+                Combat.FixedDamage.Visit(ref v);
+                v.End();
+            }
         }
     }
 }

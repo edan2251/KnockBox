@@ -1,7 +1,7 @@
 namespace Knockbox.Simulation
 {
     /// <summary>
-    /// 선분-상자 교차(슬랩 방식). 연결부·연결 상자 판정(RopeConnectors·ConnectorBodies)과 무기(BrawlWeapons)가 쓴다.
+    /// 선분-상자 교차(슬랩 방식). 연결부·연결 상자 판정(RopeConnectors·ConnectorBodies)이 쓴다.
     /// 2026-11-11 폼 전투 제거로 바위 폼 투사체 시스템은 지웠고, 공용 교차 함수만 남았다(이름은 호출처를 바꾸지 않으려고 유지).
     /// 상태의 투사체 풀(SimState.Projectiles)은 기록 체크섬 호환을 위해 비어 있는 채로 남는다.
     /// </summary>

@@ -47,7 +47,6 @@ namespace Knockbox.Simulation
             int count = initial.Match.Rotation.Count;
             if (count > 1 && count != rotationCount)
                 throw new ArgumentException($"맵 순환 상태({count}개)와 맵 목록({rotationCount}개)이 다름", nameof(arenas));
-            ValidateTerrainFeatures(config,arenas);
             Config = config;
             this.arenas = arenas;
             if (config.Match.ResultsSpace)
@@ -129,11 +128,6 @@ namespace Knockbox.Simulation
         /// RoundTransition 훅(06-match-and-tools.md 1절): 다음 라운드의 설정을 바꾼다.
         /// RoundTransition 이벤트를 받은 직후(다음 Step 전)에만 부를 수 있다.
         /// </summary>
-        static void ValidateTerrainFeatures(SimConfig config,ArenaDef[] maps)
-        {
-            if(config.Combat.Weapons.Enabled&&Array.Exists(maps,a=>a.HasConvexTerrain))
-                throw new InvalidOperationException("절단 지형은 무기 보류 설정에서 사용해주세요. 기존 무기 리플레이는 사각 맵에서 유지됩니다.");
-        }
         public void ReplaceConfig(SimConfig config)
         {
             if (State.Match.Phase != MatchPhase.RoundTransition)
@@ -141,7 +135,7 @@ namespace Knockbox.Simulation
             if(config==null)throw new ArgumentNullException(nameof(config));
             if(config.Match.ResultsSpace!=Config.Match.ResultsSpace||config.Match.LobbySpace!=Config.Match.LobbySpace)
                 throw new InvalidOperationException("결과 공간·로비 설정은 경기 중에 바꿀 수 없음(맵 목록 구성이 달라짐)");
-            ValidateTerrainFeatures(config,arenas);Config=config;
+            Config=config;
         }
 
         /// <summary>혼자 로비를 공유 로비로 이어 갈 때 합의한 설정을 적용한다. 월드·장면·선수 위치는 유지한다.</summary>
@@ -149,7 +143,6 @@ namespace Knockbox.Simulation
         {
             if (!InLobby || config == null || !config.Match.LobbySpace || config.Match.ResultsSpace != Config.Match.ResultsSpace)
                 throw new InvalidOperationException("공유 로비 시작 설정은 같은 공간의 로비에서만 적용할 수 있습니다.");
-            ValidateTerrainFeatures(config, arenas);
             Config = config;
         }
 
@@ -262,11 +255,9 @@ namespace Knockbox.Simulation
         /// </summary>
         void StepFighters(ref SimState s, in InputFrame p1, in InputFrame p2, bool interact)
         {
-            BrawlWeapons.Tick(ref s, Config, Arena, Events);
-            var weaponInput0 = p1;
-            var weaponInput1 = p2;
-            BrawlWeapons.ProcessInputs(ref s, ref weaponInput0, ref weaponInput1, Config, Arena, Events);
-            TerrainDestruction.ProcessInputs(ref s, ref weaponInput0, ref weaponInput1, Config, Arena, Events);
+            var input0 = p1;
+            var input1 = p2;
+            TerrainDestruction.ProcessInputs(ref s, ref input0, ref input1, Config, Arena, Events);
             // 리워크 3단계(2026-11-25): 날아가는 몸·박치기가 이번 틱 이동으로 닿을 파괴 지형은 이동 전에 깬다(깨지면 그 틈으로 지나감).
             TerrainDestruction.BeforeFighters(ref s, Config, Arena, Events);
             bool frozen0 = s.Fighter0.HitstopTicks > 0;
@@ -275,13 +266,13 @@ namespace Knockbox.Simulation
             var prev1 = s.Fighter1;
             MovementScratch scratch0 = default, scratch1 = default;
             if (frozen0)
-                FighterCombat.Freeze(ref s.Fighter0, weaponInput0, Config);
+                FighterCombat.Freeze(ref s.Fighter0, input0, Config);
             else
-                StepFighter(ref s.Fighter0, weaponInput0, 0, s.Tick, BrawlWeapons.HeldKind(s.Weapon, 0), out scratch0);
+                StepFighter(ref s.Fighter0, input0, 0, s.Tick, out scratch0);
             if (frozen1)
-                FighterCombat.Freeze(ref s.Fighter1, weaponInput1, Config);
+                FighterCombat.Freeze(ref s.Fighter1, input1, Config);
             else
-                StepFighter(ref s.Fighter1, weaponInput1, 1, s.Tick, BrawlWeapons.HeldKind(s.Weapon, 1), out scratch1);
+                StepFighter(ref s.Fighter1, input1, 1, s.Tick, out scratch1);
 
             // 구조물과의 상호작용(09 4절): 이동 직후, 캐릭터끼리 밀어내기 전.
             if(Arena.HasConnectorBodies) ConnectorBodies.Resolve(ref s,Arena,Config,prev0,prev1,frozen0,frozen1,PropScratch,Events);
@@ -306,12 +297,11 @@ namespace Knockbox.Simulation
 
             if (interact && !releasedAtBoundary)
                 FighterCombat.ResolveInteractions(ref s.Fighter0, ref s.Fighter1, frozen0, frozen1, contact, Config, Arena, s.Tick, Events);
-            BrawlWeapons.AfterCombat(ref s, Config, Arena, frozen0, frozen1, prev0, prev1, Events);
             TerrainDestruction.AfterFighters(ref s, prev0, prev1, Config, Arena, Events);
             FighterCombat.ReleaseOrphanHold(ref s.Fighter0, s.Fighter1, 0, s.Tick, Events);
             FighterCombat.ReleaseOrphanHold(ref s.Fighter1, s.Fighter0, 1, s.Tick, Events);
-            FighterCombat.SettleThrowDamage(ref s.Fighter0, 0, s.Tick, Events);
-            FighterCombat.SettleThrowDamage(ref s.Fighter1, 1, s.Tick, Events);
+            FighterCombat.SettleThrowDamage(ref s.Fighter0, 0, Config, s.Tick, Events);
+            FighterCombat.SettleThrowDamage(ref s.Fighter1, 1, Config, s.Tick, Events);
         }
 
         bool ReleaseGrabAtBoundary(ref SimState s, Vec2 previous0, Vec2 previous1, ref MoveContacts contacts0, ref MoveContacts contacts1)
@@ -340,11 +330,11 @@ namespace Knockbox.Simulation
             return true;
         }
 
-        void StepFighter(ref FighterState f, in InputFrame input, int index, int tick, BrawlWeaponKind heldWeapon, out MovementScratch scratch)
+        void StepFighter(ref FighterState f, in InputFrame input, int index, int tick, out MovementScratch scratch)
         {
             // 행동이 바뀌면 시스템이 0으로 되돌린다. 그래서 바뀐 틱에는 0, 다음 틱에 1이 된다.
             f.ActionTick++;
-            var pressed = FighterCombat.BeginTick(ref f, input, Config, index, tick, Events, heldWeapon);
+            var pressed = FighterCombat.BeginTick(ref f, input, Config, index, tick, Events);
             FighterMovement.Integrate(ref f, input, pressed, Config, Arena, index, tick, Events, out scratch);
         }
 
@@ -370,7 +360,6 @@ namespace Knockbox.Simulation
             }
             s.Match.RoundWinner = down0 && down1 ? -1 : down0 ? 1 : 0;
             s.Match.SetPhase(MatchPhase.KO);
-            BrawlWeapons.Clear(ref s.Weapon);
         }
 
         void EndRound(ref SimState s)
@@ -512,7 +501,6 @@ namespace Knockbox.Simulation
             fighter.HitstopTicks = Config.Combat.KoHitstop;
             if (!alreadyKo) Events.Add(new SimEvent(s.Tick, SimEventType.KO, loser, fighter.Position, fighter.Velocity, Config.Combat.KoHitstop));
             m.SetPhase(MatchPhase.KO);
-            BrawlWeapons.Clear(ref s.Weapon);
         }
     }
 }

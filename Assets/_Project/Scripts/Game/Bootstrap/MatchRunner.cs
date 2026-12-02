@@ -326,72 +326,65 @@ namespace Knockbox.Game
                         // 현재 좌클릭 통합 입력, CP4 Shift 차징, 구 탭/홀드 기록을 해시로 정확히 고른다.
                         for (int controls = 0; controls < 3; controls++)
                         {
-                            for (int weapons = 0; weapons < 2; weapons++)
+                            // 2026-12-03 무기 코드 삭제: 무기·무기 투척이 켜진 설정의 기록은 더 이상 재생하지 않는다(무기가 꺼진 설정만 찾는다).
+                            // 입력 형식이 같은 v8의 조정 전·후 수치도 정확한 설정 해시로 구분한다.
+                            for (int balance = 0; balance < (controls == 0 ? 2 : 1); balance++)
                             {
-                                // CP5 첫 버전의 내려놓기와 현재 투척도 같은 Grab 비트를 쓰므로 설정을 구분한다.
-                                for (int throwing = 0; throwing < (weapons == 0 ? 2 : 1); throwing++)
+                                // v8/v9 안에서도 설정 해시로 상자 반응 조정 전·후를 구분한다.
+                                for (int connectorResponse = 0; connectorResponse < 2; connectorResponse++)
+                                for (int boxResponse = 0; boxResponse < 2; boxResponse++)
+                                // 2026-11-23부터 리워크 2단계 조작(Grip) 기록. 현재 좌클릭 통합·조정 후 균형 위에서만 켠다.
+                                for (int grip = 0; grip < (controls == 0 && balance == 0 ? 2 : 1); grip++)
+                                // 2026-11-23부터 리워크 3단계 경기장 부분 파괴 기록(리워크 조작과 함께만 켠다).
+                                for (int destruct = 0; destruct < (grip == 1 ? 2 : 1); destruct++)
+                                // 2026-11-26부터 보로노이 칸 시안 기록(경기장 부분 파괴와 함께만 켠다).
+                                for (int cells = 0; cells < (destruct == 1 ? 2 : 1); cells++)
+                                // 2026-11-26부터 정사각 슬라임 조작 기록(리워크 조작과 함께만 켠다).
+                                for (int slime = 0; slime < (grip == 1 ? 2 : 1); slime++)
+                                for (int cursorCarry = 0; cursorCarry < (slime == 1 && destruct == 1 ? 2 : 1); cursorCarry++)
                                 {
-                                    // 입력 형식이 같은 v8의 조정 전·후 수치도 정확한 설정 해시로 구분한다.
-                                    for (int balance = 0; balance < (controls == 0 ? 2 : 1); balance++)
+                                    var config = CreateConfig(tuning, candidate, online == 1,
+                                        controls != 2, controls == 0, controls == 0 && balance == 0, smoothBoxes: boxResponse == 0, stableConnectors: connectorResponse == 0,
+                                        grip: grip == 1, destruct: destruct == 1, cells: cells == 1, slime: slime == 1, cursorCarry: cursorCarry == 1);
+                                    if (config.ComputeChecksum() == recording.ConfigChecksum)
+                                        return config;
+                                    if (!candidate.LegacyMatch)
                                     {
-                                        // v8/v9 안에서도 설정 해시로 상자 반응 조정 전·후를 구분한다.
-                                        for (int connectorResponse = 0; connectorResponse < 2; connectorResponse++)
-                                        for (int boxResponse = 0; boxResponse < 2; boxResponse++)
-                                        // 2026-11-23부터 리워크 2단계 조작(Grip) 기록. 현재 좌클릭 통합·무기 보류·조정 후 균형 위에서만 켠다.
-                                        for (int grip = 0; grip < (controls == 0 && weapons == 1 && balance == 0 ? 2 : 1); grip++)
-                                        // 2026-11-23부터 리워크 3단계 경기장 부분 파괴 기록(리워크 조작과 함께만 켠다).
-                                        for (int destruct = 0; destruct < (grip == 1 ? 2 : 1); destruct++)
-                                        // 2026-11-26부터 보로노이 칸 시안 기록(경기장 부분 파괴와 함께만 켠다).
-                                        for (int cells = 0; cells < (destruct == 1 ? 2 : 1); cells++)
-                                        // 2026-11-26부터 정사각 슬라임 조작 기록(리워크 조작과 함께만 켠다).
-                                        for (int slime = 0; slime < (grip == 1 ? 2 : 1); slime++)
-                                        for (int cursorCarry = 0; cursorCarry < (slime == 1 && destruct == 1 ? 2 : 1); cursorCarry++)
+                                        var cards = CardCollectionRules.Apply(config);
+                                        if (cards.ComputeChecksum() == recording.ConfigChecksum) return cards;
+                                        // 2026-11-16부터 결과 공간·로비 맵이 연결된 실행의 기록, 2026-11-17부터 VS 소개 없는 기록.
+                                        for (int vs = 0; vs < 2; vs++)
+                                        for (int space = 0; space < 4; space++)
                                         {
-                                            var config = CreateConfig(tuning, candidate, online == 1,
-                                                controls != 2, weapons == 0, controls == 0, weapons == 0 && throwing == 0,
-                                                controls == 0 && balance == 0, smoothBoxes: boxResponse == 0, stableConnectors: connectorResponse == 0,
-                                                grip: grip == 1, destruct: destruct == 1, cells: cells == 1, slime: slime == 1, cursorCarry: cursorCarry == 1);
-                                            if (config.ComputeChecksum() == recording.ConfigChecksum)
-                                                return config;
-                                            if (!candidate.LegacyMatch)
+                                            if (vs == 0 && space == 0) continue; // 위의 기본 카드 설정과 같다.
+                                            var flow = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: (space & 2) != 0, vsIntro: vs == 0);
+                                            if (flow.ComputeChecksum() == recording.ConfigChecksum) return flow;
+                                            // 2026-11-19부터 로비 → 첫 경기 전환(LobbyExit)이 있는 기록.
+                                            if ((space & 2) != 0)
                                             {
-                                                var cards = CardCollectionRules.Apply(config);
-                                                if (cards.ComputeChecksum() == recording.ConfigChecksum) return cards;
-                                                // 2026-11-16부터 결과 공간·로비 맵이 연결된 실행의 기록, 2026-11-17부터 VS 소개 없는 기록.
-                                                for (int vs = 0; vs < 2; vs++)
-                                                for (int space = 0; space < 4; space++)
-                                                {
-                                                    if (vs == 0 && space == 0) continue; // 위의 기본 카드 설정과 같다.
-                                                    var flow = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: (space & 2) != 0, vsIntro: vs == 0);
-                                                    if (flow.ComputeChecksum() == recording.ConfigChecksum) return flow;
-                                                    // 2026-11-19부터 로비 → 첫 경기 전환(LobbyExit)이 있는 기록.
-                                                    if ((space & 2) != 0)
-                                                    {
-                                                        var exit = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: true, vsIntro: vs == 0, lobbyExit: true);
-                                                        if (exit.ComputeChecksum() == recording.ConfigChecksum) return exit;
-                                                    }
-                                                    // 2026-11-20부터 결과 발표(결과 공간 전용 잠금)와 결과 공간 물리 실험이 있는 기록.
-                                                    if ((space & 1) == 0) continue;
-                                                    foreach (int ceremony in ResultsCeremonyCandidates())
-                                                    foreach (int release in ResultsPropReleaseCandidates())
-                                                    for (int lobbyExit = 0; lobbyExit < ((space & 2) != 0 ? 2 : 1); lobbyExit++)
-                                                    {
-                                                        var stage = CardCollectionRules.Apply(config, resultsSpace: true, lobbySpace: (space & 2) != 0, vsIntro: vs == 0,
-                                                            lobbyExit: lobbyExit == 1, resultsCeremonyTicks: ceremony, resultsPropReleaseTick: release);
-                                                        if (stage.ComputeChecksum() == recording.ConfigChecksum) return stage;
-                                                    }
-                                                }
-                                                // 2026-11-14 전 기록: 확정 대기 84틱.
-                                                var previousHold = CardCollectionRules.Apply(config, longPickHold: false);
-                                                if (previousHold.ComputeChecksum() == recording.ConfigChecksum) return previousHold;
-                                                var previousIntro = CardCollectionRules.Apply(config, extendedIntro: false, longPickHold: false);
-                                                if (previousIntro.ComputeChecksum() == recording.ConfigChecksum) return previousIntro;
-                                                var previousMotion = CardCollectionRules.Apply(config, cinematic: false);
-                                                if (previousMotion.ComputeChecksum() == recording.ConfigChecksum) return previousMotion;
-                                                var originalCards = CardCollectionRules.Apply(config, motion: false);
-                                                if (originalCards.ComputeChecksum() == recording.ConfigChecksum) return originalCards;
+                                                var exit = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: true, vsIntro: vs == 0, lobbyExit: true);
+                                                if (exit.ComputeChecksum() == recording.ConfigChecksum) return exit;
+                                            }
+                                            // 2026-11-20부터 결과 발표(결과 공간 전용 잠금)와 결과 공간 물리 실험이 있는 기록.
+                                            if ((space & 1) == 0) continue;
+                                            foreach (int ceremony in ResultsCeremonyCandidates())
+                                            foreach (int release in ResultsPropReleaseCandidates())
+                                            for (int lobbyExit = 0; lobbyExit < ((space & 2) != 0 ? 2 : 1); lobbyExit++)
+                                            {
+                                                var stage = CardCollectionRules.Apply(config, resultsSpace: true, lobbySpace: (space & 2) != 0, vsIntro: vs == 0,
+                                                    lobbyExit: lobbyExit == 1, resultsCeremonyTicks: ceremony, resultsPropReleaseTick: release);
+                                                if (stage.ComputeChecksum() == recording.ConfigChecksum) return stage;
                                             }
                                         }
+                                        // 2026-11-14 전 기록: 확정 대기 84틱.
+                                        var previousHold = CardCollectionRules.Apply(config, longPickHold: false);
+                                        if (previousHold.ComputeChecksum() == recording.ConfigChecksum) return previousHold;
+                                        var previousIntro = CardCollectionRules.Apply(config, extendedIntro: false, longPickHold: false);
+                                        if (previousIntro.ComputeChecksum() == recording.ConfigChecksum) return previousIntro;
+                                        var previousMotion = CardCollectionRules.Apply(config, cinematic: false);
+                                        if (previousMotion.ComputeChecksum() == recording.ConfigChecksum) return previousMotion;
+                                        var originalCards = CardCollectionRules.Apply(config, motion: false);
+                                        if (originalCards.ComputeChecksum() == recording.ConfigChecksum) return originalCards;
                                     }
                                 }
                             }
@@ -727,13 +720,14 @@ namespace Knockbox.Game
         /// <summary>Reads the same resolution path without starting a match or consuming randomness.</summary>
         public SimConfig PreviewConfig(bool includeFrontend)
         {
-            // 무기/총알은 현재 경기에서 보류. 호환용 CreateConfig 기본값과 구 기록은 보존한다.
             var matchRules = rules;
             bool grip = gripControls && brawlExperiment;
             bool destruct = destructibleTerrain && brawlExperiment;
             matchRules.ReleaseGrabAtBoundary = matchRules.Switches.GrabEnabled;
             matchRules.LandThrowsAtTopBoundary = matchRules.Switches.GrabEnabled && grip && destruct;
-            var config = CreateConfig(combatTuning, matchRules, OnlineRematch, weaponsEnabled: false,
+            // 2026-12-03 피해 규칙: 던진 힘으로 박힐 때만 한 번 피해(던지기·착지·파편·상자·구조물 피해 0).
+            matchRules.ThrowSlamOnly = matchRules.LandThrowsAtTopBoundary;
+            var config = CreateConfig(combatTuning, matchRules, OnlineRematch,
                 smoothBoxes: combatTuning == null || combatTuning.SmoothBoxRelease,
                 stableConnectors: combatTuning == null || combatTuning.StableConnectorContacts,
                 grip: grip, destruct: destruct, cells: voronoiCells, slime: slimeCharacter && grip, cursorCarry: true);
@@ -765,8 +759,8 @@ namespace Knockbox.Game
         }
 
         SimConfig CreateConfig(CombatTuning combat, in RuleSet ruleSet, bool onlineRematch = false,
-            bool separateChargeInput = true, bool weaponsEnabled = true, bool combinedAttackInput = true,
-            bool throwEnabled = true, bool revisedBalance = true, bool smoothBoxes = false, bool stableConnectors = false, bool grip = false,
+            bool separateChargeInput = true, bool combinedAttackInput = true,
+            bool revisedBalance = true, bool smoothBoxes = false, bool stableConnectors = false, bool grip = false,
             bool destruct = false, bool cells = false, bool slime = false, bool cursorCarry = false)
         {
             var match = movementTuning != null ? movementTuning.Match : MatchParams.Default;
@@ -779,8 +773,7 @@ namespace Knockbox.Game
             combatParams.Props.StableConnectorContacts = stableConnectors && brawlExperiment && bothBody;
             combatParams.Props.ReleasedBoxFrictionScale = Mathf.Clamp(combat != null ? combat.ReleasedBoxFrictionScale : 0.15f, 0.02f, 1f);
             var brawlCombat = BrawlParams.Combat(combatParams, surfaceMode, separateChargeInput,
-                weaponsEnabled && bothBody, combinedAttackInput && bothBody, throwEnabled && bothBody,
-                revisedBalance && bothBody, grip && bothBody, slime && grip && bothBody);
+                combinedAttackInput && bothBody, revisedBalance && bothBody, grip && bothBody, slime && grip && bothBody);
             // 리워크 3단계 경기장 부분 파괴(꺼져 있으면 설정 체크섬에 들어가지 않는다).
             if (destruct && bothBody)
             {
