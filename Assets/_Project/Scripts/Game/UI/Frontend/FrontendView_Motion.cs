@@ -449,6 +449,15 @@ namespace Knockbox.Game.UI
             float roundLight = RoundLight(settled ? MatchPhase.Fighting : MatchPhase.Countdown, CardCollectionRules.HasCountIn(w.Config.Match), build, 0, false);
             points.Root.gameObject.SetActive(false);
             startCue.gameObject.SetActive(false);
+            // 대결 시작 연출(2026-12-02): 맵이 다 올라온 뒤에만 시작되므로 재구성 진행과 겹치지 않는다.
+            var session = practiceState.Free ? practiceState.Session : null;
+            if (session != null && session.Evolving)
+            {
+                PresentPracticeEvolution(w, session);
+                return;
+            }
+            EndPracticeEvolution();
+            motionPresenter.LobbyMarkerFade = 1f;
             // 체력 막대·작은 이름표는 숨긴다(결과 공간·로비처럼 머리 위 표식이 이름을 맡는다).
             motionPresenter.PresentFrontendStage(build, true, Out(build), spawn, spawn, (1 - Out(Range(build, .38f, .84f))) * 2.2f, settled, roundLight,
                 false, false);

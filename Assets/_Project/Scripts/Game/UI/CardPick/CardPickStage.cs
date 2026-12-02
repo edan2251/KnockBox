@@ -78,6 +78,24 @@ namespace Knockbox.Game.UI
         int shownRound = -1, shownPicker = -1, pointerHover = -1, selectedHover = -1, frozenHover = -1, remoteHover = -1;
         OnlineMatch online;
         CardHoverRelay relayOverride;
+        // 연습 봇이 비석을 보는 순서(모놀리스 칸)와 각 시선의 시작 시각(진입 완료부터 초). 마지막 칸이 고를 카드다.
+        // 표시 전용이며 시뮬레이션 난수를 쓰지 않는다(자체 System.Random).
+        readonly int[] botLook = new int[BotGlanceCount + 1];
+        readonly float[] botLookAt = new float[BotGlanceCount + 1];
+        readonly System.Random botRandom = new System.Random();
+        int botLookCount;
+        bool botChose;
+
+        /// <summary>
+        /// 연습 봇의 고민(2026-12-02 사용자 결정): 비석을 무작위로 BotGlanceCount번(같은 비석을 연달아 보지 않음) 각 BotGlanceMinSeconds~BotGlanceMaxSeconds 동안 보고,
+        /// 그다음 고를 비석에서 BotDwellSeconds 머문 뒤 확정한다.
+        /// </summary>
+        public const int BotGlanceCount = 4;
+        public const float BotGlanceMinSeconds = .3f, BotGlanceMaxSeconds = .6f, BotDwellSeconds = 5f;
+        /// <summary>봇 확정이 선택 시간 초과(PickTimeoutTicks)보다 이만큼 먼저 일어나게 한다(초).</summary>
+        const float BotTimeoutMargin = 1f;
+        /// <summary>화면이 멈춰 무대가 고르지 못하면 확정 예정 틱에서 이만큼 뒤에 기존 자동 선택이 같은 카드를 고른다.</summary>
+        const int BotFallbackTicks = 30;
 
         public bool UseMonoliths { get => useMonoliths; set => useMonoliths = value; }
 #if UNITY_EDITOR
@@ -328,6 +346,7 @@ namespace Knockbox.Game.UI
                     if (j != i && options[j] >= 0 && CardPickLayout.RisesBefore(settings.riseOrder, monoliths[j].Height, Mathf.Abs(placedX[j] - standX), j,
                         monoliths[i].Height, Mathf.Abs(placedX[i] - standX), i)) riseOrder[i]++;
             }
+            PlanBotLook(m, picker);
             feltHover = -1;
             settledShown = false;
             beats = 0;
@@ -373,6 +392,8 @@ namespace Knockbox.Game.UI
             if (events != null && IsMonolith(events.currentSelectedGameObject)) events.SetSelectedGameObject(null);
             shownRound = shownPicker = -1;
             pointerHover = selectedHover = frozenHover = remoteHover = -1;
+            botLookCount = 0;
+            if (runner != null) runner.ClearPracticePickPace();
             HoverRelay?.StopPublishing();
             // 같은 라운드에서 끝나면(토글 끔·메뉴 복귀) 경기 맵을 바로 되돌린다. 라운드가 바뀌었으면 이미 다시 그렸다.
             if (presenter != null && runner != null && runner.World != null) presenter.RestoreMatchArena();
@@ -481,6 +502,7 @@ namespace Knockbox.Game.UI
             }
             else if (frozenHover < 0) pointerHover = selectedHover = -1;
             ExchangeHover(m);
+            PaceBot(m);
             int chosen = m.PickedAt >= 0 ? ChosenInstance(runner.FrontendWorld.State.GetFighter(m.Picker).Augments, m) : -1;
             int hovered = Hovered;
             // 무거운 비석은 바닥이 고정이다. 호버가 옮겨 가면 그 비석 밑에서 돌가루만 살짝 떨어진다.
@@ -550,6 +572,70 @@ namespace Knockbox.Game.UI
             for (int i = 0; i < monoliths.Length; i++)
                 if (option >= 0 && options[i] == option) remoteHover = i;
             if (remoteHover >= 0) everHovered = true;
+        }
+
+        /// <summary>
+        /// 연습 대결에서 봇이 고를 차례면 비석을 보는 순서와 시간을 정한다. 고를 카드는 기존 자동 선택과 같다(FrontendInputSource.AutomaticOption).
+        /// 고를 비석에서 거꾸로 거슬러 정해 바로 뒤 시선과 다른 비석만 뽑으므로, 마지막 무작위 시선도 고를 비석이 아니다. 온라인·플레이어 차례에는 비워 둔다.
+        /// </summary>
+        void PlanBotLook(in MatchState m, int picker)
+        {
+            botLookCount = 0;
+            botChose = false;
+            var practice = controller != null ? controller.Practice : null;
+            if (picker == runner.LocalPlayerSlot || practice == null || !practice.Active || m.OptionCount <= 0) return;
+            int final = FrontendInputSource.AutomaticOption(m, picker), finalIndex = -1, used = 0;
+            for (int i = 0; i < options.Length; i++)
+            {
+                if (options[i] < 0) continue;
+                used++;
+                if (options[i] == final) finalIndex = i;
+            }
+            if (finalIndex < 0) return;
+            // 비석이 하나뿐이면 둘러볼 것이 없어 바로 머문다.
+            int glances = used > 1 ? BotGlanceCount : 0;
+            botLook[glances] = finalIndex;
+            for (int k = glances - 1; k >= 0; k--)
+            {
+                int pick = botRandom.Next(used - 1), next = botLook[k + 1];
+                for (int i = 0; i < options.Length; i++)
+                {
+                    if (options[i] < 0 || i == next) continue;
+                    if (pick-- == 0) { botLook[k] = i; break; }
+                }
+            }
+            float at = 0;
+            for (int k = 0; k < glances; k++)
+            {
+                botLookAt[k] = at;
+                at += Mathf.Lerp(BotGlanceMinSeconds, BotGlanceMaxSeconds, (float)botRandom.NextDouble());
+            }
+            botLookAt[glances] = at;
+            botLookCount = glances + 1;
+        }
+
+        /// <summary>
+        /// 연습 봇의 고민 연출(2026-12-02): 진입이 끝나면 PlanBotLook의 순서·시간대로 비석을 밝히고, 고를 비석에서 BotDwellSeconds 머문 뒤 확정한다.
+        /// 그동안 봇의 자동 선택은 확정 예정 틱 조금 뒤까지 미룬다(MatchRunner.PacePracticePick). 밝힘은 상대 호버 표시(remoteHover)를 그대로 쓴다.
+        /// 시간은 확정 월드의 PhaseTick에서 온 stageTime이라 선택 시간 초과보다 먼저 끝나도록 자른다.
+        /// </summary>
+        void PaceBot(in MatchState m)
+        {
+            // 호버 전송 경로가 있으면 실제 상대가 고르는 것이므로 받은 호버를 그대로 보인다.
+            if (botLookCount <= 0 || m.PickedAt >= 0 || m.Picker != shownPicker || HoverRelay != null) { runner.ClearPracticePickPace(); return; }
+            float settled = entrance.SettledAt(usedCount);
+            int last = botLookCount - 1;
+            float timeout = runner.FrontendWorld.Config.Match.PickTimeoutTicks / (float)SimConfig.TickRate;
+            float chooseAt = Mathf.Min(settled + botLookAt[last] + BotDwellSeconds, timeout - BotTimeoutMargin);
+            runner.PacePracticePick(m.Round, Mathf.CeilToInt(chooseAt * SimConfig.TickRate) + BotFallbackTicks);
+            if (!EntranceSettled) return;
+            float t = stageTime - settled;
+            int step = 0;
+            while (step < last && t >= botLookAt[step + 1]) step++;
+            remoteHover = botLook[step];
+            everHovered = true;
+            if (!botChose && stageTime >= chooseAt)
+                botChose = runner.RequestCardSelection(m.Picker, options[botLook[last]]);
         }
 
         /// <summary>선택 단계 시작부터의 경과초. 확정 월드의 PhaseTick에 프레임 보간만 더한다(누적 타이머 없음).</summary>

@@ -910,6 +910,57 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(EyeCenter(Look(stunned, 16)).y, EyeCenter(Look(stunned, 48)).y, 1e-4f, "비틀거릴 때는 커서와 무관");
         }
 
+        /// <summary>
+        /// 연습 상대 진화(2026-12-02): 아래부터 RiseColor로 물든 영역은 수평 경계 아래만 덮고 경계 위 띠는 투명으로 옅어진다.
+        /// 다 물들면 몸 윤곽 꼭대기까지 덮는다. 눈을 숨기면 찡그린 눈까지 투명하다.
+        /// </summary>
+        [Test]
+        public void Slime_Rise_FillsFromBottom_AndEyeHideHidesHurtEyes()
+        {
+            var config = Config();
+            using var v = new View();
+            var idle = new FighterState { Action = ActionState.Idle, Grounded = true, Facing = 1 };
+            var style = SlimeLook.Plain;
+            style.Rise = .5f;
+            style.RiseColor = Color.red;
+            style.EyeHide = 1f;
+            style.Hurt = true;
+            v.Slime.Render(Vector2.zero, idle, default, .5f, config, Color.white, Color.black, Color.black, Vector2.zero, default, 0f, Vector2.one, Vector2.zero, style);
+            var p = v.Slime.Mesh.vertices;
+            var c = v.Slime.Mesh.colors;
+            float low = float.MaxValue, high = float.MinValue;
+            for (int i = 0; i < Count; i++)
+            {
+                low = Mathf.Min(low, p[SlimeBodyView.InnerRingStart + i].y);
+                high = Mathf.Max(high, p[SlimeBodyView.InnerRingStart + i].y);
+            }
+            int half = SlimeBodyView.RiseVertexCount / 2;
+            float solidTop = float.MinValue, bandTop = float.MinValue;
+            for (int i = 0; i < half; i++)
+            {
+                solidTop = Mathf.Max(solidTop, p[SlimeBodyView.RiseVertexStart + i].y);
+                bandTop = Mathf.Max(bandTop, p[SlimeBodyView.RiseVertexStart + half + i].y);
+                Assert.AreEqual(1f, c[SlimeBodyView.RiseVertexStart + i].a, "아래 물든 부분은 불투명");
+                Assert.AreEqual(Color.red.r, c[SlimeBodyView.RiseVertexStart + i].r, 1e-4f);
+            }
+            Assert.Greater(solidTop, low + (high - low) * .2f, "절반쯤 물들면 아래쪽이 덮인다");
+            Assert.Less(solidTop, high - (high - low) * .2f, "위쪽은 아직 바탕색");
+            Assert.Greater(bandTop, solidTop, "경계 위로 옅어지는 띠");
+            for (int k = 0; k < SlimeBodyView.EyeVertexCount; k++)
+                Assert.AreEqual(0f, c[SlimeBodyView.EyeVertexStart + k].a, "눈을 숨기면 찡그린 눈도 보이지 않는다");
+
+            style.Rise = 1f;
+            style.EyeHide = 0f;
+            v.Slime.Render(Vector2.zero, idle, default, 0f, config, Color.white, Color.black, Color.black, Vector2.zero, default, 0f, Vector2.one, Vector2.zero, style);
+            p = v.Slime.Mesh.vertices;
+            c = v.Slime.Mesh.colors;
+            solidTop = high = float.MinValue;
+            for (int i = 0; i < Count; i++) high = Mathf.Max(high, p[SlimeBodyView.InnerRingStart + i].y);
+            for (int i = 0; i < half; i++) solidTop = Mathf.Max(solidTop, p[SlimeBodyView.RiseVertexStart + i].y);
+            Assert.AreEqual(high, solidTop, 1e-4f, "다 물들면 꼭대기까지");
+            Assert.AreEqual(1f, c[SlimeBodyView.EyeVertexStart].a, "눈을 보이면 다시 그린다");
+        }
+
         [Test]
         public void Slime_PixelWorldSize_FollowsCameraZoom()
         {
@@ -949,7 +1000,11 @@ namespace Knockbox.Tests.EditMode
             var c = v.Slime.Mesh.colors;
             for (int i = 0; i < Count; i++)
                 Assert.AreEqual(Color.white, c[SlimeBodyView.InnerRingStart + i], "몸은 단색(그늘 띠·광택 없음, 기존 캐릭터와 같음)");
-            Assert.AreEqual(SlimeBodyView.EyeVertexStart + SlimeBodyView.EyeVertexCount + 2 * (SlimeBodyView.EyeVertexCount / 2 - 1), c.Length, "정점은 윤곽 고리·중심·눈·눈 번짐뿐");
+            // 2026-12-02: 연습 상대가 아래부터 물드는 두 영역이 뒤에 붙었다. 쓰지 않을 때는 투명하게 접혀 몸 색을 바꾸지 않는다.
+            Assert.AreEqual(SlimeBodyView.EyeVertexStart + SlimeBodyView.EyeVertexCount + 2 * (SlimeBodyView.EyeVertexCount / 2 - 1)
+                + SlimeBodyView.RiseVertexCount, c.Length, "정점은 윤곽 고리·중심·눈·눈 번짐·물듦 영역뿐");
+            for (int i = 0; i < SlimeBodyView.RiseVertexCount; i++)
+                Assert.AreEqual(0f, c[SlimeBodyView.RiseVertexStart + i].a, "물들지 않으면 물듦 영역은 투명");
             // 코드 참가 미리보기: 그린 뒤에 정한 색이 같은 프레임에 몸에 보인다(윤곽·외곽선은 그대로).
             var before = v.Slime.Mesh.vertices;
             v.Slime.SetFill(Color.red);

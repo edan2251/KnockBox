@@ -486,6 +486,14 @@
 
 ## 현재 승인 범위
 
+- **2026-12-02 연습 더미 외형과 R 대결 시작 연출(사용자 확정안, 진행 중).** 자유 연습의 상대는 맵 공통 회색 몸·후광(봇 꺼짐: 눈 없음, 맞아도 찡그린 눈 없음 / B 켜짐: 눈을 뜨고 움직임). R은 예약이며 두 선수가 땅 위에 서면 "더미가 봇으로 진화" 연출(깨어남 → 점프 전부터 아래에서 P2 색으로 차오름 → 로비 퇴장과 같은 도약, 정점에서 다 물듦 → 낙하 뒤 기존 재구성·3·2·1·GO). 시뮬레이션·기록은 바꾸지 않고, 연출이 끝날 때 기존 준비 비트를 보낸다. [현행 명세](../CURRENT_DEV_SPEC.md) · [검수 절차](../../team/PLAYTEST.md)
+  - 새 파일 없음. 새 표시 API: `PaletteAsset.SetFighterDisplayOverride`(몸에서 나오는 파편·KO 조각·잔상·경계 표시까지 같은 회색을 따르게, 저장되지 않음), `FighterView.EyeShow/Rise/RiseColor/GlowBoost/Pulse`, `SlimeLook.EyeHide/Rise/RiseColor`, `MatchRunner.PracticeInputHeld`(→ `FrontendInputSource.Held`), `MatchPresenter.PresentEvolveBurst/ShowFighterShadows`.
+  - 검사 수정: `SlimeHandlingTests`의 정점 수 기대값에 물듦 영역을 더하고 물들지 않으면 투명한지 확인, 새 EditMode `Slime_Rise_FillsFromBottom_AndEyeHideHidesHurtEyes`. PlayMode `ActualMain_PracticeSpace_…`의 대결 시작을 예약 → 연출 → 1라운드로 바꾸고 회색/P2 색을 확인.
+  - 후속 수정(같은 날 사용자 요청): 연출의 도약 동안 위쪽 이름 줄이 로비 퇴장처럼 좌우로 벌어져 점수판 이름 자리로 옮겨 가고 빈 세트·라운드 점이 드러난다(기존 `RenderLobbyReveal` 재사용, 새 코드 경로 없음).
+  - 후속 수정(같은 날 사용자 결정): 연습 대결에서 봇이 모놀리스를 고를 때 진입 뒤 비석을 무작위로 4번(연달아 같은 비석 없음) 0.3~0.6초 무작위 시간씩 밝히고, 5번째로 고를 비석(기존 자동 선택과 같은 카드)에서 5초 머문 뒤 확정한다(처음 안은 가까운 순서·0.7초 고정, 다음은 5번·0.4~0.7초였으나 같은 날 사용자 요청으로 지금 값으로 바꿈, 화면 쪽 `System.Random`이라 시뮬레이션 난수는 쓰지 않음). 자막 없음. 새 API: `FrontendInputSource.PickPaced/AutomaticOption`, `MatchRunner.PacePracticePick/ClearPracticePickPace/PracticePickPaced`, `CardPickStage.BotGlanceCount/BotGlanceMinSeconds/BotGlanceMaxSeconds/BotDwellSeconds`. 자동 선택은 확정 예정 틱 +30틱까지만 미뤄 화면이 멈춰도 같은 카드로 고른다. 호버 전송 경로가 있으면 쓰지 않는다. 검사: 새 PlayMode `ActualMain_PracticeBotPick_GlancesEachMonolith_ThenDwellsAndChoosesAutomaticCard`, 기존 `ActualMain_MonolithPick_…`(picker 1)은 온라인 상대 화면을 흉내 내도록 전송 경로를 진입 전에 끼운다.
+  - 후속 수정(같은 날 사용자 요청): 연습 결과 공간에서 조작이 잠긴 마지막 0.85초 동안 봇의 P2 색이 위에서부터 빠지고 눈이 감겨 사라진 뒤, 조작이 풀리는 틱에 더미 입력으로 바꾼다. 재대전이 시작되면 세션이 끈 봇만 다시 켠다. 새 API: `PracticeSession.InResults/DevolveAge/DrainSeconds/EyeCloseSeconds/DevolveSeconds`. 검사: 새 PlayMode `ActualMain_PracticeResults_BotFadesToDummy_ThenRematchWakesBot`.
+  - 미확인: 작성 세션에 Unity 연결이 없어 컴파일·EditMode·PlayMode·Play 확인을 하지 못했다. 회색(`#B9BEC8`)이 회색 지형 맵(C slate)에서 구분되는지, 연출 박자·떨림 세기, 효과음 선택(깨어남 CardWake, 차오름 Charge1, 정점 CardAbsorb)은 사용자 확인이 필요하다.
+
 - **2026-12-01 옵션 음량과 화면 모드.** 새 눈금 50을 기존 20 정도의 출력으로 조정하고, 화면 모드에 테두리 없는 창을 표시해 선택할 수 있게 한다.
 - **2026-12-01 사운드 후속 조정.** 점프 음량을 낮추고, 인게임 Esc 메뉴를 열고 닫을 때 고음이 부드럽게 줄고 돌아오는 효과를 적용한다.
 

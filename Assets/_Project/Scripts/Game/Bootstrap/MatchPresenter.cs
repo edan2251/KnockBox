@@ -212,6 +212,12 @@ namespace Knockbox.Game
         void OnDestroy()
         {
             worldBrightness.Dispose();
+            // 연습 상대의 표시 색 덮어쓰기는 저장되지 않지만, 에디터에서 같은 팔레트 에셋이 다음 실행까지 남지 않게 지운다.
+            if (palette != null)
+            {
+                palette.SetFighterDisplayOverride(0, null);
+                palette.SetFighterDisplayOverride(1, null);
+            }
             if (runner == null)
                 return;
             runner.MatchBegan -= OnMatchBegan;
@@ -1104,6 +1110,20 @@ namespace Knockbox.Game
         public void PresentDisplayEvent(in SimEvent e) => Consume(e);
 
         /// <summary>
+        /// 연습 상대가 다 물드는 순간(2026-12-02 대결 시작 연출): 몸 번쩍임, 그 색의 고리와 파편, 효과음. 화면 전용이며 판정과 무관하다.
+        /// </summary>
+        public void PresentEvolveBurst(int fighter, Color color)
+        {
+            var view = Fighter(fighter);
+            if (view == null) return;
+            view.Flash(6f / 60f);
+            Vector2 center = view.BodyCenter;
+            fx.RingBurst(center, color, 0.7f, 4.5f, 0.32f);
+            fx.Shards(center, Vector2.up, 360f, 10, color, 10f, 0.22f, 0.5f);
+            sfxPlayer.Play(Sfx.CardAbsorb, .55f);
+        }
+
+        /// <summary>
         /// Client 예측 보정 완화를 그림에만 더한다(<see cref="MatchRunner.DisplayCorrection"/>). 피격·던져짐·KO·재등장·잡기로 바뀐 선수의 남은 보정은
         /// <see cref="MatchRunner.UpdateDisplayCorrection"/>가 바로 지운다(붙잡기 중에는 두 선수가 같은 시점으로 보인다).
         /// </summary>
@@ -1147,6 +1167,9 @@ namespace Knockbox.Game
 
         /// <summary>화면에서만 두 선수의 바닥 그림자를 숨긴다(로비 퇴장에서 선수가 튀어 올라 떠난 뒤 그림자가 바닥에 남지 않게).</summary>
         public void HideFighterShadows() => fighterShadows.gameObject.SetActive(false);
+
+        /// <summary>조작 없이 서 있는 연출(연습 대결 시작의 도약 전)에서도 두 선수의 바닥 그림자를 드리운다.</summary>
+        public void ShowFighterShadows() => fighterShadows.gameObject.SetActive(true);
 
         /// <summary>화면에서 옮긴 선수 그림(낙하를 화면 위에서 시작하게 올린 것 등)에 맞춰 그림자를 다시 그린다. 숨은 선수는 드리우지 않는다.</summary>
         public void RefreshFighterShadows()

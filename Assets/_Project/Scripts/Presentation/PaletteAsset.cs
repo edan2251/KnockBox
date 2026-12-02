@@ -102,6 +102,11 @@ namespace Knockbox.Presentation
             public static Color PracticeDotClear => Hex(0xC9CEDA);
             /// <summary>움직이지 않는 연습 상대(허수아비)의 이름: 봇을 켜거나 대결을 시작하기 전까지 회색.</summary>
             public static Color InactiveName => Hex(0xA8ADB8);
+            /// <summary>
+            /// 연습 자유 공간의 상대(더미·봇) 몸과 몸 뒤 후광, 그 몸에서 나오는 효과의 회색(2026-12-02). 모든 맵에 같은 값을 쓴다.
+            /// 대결을 시작하면 이 색에서 실제 P2 색으로 아래부터 물든다.
+            /// </summary>
+            public static Color PracticeOpponent => Hex(0xB9BEC8);
         }
         /// <summary>모놀리스 카드 선택(꺼진 상태)의 기본 색. 에셋 필드가 아니므로 팔레트 버전과 무관하다.</summary>
         public static class MonolithDefaults
@@ -177,8 +182,24 @@ namespace Knockbox.Presentation
         public static Color ConnectorFillColor => new Color32(34, 34, 34, 130);
         public static Color RopeColor => new Color32(85, 85, 85, 255);
 
-        public Color FighterBody(int fighter) => fighter == 0 ? p1Body : p2Body;
-        public Color FighterShade(int fighter) => fighter == 0 ? p1Shade : p2Shade;
+        public Color FighterBody(int fighter) => displayOverride[fighter == 0 ? 0 : 1] ?? (fighter == 0 ? p1Body : p2Body);
+        public Color FighterShade(int fighter)
+        {
+            int k = fighter == 0 ? 0 : 1;
+            if (displayOverride[k] is Color color) return Scaled(color, ShadeRatio);
+            return k == 0 ? p1Shade : p2Shade;
+        }
+
+        /// <summary>표시 전용 선수 색 덮어쓰기의 그늘 비율(KO 몸·무기 채움).</summary>
+        const float ShadeRatio = .82f;
+        [System.NonSerialized] readonly Color?[] displayOverride = new Color?[2];
+
+        /// <summary>
+        /// 화면에서만 이 선수의 몸 색을 바꾼다(연습 상대의 회색 → P2 색 물들기, 2026-12-02). 몸·후광·잔상·파편·경계 표시가 같은 색을 따른다.
+        /// null이면 원래 색. 저장되지 않으며 판정과 무관하다. 연출(FrontendController)이 매 프레임 정하고, 연습 자유 공간이 아니면 null로 둔다.
+        /// 원래 P1·P2 색은 p1Body·p2Body 필드로 읽는다.
+        /// </summary>
+        public void SetFighterDisplayOverride(int fighter, Color? color) => displayOverride[fighter == 0 ? 0 : 1] = color;
 
         /// <summary>
         /// 결과 공간 테마(2026-11-20): 맵 테마의 지형·구조물 색은 그대로 두고, 배경 그라데이션과 빛 먼지를 승자 색의 색조로 바꾼다

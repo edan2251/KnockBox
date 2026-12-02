@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using Knockbox.Presentation;
+using Knockbox.Simulation;
 using UnityEngine;
 using UnityEngine.UI;
 using static Knockbox.Game.UI.FrontendWidgets;
@@ -13,7 +14,7 @@ namespace Knockbox.Game.UI
     /// - 왼쪽 위 체크리스트: 제목과 "[T] 맵 변경"(자유 연습에서만), 과제 줄(기술 이름·횟수, 아래 줄에 키·마우스 아이콘이 들어간 조작 안내),
     ///   아래에 "← [ , ]  ▪ ▪ ▪ ▪  [ . ] →" 진행도. 성공하면 횟수가 노랗게 튀고, 목표를 채우면 노란 띠가 한 번 지나가며 "2/2"가 노란색으로 남는다.
     ///   다른 기술을 쓰라는 부분(점프 중에·잡기 후 등)은 기술 이름 앞의 표시와 같은 청록 마름모·색으로 강조한다.
-    /// - 위쪽 가운데: 로비와 같은 자리의 이름 줄("wombat / 나", 상대). 봇을 켜기 전 상대 이름은 회색이다.
+    /// - 위쪽 가운데: 로비와 같은 자리의 이름 줄("wombat / 나", 상대). 상대 이름은 자유 연습 동안 회색이고, 대결 시작 연출의 정점에서 P2 색이 된다.
     /// - 왼쪽 아래: 결과 공간과 같은 "[Esc] 나가기"(자유 연습에서만).
     /// 키 아이콘은 Kenney Input Prompts(CC0, docs/licenses/ASSET_RIGHTS.md)의 채움형이며 체크리스트 안에서만 쓴다.
     /// </summary>
@@ -30,6 +31,8 @@ namespace Knockbox.Game.UI
             public bool Checklist;
             public bool BotOn;
             public PracticeChecklist Progress;
+            /// <summary>연습 세션(대결 시작 예약·연출 진행을 읽는다, 2026-12-02). 없으면 연출 없이 그린다.</summary>
+            public PracticeSession Session;
         }
 
         const float ClPanelX = 40, ClPanelY = 40, ClBaseW = 420, ClHeaderH = 64, ClFooterH = 54, ClListPad = 6;
@@ -413,15 +416,23 @@ namespace Knockbox.Game.UI
                     clDots[i].color = i == page ? playerColors[0] : progress.PageDone(i) ? ClDotClear : ClDotIdle;
             }
 
-            // 위쪽 가운데 이름 줄(자유 연습): 로비의 상단 두 자리와 같은 위치·크기. 봇을 켜기 전 상대 이름은 회색.
+            // 위쪽 가운데 이름 줄(자유 연습): 로비의 상단 두 자리와 같은 위치·크기. 상대 이름은 회색 몸과 같이 회색이고,
+            // 대결 시작 연출에서 다 물드는 순간(정점) P2 색으로 바뀐다(2026-12-02, 봇을 켜도 회색).
+            // 대결 시작 연출에서는 로비 퇴장과 같은 박자로 두 이름이 좌우로 벌어지며 점수판 "P1"/"P2" 자리(1배 크기)에 멈추고,
+            // 그 사이 점수판의 빈 세트·라운드 점이 드러난다(PresentPracticeEvolution → RenderLobbyReveal). 경기가 시작되면 점수판 이름이 이어 받는다.
+            // 예약·연출 중에는 로비의 준비 완료처럼 "/ 나"를 떼어 점수판 이름과 같은 글자로 둔다.
+            bool evolved = s.Session != null && s.Session.Evolved;
+            bool leaving = s.Session != null && (s.Session.Evolving || s.Session.DuelQueued);
+            float spread = s.Session != null && s.Session.Evolving ? Smooth(Range(s.Session.JumpTick, ExitApex - 2, ExitFallEnd - 2)) : 0;
             for (int p = 0; p < 2; p++)
             {
                 var name = practiceNames[p];
                 name.gameObject.SetActive(s.Free);
                 if (!s.Free) continue;
                 Vector2 target = ScoreLabelCenter(p);
-                name.rectTransform.anchoredPosition = target + Vector2.right * (p == 0 ? LobbySlotSpread : -LobbySlotSpread);
-                string text = p == localSlot ? Localization.F("{0} / 나", motionPresenter.PlayerName(p)) : motionPresenter.PlayerName(p);
+                Vector2 start = target + Vector2.right * (p == 0 ? LobbySlotSpread : -LobbySlotSpread);
+                name.rectTransform.anchoredPosition = Vector2.Lerp(start, target, spread);
+                string text = p == localSlot && !leaving ? Localization.F("{0} / 나", motionPresenter.PlayerName(p)) : motionPresenter.PlayerName(p);
                 if (name.text != text)
                 {
                     name.text = text;
@@ -429,10 +440,82 @@ namespace Knockbox.Game.UI
                     practiceNameFit[p] = FrontendScoreView.FitFontSize(name, practiceNameBase[p], FrontendScoreView.MaxNameWidth);
                 }
                 // 1.3배는 글꼴 크기로 키운다(그려진 글자를 늘리면 흐려진다).
-                SetCrispSize(name, practiceNameFit[p] * LobbyNameScale);
-                name.color = p == localSlot || s.BotOn ? playerColors[p] : MatchPresenter.InactiveNameColor;
+                SetCrispSize(name, practiceNameFit[p] * Mathf.Lerp(LobbyNameScale, 1, spread));
+                name.color = p == localSlot || evolved ? playerColors[p] : MatchPresenter.InactiveNameColor;
             }
-            practiceExitHint.gameObject.SetActive(s.Free);
+            practiceExitHint.gameObject.SetActive(s.Free && !(s.Session != null && s.Session.Evolving));
+        }
+
+        // ── 대결 시작 연출: 더미가 봇으로 진화(2026-12-02) ─────────────────────────────────────
+
+        /// <summary>지난 프레임의 연출 시각(초, 연출이 없으면 −1). 한 번만 내는 효과(깨어남·차오름 소리·도약·정점)를 건너지 않게 잰다.</summary>
+        float evolutionShownAge = -1;
+        bool evolutionLooking;
+
+        /// <summary>
+        /// 연습 대결 시작 연출(판정 위치는 그대로, 그림에만 더한다). 시간표는 PracticeSession이 정하고 여기서는 그 시각에 맞춰 보여 준다.
+        /// 깨어남(눈이 없을 때만: 몸이 한 번 출렁이며 눈을 크게 떴다 돌아옴) → 아래부터 P2 색으로 차오르며 점점 떨림 →
+        /// 로비 퇴장과 같은 도약(PoseExitJump, 두 선수 함께) → 정점에서 번쩍임·고리·파편 → 낙하 후반부터 연습 맵이 빠진다.
+        /// 낙하가 끝나면 세션이 준비 비트를 보내고 기존 경기 재구성·카운트다운이 이어진다. 그동안 두 선수는 서로를 본다.
+        /// </summary>
+        void PresentPracticeEvolution(SimWorld w, PracticeSession session)
+        {
+            float age = session.IntroAge, jump = session.JumpTick;
+            float before = evolutionShownAge;
+            float beforeJump = before < 0 ? float.NegativeInfinity : before - session.JumpStartSeconds;
+            evolutionShownAge = age;
+            bool Crossed(float at) => before < at && age >= at;
+            var dummy = motionPresenter.Fighter(1);
+            var player = motionPresenter.Fighter(0);
+            // 머리 위 표시는 시작하자마자 빠르게 사라진다.
+            motionPresenter.LobbyMarkerFade = 1 - Out(Range(age, 0, .15f));
+            // 무대는 그대로 두다가 낙하 후반(로비와 같은 42틱)부터 빠진다.
+            float leave = Range(jump, LobbySceneLeaveStart, PracticeSession.JumpTotalTicks);
+            motionPresenter.PresentFrontendStage(leave, false, 1 - Smooth(leave), 1, 1, 0, false,
+                RoundLight(MatchPhase.KO, true, 1f, leave, false), false, false);
+            motionPresenter.Background.SetRoundLightPulse(-1);
+            // 조준선·체력 막대는 숨기고(조작 없음), 뛰기 전까지는 바닥 그림자를 그대로 둔다(뛰면 PoseExitJump가 숨긴다).
+            if (jump < PracticeSession.JumpSquashTicks) motionPresenter.ShowFighterShadows();
+            // 서로를 본다(깨어난 더미는 P1을, P1은 더미를).
+            player.LookTarget = dummy.BodyCenter;
+            dummy.LookTarget = player.BodyCenter;
+            evolutionLooking = true;
+            float wake = session.IntroWake ? PracticeSession.WakeSeconds : 0;
+            if (session.IntroWake && Crossed(0))
+            {
+                dummy.Pulse(.24f);
+                motionPresenter.SfxPlayer.Play(Sfx.CardWake, .5f);
+            }
+            if (Crossed(wake)) motionPresenter.SfxPlayer.Play(Sfx.Charge1, .45f);
+            if (jump < 0)
+            {
+                // 점프 전: 차오를수록 몸이 잘게 떨린다(색이 차오르는 힘을 참는 느낌).
+                float charge = Range(age, wake, session.JumpStartSeconds);
+                float amplitude = .035f * charge * charge;
+                motionPresenter.OffsetFighterVisual(1, new Vector2(Mathf.Sin(age * 83f) * amplitude, Mathf.Sin(age * 61f) * amplitude * .35f));
+                return;
+            }
+            PoseExitJump(w, jump, -1);
+            // 점수판의 빈 세트·라운드 점이 로비 퇴장과 같은 박자로 드러난다(이름은 연습 이름 줄이 그 자리로 옮겨 맡는다).
+            points.RenderLobbyReveal(Range(jump, ExitApex + 4, ExitFallEnd + 8));
+            if (beforeJump * 60f < PracticeSession.JumpSquashTicks && jump >= PracticeSession.JumpSquashTicks)
+                for (int k = 0; k < 2; k++)
+                {
+                    var f = w.State.GetFighter(k);
+                    motionPresenter.PresentDisplayEvent(new SimEvent(w.State.Tick, SimEventType.Jump, k, f.Position, new Vec2(0, 12f), 0f));
+                }
+            if (beforeJump * 60f < PracticeSession.JumpApexTicks && jump >= PracticeSession.JumpApexTicks)
+                motionPresenter.PresentEvolveBurst(1, motionPresenter.Palette.p2Body);
+        }
+
+        /// <summary>연출이 끝나면(대결 시작·취소) 표시 전용 시선을 돌려놓는다.</summary>
+        void EndPracticeEvolution()
+        {
+            evolutionShownAge = -1;
+            if (!evolutionLooking) return;
+            evolutionLooking = false;
+            motionPresenter.Fighter(0).LookTarget = null;
+            motionPresenter.Fighter(1).LookTarget = null;
         }
 
         /// <summary>체크리스트를 접거나 편다(H 키). 연습을 나갔다 와도 마지막 상태를 유지한다.</summary>

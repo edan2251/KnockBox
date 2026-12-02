@@ -23,6 +23,14 @@ namespace Knockbox.Presentation
         /// <summary>손에 든 파편의 위치(몸 중심 기준, 없으면 0). 몸을 그쪽으로 늘여 감싼다.</summary>
         public Vector2 Carry;
         public Vector2 FragmentPull;
+        /// <summary>눈을 숨긴 정도(0 = 보임, 1 = 눈 없음). 연습 더미(2026-12-02)는 찡그린 눈까지 숨긴다.</summary>
+        public float EyeHide;
+        /// <summary>
+        /// 몸 아래부터 RiseColor로 물든 높이(0 = 없음, 1 = 몸 전체). 연습 상대가 대결 시작 때 P2 색으로 차오르는 연출(2026-12-02).
+        /// 경계 위로 밝은 띠가 부드럽게 사라진다.
+        /// </summary>
+        public float Rise;
+        public Color RiseColor;
 
         /// <summary>기본 표정(다 뜬 눈, 시선·기울기·파편 없음).</summary>
         public static SlimeLook Plain => new SlimeLook { Open = 1f, Wide = 1f };
@@ -45,7 +53,13 @@ namespace Knockbox.Presentation
         const int Outer = 0, InnerInk = Count, InnerFill = Count * 2, Feather = Count * 3, Center = Count * 4;
         const int EyeStart = Center + 1;
         const int EyeFeatherStart = EyeStart + 2 * (EyeCount + 1);
-        const int VertexCount = EyeFeatherStart + 2 * EyeCount;
+        // 그 뒤 물듦 두 영역(아래 꽉 찬 부분, 경계 위 밝은 띠): 각각 중심 1개 + 윤곽 RiseCap개. 몸 부채꼴 바로 뒤에 그린다.
+        const int RiseCap = Count + 8;
+        const int RiseSolid = EyeFeatherStart + 2 * EyeCount;
+        const int RiseBand = RiseSolid + RiseCap + 1;
+        const int VertexCount = RiseBand + RiseCap + 1;
+        /// <summary>물듦 경계 위 밝은 띠의 두께(몸 반폭 비율)와 경계에서 흰색을 섞는 비율.</summary>
+        const float RiseBandRatio = .32f, RiseGlowMix = .5f;
         /// <summary>카메라를 모를 때(검사·카메라 없음) 쓰는 가장자리 번짐 폭(월드, 1080p 경기 화면의 약 1픽셀).</summary>
         public const float FallbackPixel = .018f;
         readonly GameObject root;
@@ -63,6 +77,7 @@ namespace Knockbox.Presentation
         readonly Color[] colors = new Color[VertexCount];
         readonly Vector2[] square = new Vector2[Count];
         readonly Vector2[] contour = new Vector2[Count];
+        readonly Vector2[] riseRing = new Vector2[Count], riseA = new Vector2[Count * 2 + 8], riseB = new Vector2[Count * 2 + 8];
         Vector2 last;
         bool tracking;
         float travelAngle, angle, stretch, lean;
@@ -91,6 +106,8 @@ namespace Knockbox.Presentation
         public const int InnerRingStart = InnerFill, EyeVertexStart = EyeStart, EyeVertexCount = 2 * (EyeCount + 1);
         /// <summary>검사용: 1픽셀 폭(월드)을 고정한다(검사 환경에 남은 카메라와 무관하게). 경기에서는 비워 두고 주 카메라로 잰다.</summary>
         public float? PixelOverride { get; set; }
+        /// <summary>물듦 두 영역(아래 꽉 찬 부분·경계 위 띠)의 첫 정점과 전체 정점 수. 검사용.</summary>
+        public const int RiseVertexStart = RiseSolid, RiseVertexCount = 2 * (RiseCap + 1);
         /// <summary>바깥 번짐 고리의 첫 정점. 검사용.</summary>
         public const int FeatherRingStart = Feather;
 
@@ -118,7 +135,7 @@ namespace Knockbox.Presentation
             renderer.sortingOrder = reference.sortingOrder;
             bodyRenderer = renderer;
             baseOrder = reference.sortingOrder;
-            var triangles = new int[(Count * 7 + EyeCount * 6) * 3];
+            var triangles = new int[(Count * 7 + EyeCount * 6 + RiseCap * 2) * 3];
             int next = 0;
             void Triangle(int a, int b, int c)
             {
@@ -147,6 +164,10 @@ namespace Knockbox.Presentation
             }
             for (int i = 0; i < Count; i++)
                 Triangle(Center, InnerFill + i, InnerFill + (i + 1) % Count);
+            // 물듦: 몸 색 위, 잉크 안쪽 번짐·외곽선 아래(가장자리는 잉크가 덮는다). 쓰지 않을 때는 중심 한 점으로 접힌다.
+            foreach (int region in new[] { RiseSolid, RiseBand })
+                for (int i = 0; i < RiseCap; i++)
+                    Triangle(region, region + 1 + i, region + 1 + (i + 1) % RiseCap);
             // 잉크 안쪽 번짐도 잉크 외곽선 아래에 깐다(붙잡기 이음면처럼 접힌 곳에서 삐져나온 조각을 외곽선이 덮는다).
             Strip(InnerInk, InnerFill);
             Strip(Outer, InnerInk);
@@ -546,7 +567,11 @@ namespace Knockbox.Presentation
             bool hurt = held || style.Hurt;
             Vector2 eyeCenter = center + (held ? new Vector2(-look.x * .22f, .17f - look.y * .18f)
                 : new Vector2(look.x, .20f + look.y)) * half;
-            float open = Mathf.Clamp(style.Open, .08f, 1f), wide = Mathf.Max(.5f, style.Wide);
+            // 1을 넘는 값은 연습 더미가 깨어날 때 눈을 크게 떴다 돌아오는 연출에만 쓴다.
+            float open = Mathf.Clamp(style.Open, .08f, 1.3f), wide = Mathf.Max(.5f, style.Wide);
+            RenderRise(style, half);
+            var eyeColor = eyes;
+            eyeColor.a *= 1f - Mathf.Clamp01(style.EyeHide);
             Vector2 eyeSize = hurt ? new Vector2(.135f, .11f) : new Vector2(eyeRadius.x * wide, eyeRadius.y);
             for (int e = 0; e < 2; e++)
             {
@@ -557,7 +582,7 @@ namespace Knockbox.Presentation
                 eyeFit[e] = eyeFitReady ? Vector2.Lerp(eyeFit[e], fit, 1f - Mathf.Exp(-EyeFitRate * dt)) : fit;
                 Vector2 p = KeepInside(want + eyeFit[e], Vector2.zero, half, 0f);
                 points[start] = p;
-                colors[start] = eyes;
+                colors[start] = eyeColor;
                 for (int i = 0; i < EyeCount; i++)
                 {
                     float a = i * Mathf.PI * 2f / EyeCount;
@@ -566,10 +591,10 @@ namespace Knockbox.Presentation
                     points[start + i + 1] = p + (hurt
                         ? new Vector2(ex * .135f, ey * .045f + (e == 0 ? .060f : -.060f) * ex)
                         : new Vector2(ex * eyeRadius.x * wide, ey * eyeRadius.y * open)) * half;
-                    colors[start + i + 1] = eyes;
+                    colors[start + i + 1] = eyeColor;
                 }
                 // 눈 가장자리 1픽셀 번짐(윤곽이 반시계라 접선을 오른쪽으로 돌리면 바깥).
-                var clear = eyes; clear.a = 0f;
+                var clear = eyeColor; clear.a = 0f;
                 int ring = start + 1, edge = EyeFeatherStart + e * EyeCount;
                 for (int i = 0; i < EyeCount; i++)
                 {
@@ -587,6 +612,98 @@ namespace Knockbox.Presentation
             mesh.vertices = points;
             mesh.colors = colors;
             mesh.bounds = new Bounds(Vector3.zero, new Vector3(half * 6f, half * 6f, 1f));
+        }
+
+        /// <summary>
+        /// 몸 아래부터 물든 영역(2026-12-02 연습 상대 진화). 몸 색 윤곽(안쪽 고리)을 수평선으로 잘라 아래는 꽉 채우고,
+        /// 경계 위 띠는 밝은 색에서 투명으로 옅어진다. 높이는 메시의 위아래(그린 윤곽의 최저·최고점) 기준이다.
+        /// 영역마다 중심에서 부채꼴로 채우므로 거의 볼록한 윤곽(서 있거나 뛰는 몸)을 전제로 한다.
+        /// </summary>
+        void RenderRise(in SlimeLook style, float half)
+        {
+            float rise = Mathf.Clamp01(style.Rise);
+            if (rise <= 0f)
+            {
+                CollapseRise(RiseSolid);
+                CollapseRise(RiseBand);
+                return;
+            }
+            var color = linearColor ? style.RiseColor.linear : style.RiseColor;
+            color.a = 1f;
+            var glow = Color.Lerp(color, linearColor ? Color.white.linear : Color.white, RiseGlowMix);
+            float low = float.MaxValue, high = float.MinValue;
+            for (int i = 0; i < Count; i++)
+            {
+                Vector2 p = points[InnerFill + i];
+                riseRing[i] = p;
+                low = Mathf.Min(low, p.y);
+                high = Mathf.Max(high, p.y);
+            }
+            float band = half * RiseBandRatio;
+            float level = Mathf.Lerp(low - band, high, rise);
+            int solid = ClipY(riseRing, Count, level, true, riseA);
+            WriteRise(RiseSolid, riseA, solid, level, band, color, glow, false);
+            int above = ClipY(riseRing, Count, level, false, riseA);
+            int strip = ClipY(riseA, above, level + band, true, riseB);
+            WriteRise(RiseBand, riseB, strip, level, band, color, glow, true);
+        }
+
+        void CollapseRise(int start)
+        {
+            Vector3 c = points[Center];
+            var clear = colors[Center]; clear.a = 0f;
+            for (int i = 0; i <= RiseCap; i++)
+            {
+                points[start + i] = c;
+                colors[start + i] = clear;
+            }
+        }
+
+        /// <param name="bandFade">참이면 경계(level)에서 밝은 색, 띠 위끝(level + band)에서 투명. 높이에 선형이라 삼각형 보간이 정확하다.</param>
+        void WriteRise(int start, Vector2[] ring, int n, float level, float band, Color color, Color glow, bool bandFade)
+        {
+            if (n < 3)
+            {
+                CollapseRise(start);
+                return;
+            }
+            n = Mathf.Min(n, RiseCap);
+            Vector2 middle = Vector2.zero;
+            for (int i = 0; i < n; i++) middle += ring[i];
+            middle /= n;
+            points[start] = middle;
+            colors[start] = RiseColorAt(middle.y, level, band, color, glow, bandFade);
+            for (int i = 0; i < RiseCap; i++)
+            {
+                // 남는 자리는 마지막 점을 되풀이해 넓이 없는 삼각형이 된다(마지막 → 첫 점 삼각형이 닫는다).
+                Vector2 p = ring[Mathf.Min(i, n - 1)];
+                points[start + 1 + i] = p;
+                colors[start + 1 + i] = RiseColorAt(p.y, level, band, color, glow, bandFade);
+            }
+        }
+
+        static Color RiseColorAt(float y, float level, float band, Color color, Color glow, bool bandFade)
+        {
+            if (!bandFade) return color;
+            float t = Mathf.Clamp01((y - level) / Mathf.Max(.0001f, band));
+            var c = Color.Lerp(glow, color, t);
+            c.a = 1f - t;
+            return c;
+        }
+
+        /// <summary>다각형을 수평선 y로 자른다(Sutherland–Hodgman). below면 아래쪽, 아니면 위쪽을 남긴다.</summary>
+        static int ClipY(Vector2[] source, int n, float y, bool below, Vector2[] target)
+        {
+            int m = 0;
+            for (int i = 0; i < n && m < target.Length - 1; i++)
+            {
+                Vector2 a = source[i], b = source[(i + 1) % n];
+                bool inA = below ? a.y <= y : a.y >= y;
+                bool inB = below ? b.y <= y : b.y >= y;
+                if (inA) target[m++] = a;
+                if (inA != inB && m < target.Length) target[m++] = Vector2.Lerp(a, b, (y - a.y) / (b.y - a.y));
+            }
+            return m;
         }
 
         /// <summary>

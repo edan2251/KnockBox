@@ -248,6 +248,24 @@ namespace Knockbox.Game.UI
             View.Points?.SetNames(presenter.PlayerName(0),presenter.PlayerName(1));
         }
 
+        /// <summary>
+        /// 연습 상대(P2)의 외형(2026-12-02): 자유 연습에서는 맵 공통 회색 몸·후광(효과도 같은 색), 눈은 봇이 켜져 있을 때만.
+        /// 대결 시작 연출 동안 아래부터 P2 색으로 물들고, 대결·결과 공간과 연습 밖에서는 원래 색으로 돌려 둔다. 렌더(LateUpdate) 전에 정한다.
+        /// </summary>
+        void ApplyPracticeLook()
+        {
+            var view=presenter.Fighter(1);
+            var palette=presenter.Palette;
+            if(view==null||palette==null)return;
+            bool practiceOn=practice.Active && !lobby.IsOpen && !online.Active;
+            var look=practiceOn?practice.Look:new PracticeSession.OpponentLook{Eyes=1f};
+            palette.SetFighterDisplayOverride(1,look.Gray?PaletteAsset.FrontendDefaults.PracticeOpponent:(Color?)null);
+            view.EyeShow=look.Eyes;
+            view.Rise=look.Gray?look.Rise:0f;
+            view.RiseColor=palette.p2Body;
+            view.GlowBoost=look.Gray?look.GlowBoost:0f;
+        }
+
         /// <summary>연습 상대 이름(2026-11-30): 가만히 있는 허수아비와 움직이는 봇.</summary>
         public const string PracticeDummyName="더미", PracticeBotName="봇";
 
@@ -459,6 +477,7 @@ namespace Knockbox.Game.UI
             // 연습 단축키는 경기 화면에서만 받는다(메뉴·이름 고치기·Esc 메뉴 중에는 받지 않는다).
             bool practiceKeys=!lobby.IsOpen && !online.Active && View.Screen==FrontendScreen.Hidden && !View.NameInputBusy && !View.EscapeMenuOpen && !runner.MenuInputBlocked;
             practice.Update(practiceKeys);
+            ApplyPracticeLook();
             // H: 연습 체크리스트 접기·펴기(자유 연습·대결 모두).
             if(practiceKeys && practice.Active && keyboard!=null && keyboard.hKey.wasPressedThisFrame) View.TogglePracticeChecklist();
             int slot=runner.LocalPlayerSlot;
@@ -585,12 +604,16 @@ namespace Knockbox.Game.UI
             if(practiceFree)
             {
                 presenter.SetLobbyMarkers(true,false,false,slot,false,false);
-                presenter.SetPracticeMarkers(true,Localization.T("[R] 대결 시작"),Localization.T(practice.BotOn?"[B] 봇 끄기":"[B] 봇 켜기"),practice.BotOn);
+                // R 예약 중에는 "준비 완료"(다시 누르면 취소), 상대 안내는 숨긴다(예약·연출 중에는 B를 받지 않는다).
+                // 상대 이름은 자유 연습 동안 회색이고, 대결 시작 연출의 정점에서 P2 색으로 바뀐다(2026-12-02).
+                bool waiting=practice.DuelQueued||practice.Evolving;
+                presenter.SetPracticeMarkers(true,Localization.T(waiting?"준비 완료":"[R] 대결 시작"),
+                    waiting?"":Localization.T(practice.BotOn?"[B] 봇 끄기":"[B] 봇 켜기"),practice.Evolved);
             }
             else presenter.SetPracticeMarkers(false);
             View.PracticeHud(new FrontendView.PracticeHudState
             {
-                Active=practiceOn, Free=practiceFree, BotOn=practice.BotOn, Progress=practice.Checklist,
+                Active=practiceOn, Free=practiceFree, BotOn=practice.BotOn, Progress=practice.Checklist, Session=practice,
                 Checklist=desired==FrontendScreen.Hidden && m.Phase!=MatchPhase.SetPick && m.Phase!=MatchPhase.MatchEnd,
             });
             if(desired==FrontendScreen.Result)

@@ -138,6 +138,22 @@ namespace Knockbox.Presentation
         /// <summary>UpdateEyes가 정한 눈 뜬 정도와 찡그림(슬라임 눈에 그대로 쓴다).</summary>
         float slimeEyeOpen = 1f;
         bool slimeEyeHurt;
+        float slimeEyeHide;
+        float shownGlowBoost;
+
+        /// <summary>
+        /// 눈을 보이는 정도(표시 전용, 2026-12-02 연습 상대). 0이면 눈 없음(맞아도 찡그린 눈을 그리지 않는다), 1이면 평소,
+        /// 1보다 크면 깨어나는 순간 크게 뜬 눈. 기본 1.
+        /// </summary>
+        public float EyeShow { get; set; } = 1f;
+        /// <summary>몸 아래부터 RiseColor로 물든 높이(0~1, 표시 전용). 후광도 같은 비율로 그 색에 가까워진다. 기본 0.</summary>
+        public float Rise { get; set; }
+        public Color RiseColor { get; set; }
+        /// <summary>몸 뒤 후광을 키우고 밝히는 정도(0~1, 표시 전용). 연습 상대가 물드는 동안 차오른다. 기본 0.</summary>
+        public float GlowBoost { get; set; }
+
+        /// <summary>몸을 위로 한 번 늘였다 되돌린다(표시 전용, 연습 상대가 깨어날 때 출렁임).</summary>
+        public void Pulse(float amount) => Impulse(new Vec2(0f, 1f), amount);
 
         public LimbRig Rig => rig;
         /// <summary>슬라임 몸으로 그리는 중인지.</summary>
@@ -197,6 +213,9 @@ namespace Knockbox.Presentation
                 Lean = stageLean,
                 Carry = carry,
                 FragmentPull = fragmentPull,
+                EyeHide = slimeEyeHide,
+                Rise = Rise,
+                RiseColor = RiseColor,
             };
             slime.Render(transform.localPosition, self, other, self.HitstopTicks > 0 ? 0f : dt, config,
                 body.color, outline.color, palette.ink, contactDelta, movement, spin, slimeDeform, slimeOffset, style);
@@ -669,7 +688,11 @@ namespace Knockbox.Presentation
 
         void UpdateColors(in FighterState f, float dt, SimConfig config)
         {
-            body.color = flashLeft > 0f ? palette.flash : f.Action == ActionState.KO ? palette.FighterShade(index) : palette.FighterBody(index);
+            // 물드는 동안 슬라임 몸은 바탕색 위에 아래부터 새 색을 그리고, 스프라이트 몸(슬라임이 아닌 경기)은 색을 섞는다.
+            float rise = Mathf.Clamp01(Rise);
+            var bodyColor = palette.FighterBody(index);
+            var risen = rise > 0f ? Color.Lerp(bodyColor, RiseColor, rise) : bodyColor;
+            body.color = flashLeft > 0f ? palette.flash : f.Action == ActionState.KO ? palette.FighterShade(index) : slimeActive ? bodyColor : risen;
             // 우선순위: 번쩍임 > 위험(위력 6 이상) > 충전 단계 > 기본.
             Color line;
             float power = Mathf.Sqrt(f.Velocity.X * f.Velocity.X + f.Velocity.Y * f.Velocity.Y) * FighterCombat.Aggression(f, config);
@@ -692,7 +715,14 @@ namespace Knockbox.Presentation
             else if (Charging(f, config) && ChargeStage(f, config) >= 2)
                 glow.color = PaletteAsset.WithAlpha(palette.energy, 0.3f);
             else
-                glow.color = PaletteAsset.WithAlpha(palette.FighterBody(index), f.Action == ActionState.KO ? 0f : BodyGlowAlpha);
+                glow.color = PaletteAsset.WithAlpha(risen, f.Action == ActionState.KO ? 0f : BodyGlowAlpha * (1f + 1.2f * Mathf.Clamp01(GlowBoost)));
+            float boost = Mathf.Clamp01(GlowBoost);
+            if (boost != shownGlowBoost)
+            {
+                shownGlowBoost = boost;
+                float size = GlowSize * (1f + .35f * boost);
+                ShapeLibrary.SetSize(glow, size, size);
+            }
             flashLeft = Mathf.Max(0f, flashLeft - dt);
             outlineFlashLeft = Mathf.Max(0f, outlineFlashLeft - dt);
         }
@@ -939,9 +969,15 @@ namespace Knockbox.Presentation
                 open = Mathf.Min(open, 0.45f);
             }
             open = Mathf.Min(open, Mathf.Clamp01(EyeOpenLimit));
+            // 연습 상대의 눈(2026-12-02): 0~1은 감긴 정도의 상한, 1을 넘으면(깨어나는 순간) 평소 눈을 그만큼 크게 뜬다.
+            float show = Mathf.Max(0f, EyeShow);
+            bool hurtNow = f.IsLaunched || f.Action == ActionState.KO || f.Action == ActionState.Stagger || f.Action == ActionState.Held;
+            if (show < 1f) open = Mathf.Min(open, show);
+            else if (!hurtNow) open *= show;
+            slimeEyeHide = 1f - Mathf.Clamp01(show * 4f);
             // 슬라임 몸도 같은 깜박임·실눈·찡그림을 쓴다.
             slimeEyeOpen = open;
-            slimeEyeHurt = f.IsLaunched || f.Action == ActionState.KO || f.Action == ActionState.Stagger || f.Action == ActionState.Held;
+            slimeEyeHurt = hurtNow;
 
             // 바라보는 쪽과 속도 쪽을 본다.
             float lookX = f.Facing * 0.08f + Mathf.Clamp(f.Velocity.X * 0.004f, -0.04f, 0.04f);
@@ -960,6 +996,7 @@ namespace Knockbox.Presentation
                 float side = i == 0 ? -0.17f : 0.17f;
                 eyes[i].transform.localPosition = new Vector3(side + lookX, EyeY + lookY, 0f);
                 ShapeLibrary.SetSize(eyes[i], eyeSize.x * wide, eyeSize.y * open);
+                eyes[i].color = PaletteAsset.WithAlpha(palette.ink, 1f - slimeEyeHide);
             }
         }
 
