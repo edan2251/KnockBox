@@ -130,8 +130,8 @@ namespace Knockbox.Game
             if (!control && k.kKey.wasPressedThisFrame) runner.TryDebugMatchWin(0);
             if (!control && k.lKey.wasPressedThisFrame) runner.TryDebugMatchWin(1);
             if (!control) PracticePickCheat(k);
-            // 선택 시간 멈춤은 연습의 내 선택 화면(비석이 다 선 뒤, 고르기 전)에서만 적용한다. 그 밖에서는 평소처럼 흐른다.
-            runner.PracticePickTimerHeld = pickTimerPaused && PracticeCheatOpen(out _);
+            // 선택 시간 멈춤은 연습의 내 선택 화면(진입 연출이 다 끝난 뒤, 고르기 전)에서만 적용한다. 그 밖에서는 평소처럼 흐른다.
+            runner.PracticePickTimerHeld = pickTimerPaused && PickTimerHoldReady();
         }
 
         void PracticePickCheat(Keyboard k)
@@ -192,8 +192,14 @@ namespace Knockbox.Game
         public bool PracticePickTimerPaused
         {
             get => pickTimerPaused;
-            set { pickTimerPaused = value; runner.PracticePickTimerHeld = value && PracticeCheatOpen(out _); }
+            set { pickTimerPaused = value; runner.PracticePickTimerHeld = value && PickTimerHoldReady(); }
         }
+
+        /// <summary>
+        /// 선택 시간을 붙잡아도 되는지: 연습의 내 선택 화면이고 비석 진입 연출이 다 끝났을 때. 비석 연출은 경과 틱으로 그려서,
+        /// 조작이 열리자마자(마지막 비석의 색이 아직 걷히는 중) 붙잡으면 비석이 반쯤 차오른 채 굳었다(2026-12-06).
+        /// </summary>
+        bool PickTimerHoldReady() => PracticeCheatOpen(out var stage) && stage.EntranceFinished;
 
         /// <summary>다음 뽑기 등급·무늬를 정한다(null이면 무작위). 숫자키 4~9와 같다.</summary>
         public void SetPracticeCheat(AugmentRarity? rarity, Knockbox.Game.Cards.CardActivation? pattern)

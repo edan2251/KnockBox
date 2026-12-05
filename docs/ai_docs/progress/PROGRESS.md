@@ -491,6 +491,12 @@
 
 ## 현재 승인 범위
 
+- **2026-12-06 모놀리스 반쯤 차오름과 Play 종료 콘솔 오류(사용자 보고·요청).**
+  - 반쯤 차오름 원인: 연습 치트 0번(선택 시간 멈춤)이 조작이 열리는 순간(조명 켜짐, 마지막 비석 착지 + 0.12초)부터 `PhaseTick`을 붙잡았다. 비석 진입 연출도 같은 경과 틱으로 그리는데 마지막 비석의 플레이어 색은 착지 + 0.3초까지 걷히므로, 그 비석이 반쯤 차오르고 카드 내용이 가려진 채 굳었다. 멈춤 상태는 다음 선택 화면에도 이어져 켜 둔 동안 매번 같은 모습이 된다. 이제 진입 연출이 모두 끝난 뒤(`CardPickStage.EntranceFinished`, 착지 + 0.46초)에만 붙잡는다(`DebugHotkeys.PickTimerHoldReady`). 시뮬레이션·기록과 무관한 로컬 치트 경로다.
+  - Play 종료 오류 원인: 선택 무대가 열린 채 Play를 끄면 `CardPickStage.OnDisable` → `Leave` → `MatchPresenter.RestoreMatchArena`가 닫히는 씬에 KO 조각 맵(`KoArena`)을 만들려다 `ArgumentException: Destination scene is being unloaded`(`KoShatter.cs:107`)와 "Some objects were not cleaned up … KoArena"가 났다(오늘 수정 전 로그에도 반복). 씬이 닫히는 중(`gameObject.scene.isLoaded`가 거짓)이면 맵을 다시 세우지 않는다.
+  - 새 파일 없음. 검사: `CardPickStageTests.Entrance_…`에 진입 시간표(조작 열림 < 마지막 비석 드러남 ≤ 진입 끝, 끝에 색 없음, 조명 펄스 포함) 단정 추가. 기존 PlayMode 치트 검사는 진입 끝 + 1틱 뒤에 멈추므로 그대로 맞다.
+  - 사용자 확인(같은 날, "Checked, all good"): Unity 컴파일·`CardPickStageTests`·PlayMode `AuthoredMainTests`, Play에서 0번을 켠 선택 화면과 선택 화면에서 Play 종료. 검사 개수·실행 기록은 받지 않았다.
+
 - **2026-12-06 잡기 수정(사용자 승인 "이대로 진행": 헛잡기 후 이동·상대와 파편 같은 기준·잡힌 쪽 채도 빠짐과 잡은 선수 색 안쪽 띠, 색 변화는 부드럽게, 나머지는 추천안).** [규칙](../CHARACTER_REWORK.md#잡기-수정2026-12-06-사용자-승인-이대로-진행--위-헛잡기-후딜파편-줍기-설명보다-우선)
   - 시뮬레이션: `GripParams.WhiffMove`·`SharedReach`·`AssistSlope`(켜졌을 때만 체크섬), `FighterState.GrabLockTicks`(0이 아닐 때만 체크섬, 정렬 빈자리라 스냅숏 9900 그대로), `FighterCombat.ResolveSharedReach`·`ClassifyReach`·`ResolveFragmentReach`, `TerrainDestruction.FindReach`·`PickUpReached`(누를 때 줍기는 꺼진 설정에서만), `SimWorld.StepFighters` 순서(이동 뒤 상호작용 단계에서 파편 고르기). 슬라임 조작 Main 설정에서만 켜고 `FindRecordedConfig`가 켜기 전·후 기록을 모두 찾는다. 접속 버전 `-grab2`.
   - 화면: `FighterView` 잡힌 정도(`HeldShade`, 0.12초 나타남·0.22초 사라짐)·채도 40% 빠짐(`Desaturate`), `SlimeBodyView` 안쪽 띠 고리 3개(띠 바깥·안쪽·흐림)와 손 거두는 동안 달릴 때 잡기 끝 모양.

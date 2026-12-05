@@ -306,6 +306,12 @@ namespace Knockbox.Tests.EditMode
             Assert.Greater(e.LightAt(3), e.LandAt(2), "조명은 비석이 다 선 뒤에 켜진다");
             Assert.AreEqual(e.LightAt(3), e.SettledAt(3)); Assert.AreEqual(e.LightAt(3), e.BannerAt(3));
             Assert.Less(e.SettledAt(3), 120f / SimConfig.TickRate, "연습 상대 자동 선택(120틱)보다 먼저 조작 가능");
+            // 조작이 열리는 순간 마지막 비석의 색은 아직 걷히는 중이다. 연습 치트 0번(선택 시간 멈춤)은 FinishedAt 뒤에만 붙잡는다
+            // (2026-12-06: 조작이 열리자마자 붙잡아 비석이 반쯤 차오른 채 굳었다, DebugHotkeys.PickTimerHoldReady).
+            Assert.Less(e.SettledAt(3), e.RevealedAt(2), "조작이 열려도 마지막 비석은 아직 색이 걷히는 중");
+            Assert.GreaterOrEqual(e.FinishedAt(3), e.RevealedAt(2), "진입 끝은 마지막 비석이 다 드러난 뒤");
+            Assert.AreEqual(0, e.Monolith(e.FinishedAt(3), 2, height).energy, "진입이 끝나면 플레이어 색이 남지 않는다");
+            Assert.GreaterOrEqual(e.FinishedAt(3), e.LightAt(3) + BackgroundView.RoundLightPulseSeconds, "조명 펄스도 끝난 뒤");
             Assert.Greater(e.GrindBeats, 3, "솟는 동안 여러 번 갈린다");
             // 조명: 직전 KO 퇴장에서 이미 꺼졌으므로 처음부터 어둡고(켜졌다 꺼지는 깜빡임 없음), 비석이 다 선 뒤 한 번에 켜진다.
             Assert.AreEqual(0, e.Light(0, 3, out float noPulse), 1e-4f, "선택 맵은 어두운 채 나타난다"); Assert.Less(noPulse, 0);

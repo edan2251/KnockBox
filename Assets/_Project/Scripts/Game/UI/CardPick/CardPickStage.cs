@@ -141,6 +141,11 @@ namespace Knockbox.Game.UI
         public int ShadowCount => shadows != null ? shadows.Count : 0;
         /// <summary>진입 연출이 끝나 호버·클릭을 받는지.</summary>
         public bool EntranceSettled => active && entrance != null && stageTime >= entrance.SettledAt(usedCount);
+        /// <summary>
+        /// 진입 연출이 모두 끝났는지(마지막 비석의 색이 다 걷히고 선택 중 표시가 다 튀어나옴). 고를 수 있게 되는 EntranceSettled보다 늦다.
+        /// 연습 치트 0번(선택 시간 멈춤)은 이 뒤에만 경과 틱을 붙잡는다: 비석 연출도 같은 경과 틱으로 그려서, 일찍 멈추면 색이 반쯤 걷힌 채 굳는다.
+        /// </summary>
+        public bool EntranceFinished => active && entrance != null && stageTime >= entrance.FinishedAt(usedCount);
         public MonolithPose Pose(int index) => poses[index];
         public CardPickEntrance Entrance => entrance;
 
@@ -175,7 +180,8 @@ namespace Knockbox.Game.UI
 
         void OnDisable()
         {
-            if (active) Leave();
+            // 씬이 닫히는 중(Play 종료·씬 전환)이면 경기 맵을 다시 세우지 않는다. 닫히는 씬에 KO 조각 맵(KoArena)을 만들려다 예외가 났다.
+            if (active) Leave(gameObject.scene.isLoaded);
         }
 
         void OnDestroy() => shadows?.Dispose();
@@ -379,7 +385,7 @@ namespace Knockbox.Game.UI
             shownPicker = picker;
         }
 
-        void Leave()
+        void Leave(bool restoreArena = true)
         {
             active = false;
             if (monolithRoot != null) monolithRoot.gameObject.SetActive(false);
@@ -405,7 +411,7 @@ namespace Knockbox.Game.UI
             if (runner != null) runner.ClearPracticePickPace();
             HoverRelay?.StopPublishing();
             // 같은 라운드에서 끝나면(토글 끔·메뉴 복귀) 경기 맵을 바로 되돌린다. 라운드가 바뀌었으면 이미 다시 그렸다.
-            if (presenter != null && runner != null && runner.World != null) presenter.RestoreMatchArena();
+            if (restoreArena && presenter != null && runner != null && runner.World != null) presenter.RestoreMatchArena();
         }
 
         void LinkNavigation()
