@@ -11,6 +11,9 @@ namespace Knockbox.Game
     /// F6 P2 입력원 순환(키보드 오른쪽 → 게임패드 → 허수아비 → 봇 → 박치기 연습 봇), `[` `]` 허수아비 행동 바꾸기,
     /// F7 흔들림 줄이기, F8 SyncTest, F2 맵 순환, F9 입력 기록 시작·중지, F10 마지막 기록 재생,
     /// F11 전투 튜닝 프리셋(기본 ↔ 더 빠르게), `~` 도움말, O/P P1/P2 즉사, Ctrl+P 일시정지, Ctrl+O 한 틱 진행.
+    /// 연습 모놀리스 치트(2026-12-05, 연습에서 내가 고르는 모놀리스 화면만): 1·2·3 화면 왼쪽부터 그 선택지 다시 뽑기,
+    /// 4·5·6 다음 뽑기 등급 일반·희귀·전설(같은 키를 다시 누르면 무작위 등급), 7·8·9 다음 뽑기 무늬 상시 적용·조건 유지·순간 발동(다시 누르면 무작위 무늬),
+    /// 0 선택 시간 멈춤 켜기·끄기(켜 두면 연습의 내 선택 화면마다 비석이 다 선 뒤 고를 때까지 남은 시간이 멈춘다).
     /// 에디터와 개발 빌드에서만 동작한다.
     /// </summary>
     [RequireComponent(typeof(MatchRunner))]
@@ -22,6 +25,11 @@ namespace Knockbox.Game
         readonly DummyInputSource dummy = new DummyInputSource();
         BrawlBot brawlBot;
         LungePracticeBot practiceBot;
+        // 연습 모놀리스 치트: 다음 뽑기의 등급·무늬(null이면 무작위). 표시용 난수라 시뮬레이션 난수를 쓰지 않는다.
+        AugmentRarity? cheatRarity;
+        bool pickTimerPaused;
+        Knockbox.Game.Cards.CardActivation? cheatPattern;
+        readonly System.Random cheatRandom = new System.Random();
 
         void Awake()
         {
@@ -121,6 +129,123 @@ namespace Knockbox.Game
             // K: P1 경기 승리, L: P2 경기 승리(로컬 검수용, 결과 화면까지 바로 간다).
             if (!control && k.kKey.wasPressedThisFrame) runner.TryDebugMatchWin(0);
             if (!control && k.lKey.wasPressedThisFrame) runner.TryDebugMatchWin(1);
+            if (!control) PracticePickCheat(k);
+            // 선택 시간 멈춤은 연습의 내 선택 화면(비석이 다 선 뒤, 고르기 전)에서만 적용한다. 그 밖에서는 평소처럼 흐른다.
+            runner.PracticePickTimerHeld = pickTimerPaused && PracticeCheatOpen(out _);
+        }
+
+        void PracticePickCheat(Keyboard k)
+        {
+            if (!PracticeCheatOpen(out var stage)) return;
+            if (k.digit0Key.wasPressedThisFrame)
+            {
+                pickTimerPaused = !pickTimerPaused;
+                Debug.Log("[Knockbox] 연습 치트: 선택 시간 " + (pickTimerPaused ? "멈춤" : "다시 흐름"));
+            }
+            var rarityKeys = new[] { k.digit4Key, k.digit5Key, k.digit6Key };
+            for (int i = 0; i < rarityKeys.Length; i++)
+            {
+                if (!rarityKeys[i].wasPressedThisFrame) continue;
+                var chosen = (AugmentRarity)i;
+                cheatRarity = cheatRarity == chosen ? (AugmentRarity?)null : chosen;
+                Debug.Log("[Knockbox] 연습 치트: 다음 뽑기 등급 " + (cheatRarity.HasValue ? cheatRarity.Value.ToString() : "무작위"));
+            }
+            var patternKeys = new[] { k.digit7Key, k.digit8Key, k.digit9Key };
+            for (int i = 0; i < patternKeys.Length; i++)
+            {
+                if (!patternKeys[i].wasPressedThisFrame) continue;
+                var chosen = (Knockbox.Game.Cards.CardActivation)i;
+                cheatPattern = cheatPattern == chosen ? (Knockbox.Game.Cards.CardActivation?)null : chosen;
+                Debug.Log("[Knockbox] 연습 치트: 다음 뽑기 무늬 " + (cheatPattern.HasValue ? cheatPattern.Value.ToString() : "무작위"));
+            }
+            var rerollKeys = new[] { k.digit1Key, k.digit2Key, k.digit3Key };
+            for (int i = 0; i < rerollKeys.Length; i++)
+            {
+                if (rerollKeys[i].wasPressedThisFrame) PracticeReroll(i);
+            }
+        }
+
+        /// <summary>연습 모놀리스 치트: i번째(화면 왼쪽부터) 선택지를 다시 뽑아 상태와 비석 표시를 함께 바꾼다.</summary>
+        public bool PracticeReroll(int optionIndex)
+        {
+            if (!PracticeCheatOpen(out var stage)) return false;
+            var world = runner.World;
+            var m = world.State.Match;
+            int card = PracticeCheatCard(world.Config, m, world.State.GetFighter(m.Picker).Augments, optionIndex, cheatRarity, cheatRandom);
+            if (card < 0 || !runner.TryPracticeReplaceOption(optionIndex, card)) return false;
+            var shownRarity = cheatRarity ?? (Augments.TryGet(world.Config, card, out var def) ? def.Rarity : AugmentRarity.Common);
+            var pattern = cheatPattern ?? (Knockbox.Game.Cards.CardActivation)cheatRandom.Next(3);
+            stage.ShowPracticeCheat(optionIndex, shownRarity, pattern);
+            Debug.Log("[Knockbox] 연습 치트: " + (optionIndex + 1) + "번 비석 → 카드 " + card + ", 등급 " + shownRarity + ", 무늬 " + pattern);
+            return true;
+        }
+
+        /// <summary>연습 세션의 월드에서 내가 고를 수 있는 모놀리스 화면일 때만 치트가 열린다(온라인·기록·재생은 MatchRunner가 다시 막는다).</summary>
+        public bool PracticeCheatOpen(out UI.CardPickStage stage)
+        {
+            stage = presenter != null ? presenter.CardPickStage : null;
+            var practice = GetComponent<UI.FrontendController>()?.Practice;
+            return (Application.isEditor || Debug.isDebugBuild) && practice != null && practice.Active && stage != null && stage.LocalPickOpen;
+        }
+
+        /// <summary>선택 시간 멈춤(숫자키 0)을 켜고 끈다.</summary>
+        public bool PracticePickTimerPaused
+        {
+            get => pickTimerPaused;
+            set { pickTimerPaused = value; runner.PracticePickTimerHeld = value && PracticeCheatOpen(out _); }
+        }
+
+        /// <summary>다음 뽑기 등급·무늬를 정한다(null이면 무작위). 숫자키 4~9와 같다.</summary>
+        public void SetPracticeCheat(AugmentRarity? rarity, Knockbox.Game.Cards.CardActivation? pattern)
+        {
+            cheatRarity = rarity;
+            cheatPattern = pattern;
+        }
+
+        /// <summary>
+        /// 연습 모놀리스 치트의 다시 뽑기 카드(2026-12-05). 가진 중복 불가 카드는 빼고, 다른 비석의 카드와 겹치지 않는 카드를 먼저 고른다
+        /// (지금 비석의 카드는 다시 나올 수 있다). rarity를 정하면 그 등급 카드 중에서 고르고, 그 등급 카드가 없으면 아무 카드나 고른다
+        /// (그때 등급은 화면에서만 바꿔 보인다). 정하지 않으면 경기 뽑기와 같은 등급 가중치로 고른다. 후보가 없으면 -1.
+        /// </summary>
+        public static int PracticeCheatCard(SimConfig config, in MatchState m, in AugmentState held, int optionIndex, AugmentRarity? rarity, System.Random random)
+        {
+            var cards = config.Augments;
+            var match = config.Match;
+            var picked = new System.Collections.Generic.List<int>();
+            var weights = new System.Collections.Generic.List<int>();
+            // 단계: 0 = 정한 등급 + 겹치지 않음, 1 = 정한 등급(겹침 허용), 2 = 아무 등급 + 겹치지 않음, 3 = 아무 카드.
+            for (int pass = rarity.HasValue ? 0 : 2; pass < 4 && picked.Count == 0; pass++)
+            {
+                for (int i = 0; i < cards.Length; i++)
+                {
+                    var card = cards[i];
+                    if (!CardCollectionRules.IsCard(card.Id) || (card.Unique && held.Stacks(card.Id) > 0)) continue;
+                    if (pass < 2 && card.Rarity != rarity.Value) continue;
+                    if ((pass == 0 || pass == 2) && OfferedElsewhere(m, card.Id, optionIndex)) continue;
+                    // 등급을 정했거나 마지막 단계면 고르게, 아니면 경기 뽑기와 같은 등급 가중치.
+                    int weight = rarity.HasValue || pass == 3 ? 1 : match.RarityWeight(card.Rarity);
+                    if (weight <= 0) continue;
+                    picked.Add(card.Id);
+                    weights.Add(weight);
+                }
+            }
+            if (picked.Count == 0) return -1;
+            int total = 0;
+            foreach (int w in weights) total += w;
+            int roll = random.Next(total);
+            for (int i = 0; i < picked.Count; i++)
+            {
+                if (roll < weights[i]) return picked[i];
+                roll -= weights[i];
+            }
+            return picked[picked.Count - 1];
+        }
+
+        static bool OfferedElsewhere(in MatchState m, int id, int optionIndex)
+        {
+            for (int i = 0; i < m.OptionCount; i++)
+                if (i != optionIndex && m.GetOption(i) == PickOption.AugmentBase + id) return true;
+            return false;
         }
 
         /// <summary>

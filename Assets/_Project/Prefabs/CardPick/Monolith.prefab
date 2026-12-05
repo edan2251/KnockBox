@@ -2380,8 +2380,8 @@ MonoBehaviour:
   effectPitch: 0.6
   descriptionGap: 0.25
   bandHoverScale: 1.08
-  stripeSpacing: 0.55
-  stripeWidth: 0.12
+  stripeSpacing: 1.33
+  stripeWidth: 0.2
   silhouetteDepth: 0.92
   style:
     body: {r: 0.15294118, g: 0.17254902, b: 0.25882354, a: 1}

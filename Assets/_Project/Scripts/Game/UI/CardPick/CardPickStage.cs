@@ -12,7 +12,7 @@ using UnityEngine.UI;
 namespace Knockbox.Game.UI
 {
     /// <summary>
-    /// 세트 패자의 카드 선택을 게임 안 장면으로 보여 준다(선택 맵, 비석 모놀리스, 호버 점등·어두워짐, 패자 위 고정 광원과 그림자, 대기 캐릭터, 선택 중 표시).
+    /// 카드 선택(경기 시작 선택의 두 선수 차례, 세트 패자 선택)을 게임 안 장면으로 보여 준다(선택 맵, 비석 모놀리스, 호버 점등·어두워짐, 패자 위 고정 광원과 그림자, 대기 캐릭터, 선택 중 표시).
     /// 상태는 확정 월드(runner.FrontendWorld)에서만 읽고, 선택은 FrontendController → FrontendInputSource.Choose 기존 경로로 보낸다.
     /// 호버·점등·시선은 화면에서만 바뀌며 시뮬레이션 상태·설정·입력 형식·기록에 들어가지 않는다. 광원은 호버해도 움직이지 않는다.
     /// 선택 맵은 미등록 보상 맵 정의다. 바닥·비석·패자 자리·장면 값(광원·원근·점등·대기 캐릭터·진입 연출)은 모두 그 맵 파일에 있고 MapAuthoring에서 고친다.
@@ -21,8 +21,6 @@ namespace Knockbox.Game.UI
     /// </summary>
     public sealed partial class CardPickStage : MonoBehaviour
     {
-        [SerializeField, InspectorName("모놀리스 선택 사용"), Tooltip("끄면 기존 카드 선택 UI를 그대로 사용합니다.")]
-        bool useMonoliths = true;
         [SerializeField] MatchRunner runner;
         [SerializeField] MatchPresenter presenter;
         [SerializeField] FrontendController controller;
@@ -35,6 +33,10 @@ namespace Knockbox.Game.UI
         MonolithView[] monoliths = Array.Empty<MonolithView>();
         float[] placedX, lit, silhouette;
         int[] options;
+        // 연습 치트(2026-12-05)로 다시 뽑은 선택지의 표시 등급·발동 방식(선택지 번호별). 표시 전용이며 선택 단계마다 지운다.
+        readonly bool[] cheatShown = new bool[MatchState.MaxOptions];
+        readonly AugmentRarity[] cheatRarity = new AugmentRarity[MatchState.MaxOptions];
+        readonly CardActivation[] cheatActivation = new CardActivation[MatchState.MaxOptions];
         ConvexPolygon[] shadowPolygons;
         Vector2[][] mapOutlines;
         Vector3[] mapPositions;
@@ -97,18 +99,19 @@ namespace Knockbox.Game.UI
         /// <summary>화면이 멈춰 무대가 고르지 못하면 확정 예정 틱에서 이만큼 뒤에 기존 자동 선택이 같은 카드를 고른다.</summary>
         const int BotFallbackTicks = 30;
 
-        public bool UseMonoliths { get => useMonoliths; set => useMonoliths = value; }
 #if UNITY_EDITOR
         // Main 시험 인스턴스가 처음 비석을 만들기 전에 선택한 보상 맵을 연결한다.
         internal void UseAuthoringMap(Maps.MapDefinition map)
         {
             if (prepared) throw new InvalidOperationException("새 시험을 시작한 뒤 모놀리스 맵을 연결해주세요.");
             stageMap = map;
-            useMonoliths = true;
         }
 #endif
-        /// <summary>FrontendController가 기존 카드 화면 대신 이 무대를 쓸지 정할 때 읽는다. 설정이 빠졌으면 기존 UI로 돌아간다.</summary>
-        public bool UsesMonoliths => useMonoliths && !broken && isActiveAndEnabled && runner != null && runner.FrontendEnabled
+        /// <summary>
+        /// 무대를 그릴 수 있는지(참조·보상 맵이 갖춰짐). 카드 선택 화면은 이 무대 하나뿐이다(2026-12-05 기존 카드 패널 삭제).
+        /// 설정이 빠졌으면 콘솔 오류만 남기고 그리지 않으며, 선택은 시뮬레이션의 시간 초과 자동 선택으로 진행된다.
+        /// </summary>
+        public bool UsesMonoliths => !broken && isActiveAndEnabled && runner != null && runner.FrontendEnabled
             && stageMap != null && catalog != null && monolithPrefab != null && monolithRoot != null;
         public bool Active => active;
         public int Picker => shownPicker;
@@ -181,7 +184,7 @@ namespace Knockbox.Game.UI
         {
             if (prepared) return !broken;
             prepared = true;
-            int count = CardCollectionRules.CardCount;
+            int count = CardCollectionRules.OfferCount;
             try
             {
                 if (!stageMap.IsRewardMap) throw new InvalidOperationException(stageMap.name + "은 보상 맵이 아닙니다(MapAuthoring의 보상 맵 설정).");
@@ -205,7 +208,7 @@ namespace Knockbox.Game.UI
             catch (Exception e)
             {
                 broken = true;
-                Debug.LogError("[Knockbox] 카드 선택 맵을 읽지 못해 기존 카드 UI를 사용합니다: " + e.Message);
+                Debug.LogError("[Knockbox] 카드 선택 맵을 읽지 못해 모놀리스 무대를 그리지 않습니다(선택은 시간 초과 자동 선택으로 진행): " + e.Message);
                 return false;
             }
             var theme = FrontendTheme.Load();
@@ -236,6 +239,7 @@ namespace Knockbox.Game.UI
                 view.name = "Monolith_" + (i + 1);
                 monoliths[i] = view;
                 view.Build(presenter.Shapes, theme);
+                view.RhythmSlot = i;
                 int index = i;
                 view.Clicked += () => Click(index);
                 var hover = view.Hover;
@@ -280,8 +284,10 @@ namespace Knockbox.Game.UI
             var confirmed = runner.FrontendWorld;
             match = confirmed.State.Match;
             // 클라이언트의 예측 월드가 이미 다음 라운드로 넘어갔으면 경기장 재구성에 화면을 넘긴다.
+            // 경기 시작 선택은 끝나도 라운드 번호가 1 그대로라 예측 월드가 1라운드 Countdown에 들어갔는지로 본다.
+            var predicted = runner.World.State.Match;
             return confirmed.Config.Match.CollectCardsOnly && match.Phase == MatchPhase.SetPick && match.Picker >= 0
-                && runner.World.State.Match.Round == match.Round && Prepare();
+                && predicted.Round == match.Round && !(match.InOpening && predicted.Phase == MatchPhase.Countdown) && Prepare();
         }
 
         void Enter(in MatchState m)
@@ -318,6 +324,7 @@ namespace Knockbox.Game.UI
                 placedX[i] = t.localPosition.x;
             }
             CardPickLayout.AssignOptions(placedX, m.OptionCount, options);
+            for (int k = 0; k < cheatShown.Length; k++) cheatShown[k] = false;
             for (int i = 0; i < monoliths.Length; i++)
             {
                 bool used = options[i] >= 0;
@@ -326,8 +333,10 @@ namespace Knockbox.Game.UI
                 lit[i] = 0;
                 silhouette[i] = 1;
                 if (!used) continue;
-                monoliths[i].Bind(Face(m.GetOption(options[i]), confirmed.Config), presenter.Shapes);
+                BindOption(i, m, confirmed.Config);
                 monoliths[i].SetLitHue(litHue);
+                // 호버하면 외곽선·이름 글자가 고르는 플레이어 색이 된다(아이콘 배경은 등급색, 2026-12-05).
+                monoliths[i].SetPlayerColor(presenter.Palette.FighterBody(picker));
                 monoliths[i].Canvas.worldCamera = Camera.main;
             }
             ApplyDepth();
@@ -553,6 +562,7 @@ namespace Knockbox.Game.UI
         /// <summary>
         /// 승자도 같은 화면을 보도록 호버를 주고받는다. 내가 고르면 호버한 선택지 번호를 보내고, 상대가 고르면 받은 값을 표시한다.
         /// 선택지 번호로 주고받아 좌우 반전과 무관하다. 확정 뒤에는 보내지도 쓰지도 않는다(확정 표시는 확정 월드를 따른다).
+        /// 선택 단계는 시작 틱(<see cref="PickKey"/>)으로 구분한다: 경기 시작 선택은 같은 라운드에서 P1·P2가 이어 고르고 재대결마다 1라운드가 되풀이되어 라운드 번호로는 겹친다.
         /// </summary>
         void ExchangeHover(in MatchState m)
         {
@@ -560,15 +570,16 @@ namespace Knockbox.Game.UI
             var relay = HoverRelay;
             if (relay == null) return;
             double now = Time.realtimeSinceStartupAsDouble;
+            int key = PickKey(runner.FrontendWorld.State.Tick, m.PhaseTick);
             if (m.Picker == runner.LocalPlayerSlot && m.PickedAt < 0)
             {
                 int local = LocalHovered;
-                relay.Publish(now, m.Round, local >= 0 ? options[local] : CardHoverRelay.None);
+                relay.Publish(now, key, local >= 0 ? options[local] : CardHoverRelay.None);
                 return;
             }
             relay.StopPublishing();
             if (m.PickedAt >= 0) return;
-            int option = relay.RemoteOption(now, m.Round);
+            int option = relay.RemoteOption(now, key);
             for (int i = 0; i < monoliths.Length; i++)
                 if (option >= 0 && options[i] == option) remoteHover = i;
             if (remoteHover >= 0) everHovered = true;
@@ -578,6 +589,9 @@ namespace Knockbox.Game.UI
         /// 연습 대결에서 봇이 고를 차례면 비석을 보는 순서와 시간을 정한다. 고를 카드는 기존 자동 선택과 같다(FrontendInputSource.AutomaticOption).
         /// 고를 비석에서 거꾸로 거슬러 정해 바로 뒤 시선과 다른 비석만 뽑으므로, 마지막 무작위 시선도 고를 비석이 아니다. 온라인·플레이어 차례에는 비워 둔다.
         /// </summary>
+        /// <summary>호버 전송의 선택 단계 구분 값: 그 선택 단계가 시작된 확정 틱(16비트). 두 화면의 확정 월드가 같은 값을 낸다.</summary>
+        public static int PickKey(int tick, int phaseTick) => (tick - phaseTick) & 0xFFFF;
+
         void PlanBotLook(in MatchState m, int picker)
         {
             botLookCount = 0;
@@ -701,6 +715,34 @@ namespace Knockbox.Game.UI
             }
         }
 
+        void BindOption(int index, in MatchState m, SimConfig config)
+        {
+            int optionIndex = options[index], option = m.GetOption(optionIndex);
+            var face = Face(option, config);
+            var rarity = Rarity(option, config);
+            if (cheatShown[optionIndex]) { face.activation = cheatActivation[optionIndex]; rarity = cheatRarity[optionIndex]; }
+            monoliths[index].Bind(face, presenter.Shapes, rarity);
+        }
+
+        /// <summary>
+        /// 연습 치트(2026-12-05): 다시 뽑은 선택지(선택지 번호 = 화면 왼쪽부터 순서)를 표시 등급·발동 방식과 함께 다시 그린다.
+        /// 등급은 카드에 그 등급이 없을 때 화면에서만 바꿔 보이는 값이고, 발동 방식은 무늬 시험용이다. 시뮬레이션 상태는 읽기만 한다.
+        /// </summary>
+        public bool ShowPracticeCheat(int optionIndex, AugmentRarity rarity, CardActivation activation)
+        {
+            if (!active || optionIndex < 0 || optionIndex >= cheatShown.Length) return false;
+            cheatShown[optionIndex] = true;
+            cheatRarity[optionIndex] = rarity;
+            cheatActivation[optionIndex] = activation;
+            var confirmed = runner.FrontendWorld;
+            for (int i = 0; i < monoliths.Length; i++)
+                if (options[i] == optionIndex) { BindOption(i, confirmed.State.Match, confirmed.Config); return true; }
+            return false;
+        }
+
+        /// <summary>내가 고를 수 있는 선택 무대인지(진입이 끝났고 아직 고르지 않음). 연습 치트가 이때만 선택지를 바꾼다.</summary>
+        public bool LocalPickOpen => active && EntranceSettled && runner.FrontendWorld != null && LocalPicking(runner.FrontendWorld.State.Match);
+
         CardFace Face(int option, SimConfig config)
         {
             int id = PickOption.IsAugment(option) ? PickOption.AugmentOf(option) : -1;
@@ -708,6 +750,9 @@ namespace Knockbox.Game.UI
             // 표시 목록에 없는 카드도 이름만으로 그린다(새 카드를 추가하는 도중의 안전장치).
             return new CardFace { cardId = id, title = Augments.TryGet(config, id, out var def) ? def.Name : "카드", description = "" };
         }
+
+        static AugmentRarity Rarity(int option, SimConfig config) =>
+            PickOption.IsAugment(option) && Augments.TryGet(config, PickOption.AugmentOf(option), out var def) ? def.Rarity : AugmentRarity.Common;
 
         Vector2 Foot => new Vector2(standing.Position.X, standing.Position.Y - runner.FrontendWorld.Config.HalfBody);
 

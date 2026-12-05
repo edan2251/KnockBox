@@ -48,7 +48,7 @@ namespace Knockbox.Game.UI
         {
             podiumWinner = winner; podiumReady = localReady; lobbySolo = false;
             setScore.text = Localization.F("P{0} 승리     세트 {1} : {2}", winner + 1, score0, score1);
-            pickHint.text = Localization.T(localReady
+            podiumHint.text = Localization.T(localReady
                 ? (online ? "준비 완료 / 상대를 기다리는 중   (R, O 다시 누르면 취소)" : "다시 시작합니다")
                 : (online ? "R, O  다시하기 준비   /   둘 다 준비하면 새 경기" : "R, O  다시하기"));
         }
@@ -57,7 +57,7 @@ namespace Knockbox.Game.UI
         public void Lobby(bool solo, bool localReady)
         {
             lobbySolo = solo; podiumReady = localReady;
-            pickHint.text = Localization.T(solo ? "친구에게 방 코드를 보내 주세요 / 기다리는 동안 자유롭게 움직일 수 있어요"
+            podiumHint.text = Localization.T(solo ? "친구에게 방 코드를 보내 주세요 / 기다리는 동안 자유롭게 움직일 수 있어요"
                 : localReady ? "준비 완료 / 상대를 기다리는 중   (R, O 다시 누르면 취소)"
                 : "R, O  준비   /   둘 다 준비하면 경기 시작");
         }
@@ -70,7 +70,7 @@ namespace Knockbox.Game.UI
             if (on)
             {
                 setScore.gameObject.SetActive(podium);
-                pickHint.gameObject.SetActive(podium);
+                podiumHint.gameObject.SetActive(podium);
             }
             if (lobbyHud != null) lobbyHud.gameObject.SetActive(lobbyScreen);
             if (!podium) HideResultsHud();
@@ -121,7 +121,7 @@ namespace Knockbox.Game.UI
             {
                 // 로비(2026-11-19): 방 패널·하단 준비/나가기 버튼 없이 상단 표시만 쓴다. 준비는 R, 나가기는 Esc.
                 AnimateLobbyHud();
-                pickHintAlpha.alpha = 0;
+                podiumHintAlpha.alpha = 0;
                 resultReady.gameObject.SetActive(false);
                 resultBack.gameObject.SetActive(false);
                 return;
@@ -132,8 +132,8 @@ namespace Knockbox.Game.UI
                 setScore.color = PaletteAsset.WithAlpha(playerColors[podiumWinner], title);
                 setScore.rectTransform.anchoredPosition = new Vector2(740, -62 + (1 - title) * 40);
             }
-            pickHintAlpha.alpha = question;
-            pickHint.rectTransform.anchoredPosition = new Vector2(450, -880 + (1 - question) * 30);
+            podiumHintAlpha.alpha = question;
+            podiumHint.rectTransform.anchoredPosition = new Vector2(450, -880 + (1 - question) * 30);
             bool canReady = PodiumReadyVisible;
             bool showReady = !lobbySolo || !lobbyScreen;
             resultReady.gameObject.SetActive(question > 0 && showReady);
@@ -187,7 +187,7 @@ namespace Knockbox.Game.UI
             if (leave > 0)
             {
                 motionPresenter.PresentFrontendStage(leave, false, 1 - Smooth(leave), spawn0, spawn1, 0, false,
-                    FrontendView.RoundLight(MatchPhase.KO, true, 1f, leave, false), false, false, animateFreeSpaceBoundary: true);
+                    FrontendView.RoundLight(MatchPhase.KO, true, 1f, leave), false, false, animateFreeSpaceBoundary: true);
                 motionPresenter.Background.SetRoundLightPulse(-1);
             }
             else

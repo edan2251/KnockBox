@@ -150,7 +150,14 @@ namespace Knockbox.Tests.EditMode
             // CP5 기록의 설정 해시는 저장 당시의 규칙으로 확인한다. 위의 물리 실행은 현재 설정을 쓴다.
             var recordedRules = c.Rules;
             recordedRules.ReleaseGrabAtBoundary = false;
-            var recordedConfig = new SimConfig(c.Movement, c.Match, c.Combat, recordedRules, c.Augments);
+            // 2026-12-05 모놀리스 개편(경기 시작 선택·카드 뽑기·보유 5장)은 CP5 기록 뒤의 카드 흐름 설정이라 저장 당시 값으로 되돌린다.
+            // 지금 카드 목록(일반·중복 가능 세 장)은 그 전 카드 정의와 같아 카드 배열은 그대로 쓴다. 위의 물리 실행(Fighting 시작)과는 무관하다.
+            var recordedMatch = c.Match;
+            recordedMatch.DrawCards = false;
+            recordedMatch.CommonWeight = recordedMatch.RareWeight = recordedMatch.LegendaryWeight = 0;
+            recordedMatch.OpeningPick = false;
+            recordedMatch.MaxPicks = 4;
+            var recordedConfig = new SimConfig(c.Movement, recordedMatch, c.Combat, recordedRules, c.Augments);
             uint recordedChecksum = recordedConfig.ComputeChecksum();
             string actual=$"config={recordedChecksum:X8} broken={broken} t299={first[299]:X8} t599={first[599]:X8}";
             // 2026-11-14: 사용자 승인(4b)으로 카드 선택 확정 대기 PickHoldTicks 84→144틱. 설정 해시만 B1E12A79→D99CF165로 바뀌고 아래 물리 기준값은 그대로다.

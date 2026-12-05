@@ -11,11 +11,15 @@ namespace Knockbox.Simulation
         Common,
     }
 
-    /// <summary>희귀도(D-055). 지금은 모두 일반이다. 희귀 증강의 내용·확률·중복 규칙은 뒤로 미룬다.</summary>
+    /// <summary>
+    /// 등급(D-055, 2026-12-05 개편). 카드 뽑기(MatchParams.DrawCards)에서 등급별 가중치로 후보가 나올 확률을 정하고,
+    /// 모놀리스는 호버한 비석의 아이콘 배경을 등급색(일반 옥빛, 희귀 강철 파랑, 전설 벽돌 빨강)으로 칠한다. 새 등급은 끝에 붙인다.
+    /// </summary>
     public enum AugmentRarity : byte
     {
         Common,
         Rare,
+        Legendary,
     }
 
     /// <summary>① 가산·② 배율 단계가 바꾸는 수치.</summary>
@@ -81,8 +85,13 @@ namespace Knockbox.Simulation
         public AugmentTarget Target;
         public AugmentRarity Rarity;
         public int Priority;
-        /// <summary>같은 증강을 몇 번까지 가질 수 있는지(제한적 중복, D-056). 기본 1.</summary>
+        /// <summary>같은 증강을 몇 번까지 가질 수 있는지(제한적 중복, D-056). 폼 시대 증강용이며 카드 뽑기는 Unique만 본다.</summary>
         public int MaxStacks;
+        /// <summary>
+        /// 카드 중복 속성(2026-12-05): 참이면 중복 불가(한 번 가진 뒤로 그 선수의 후보에서 빠진다), 거짓이면 중복 가능(상한 없음).
+        /// 두 값만 있다. 기본(거짓)이 그 전 카드의 동작이라 참일 때만 설정 체크섬에 넣는다.
+        /// </summary>
+        public bool Unique;
         public AugmentStat AddStat;
         public float Add;
         public AugmentStat MulStat;
@@ -117,6 +126,8 @@ namespace Knockbox.Simulation
             v.Value(nameof(TriggerValue), TriggerValue);
             v.Value(nameof(Targets), (int)Targets);
             v.Value(nameof(Removes), (int)Removes);
+            if (Unique)
+                v.Value(nameof(Unique), true);
         }
     }
 

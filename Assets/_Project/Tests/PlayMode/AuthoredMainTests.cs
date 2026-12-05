@@ -187,8 +187,12 @@ namespace Knockbox.Tests.PlayMode
         {
             // 연습(2026-11-30 개편)은 점수 없는 연습 자유 공간에서 시작한다. 경기 단계를 기다리는 검사는 대결 시작(P1 준비)부터 한다.
             if(runner.World.InPractice&&phase!=MatchPhase.Practice)Assert.IsTrue(runner.ToggleReady(0),"연습 자유 공간에서 대결 시작");
-            for(int i=0;i<650&&runner.World.State.Match.Phase!=phase;i++)runner.StepOnce();Assert.AreEqual(phase,runner.World.State.Match.Phase);
+            // 새 경기는 경기 시작 선택(2026-12-05)부터 연다. 그 단계를 기다리는 검사가 아니면 차례인 선수가 첫 후보를 고르게 한다.
+            for(int i=0;i<2000&&!Reached(phase);i++){ResolveOpening();runner.StepOnce();}
+            Assert.AreEqual(phase,runner.World.State.Match.Phase);Assert.IsFalse(runner.World.State.Match.InOpening,"경기 시작 선택이 아닌 단계");
         }
+        bool Reached(MatchPhase phase)=>runner.World.State.Match.Phase==phase&&!runner.World.State.Match.InOpening;
+        void ResolveOpening(){var m=runner.World.State.Match;if(m.InOpening)runner.RequestCardSelection(m.Picker,0);}
         void AdvanceWithPresentation(MatchPresenter presenter, int ticks)
         {
             for (int i = 0; i < ticks; i++)
@@ -322,8 +326,10 @@ namespace Knockbox.Tests.PlayMode
             float until=Time.realtimeSinceStartup+5f;
             while(runner.World.InPractice&&Time.realtimeSinceStartup<until){runner.StepOnce();yield return null;}
             Assert.IsInstanceOf<BrawlBot>(runner.PracticeOpponent,"봇을 끈 채 대결을 시작하면 봇을 켠다");
-            Assert.AreEqual(MatchPhase.Countdown,runner.World.State.Match.Phase);
+            Assert.IsTrue(runner.World.State.Match.InOpening,"연습 대결도 경기 시작 선택부터");Assert.AreEqual(0,runner.World.State.Match.Picker,"첫 경기는 P1부터");
             Assert.AreEqual(1,runner.World.State.Match.Round);
+            for(int i=0;i<2000&&runner.World.State.Match.InOpening;i++){ResolveOpening();runner.StepOnce();}
+            Assert.AreEqual(MatchPhase.Countdown,runner.World.State.Match.Phase,"두 선수가 고르면 1라운드");
             yield return null;
             Assert.IsTrue(practice.Active&&!practice.Free,"대결도 같은 연습 세션");
             Assert.IsFalse(runner.PracticeInputHeld,"대결이 시작되면 입력을 돌려준다");
@@ -369,7 +375,7 @@ namespace Knockbox.Tests.PlayMode
             // 재대전
             Assert.IsTrue(runner.ToggleReady(0));
             for(int i=0;i<10&&runner.World.State.Match.Phase==MatchPhase.MatchEnd;i++)runner.StepOnce();
-            Assert.AreEqual(MatchPhase.Countdown,runner.World.State.Match.Phase);
+            Assert.IsTrue(runner.World.State.Match.InOpening,"재대전도 경기 시작 선택부터");
             yield return null;
             Assert.IsInstanceOf<BrawlBot>(runner.PracticeOpponent,"재대전은 봇과 한다");
             Assert.AreEqual(palette.p2Body,palette.FighterBody(1));Assert.AreEqual(1f,view.EyeShow);
@@ -548,9 +554,11 @@ namespace Knockbox.Tests.PlayMode
             yield return null;
             Assert.AreEqual(FrontendScreen.Hidden,View.Screen,"카드 선택은 경기 화면 위 모놀리스 무대");
             Assert.AreSame(p0,View.Portrait(0));Assert.AreSame(p1,View.Portrait(1));
+            // 후보 순서는 선수별 뽑기로 섞인다(2026-12-05). 셋째 후보의 카드를 상태에서 읽는다.
+            int chosenCard=PickOption.AugmentOf(runner.World.State.Match.GetOption(2));
             controller.ChooseCard(2);controller.ChooseCard(0);
             runner.StepOnce();runner.StepOnce();yield return null;
-            Assert.AreEqual(1,runner.World.State.Fighter0.Augments.Count);Assert.AreEqual(CardCollectionRules.FirstCardId+2,runner.World.State.Fighter0.Augments.Get(0));
+            Assert.AreEqual(2,runner.World.State.Fighter0.Augments.Count,"경기 시작 선택 1장 + 세트 패배 1장");Assert.AreEqual(chosenCard,runner.World.State.Fighter0.Augments.Get(1));
             Until(MatchPhase.Fighting);yield return null;
             Assert.AreEqual(FrontendScreen.Hidden,View.Screen);Assert.AreEqual(1,runner.World.State.Match.SetScore1);
             Assert.AreSame(logo,View.Stage.Find(Knockbox.Presentation.SceneObjectName.Path("Main_and_lobby/Menu/Logo")));
@@ -564,7 +572,7 @@ namespace Knockbox.Tests.PlayMode
         {
             yield return Load();using var pointer=PlayModeSceneScope.SuspendPointerInput();
             var presenter=runner.GetComponent<MatchPresenter>();var stage=presenter.CardPickStage;
-            Assert.NotNull(stage,"Main에 모놀리스 선택 무대가 배치되어 있어야 함");Assert.IsTrue(stage.UseMonoliths);
+            Assert.NotNull(stage,"Main에 모놀리스 선택 무대가 배치되어 있어야 함");Assert.IsTrue(stage.UsesMonoliths);
             var catalog=stage.Catalog;Assert.NotNull(catalog);
             ButtonAt("Main_and_lobby/Menu/Practice").onClick.Invoke();Idle();yield return null;
             for(int i=0;i<80;i++)runner.StepOnce();yield return null;
@@ -659,12 +667,12 @@ namespace Knockbox.Tests.PlayMode
                     var c=stage.Monolith(i).BodyColor;Assert.That(c.r+c.g+c.b,Is.LessThan((offBody.r+offBody.g+offBody.b)*.35f),"어두워지는 폭이 크다");
                 }
                 Assert.That(stage.Monolith(middle).GlowHeight,Is.GreaterThan(stage.Monolith(middle).Height*.95f),"면과 몸체 발광이 아래에서 위로 다 찼다");
-                Assert.AreEqual(Knockbox.Presentation.PaletteAsset.MonolithDefaults.NameLit,stage.Monolith(middle).TitleColor,"이름은 노란 강조색");
+                Assert.AreEqual(presenter.Palette.FighterBody(picker),stage.Monolith(middle).TitleColor,"이름은 고르는 플레이어 색(2026-12-05)");
                 Assert.That(Vector2.Distance(presenter.Background.BaseLightPosition,lightBefore),Is.LessThan(.001f),"호버해도 광원은 움직이지 않는다");
                 Assert.AreEqual(stage.MonolithCount,stage.ShadowCount,"호버해도 비석 셋 모두 그림자를 드리운다");
                 Assert.NotNull(presenter.Fighter(picker).LookTarget,"패자의 눈이 호버를 따라간다");Assert.AreNotEqual(0,presenter.Fighter(picker).StageLean);
                 Assert.That(sentHover.Count,Is.GreaterThan(0),"고르는 쪽은 호버를 보낸다");
-                Assert.AreEqual(1,sentHover[sentHover.Count-1].option,"모놀리스 칸이 아니라 선택지 번호로 보낸다");Assert.AreEqual(m.Round,sentHover[sentHover.Count-1].round);
+                Assert.AreEqual(1,sentHover[sentHover.Count-1].option,"모놀리스 칸이 아니라 선택지 번호로 보낸다");Assert.AreEqual(CardPickStage.PickKey(runner.World.State.Tick,runner.World.State.Match.PhaseTick),sentHover[sentHover.Count-1].round,"선택 단계는 시작 틱으로 구분");
                 Assert.LessOrEqual(sentHover.Count,1+(int)(.8f/Knockbox.Game.Online.CardHoverRelay.RepeatSeconds)+2,"바뀌지 않으면 0.25초마다만 다시 보낸다");
                 Assert.AreEqual(beforeHover,runner.World.ComputeChecksum(),"호버와 전송은 시뮬레이션 상태를 바꾸지 않는다");
                 UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
@@ -681,7 +689,8 @@ namespace Knockbox.Tests.PlayMode
                 Assert.AreEqual(0,sentHover.Count,"내가 고르지 않으면 보내지 않는다");
                 // 상대(패자)의 호버를 받으면 승자 화면에도 같은 점등·광원·시선이 나온다.
                 ushort sequence=0;
-                for(int i=0;i<5;i++){relay.Receive((ushort)m.Round,++sequence,1,Time.realtimeSinceStartupAsDouble);yield return new WaitForSecondsRealtime(.18f);}
+                ushort pickKey=(ushort)CardPickStage.PickKey(runner.World.State.Tick,runner.World.State.Match.PhaseTick);
+                for(int i=0;i<5;i++){relay.Receive(pickKey,++sequence,1,Time.realtimeSinceStartupAsDouble);yield return new WaitForSecondsRealtime(.18f);}
                 yield return new WaitForEndOfFrame();
                 Assert.AreEqual(middle,stage.RemoteHovered);Assert.That(stage.Lit(middle),Is.GreaterThan(.95f));
                 for(int i=0;i<stage.MonolithCount;i++)if(i!=middle)Assert.That(stage.Silhouette(i),Is.GreaterThan(.95f));
@@ -694,18 +703,14 @@ namespace Knockbox.Tests.PlayMode
             }
             if(picker==0)
             {
-                // 토글을 끄면 같은 선택 단계에서도 기존 카드 UI로 돌아가고 경기 맵을 되돌린다.
-                stage.UseMonoliths=false;yield return null;yield return null;
-                Assert.AreEqual(FrontendScreen.Cards,View.Screen);Assert.IsFalse(stage.Active);
-                Assert.AreSame(runner.World.Arena,presenter.BuiltArena);
-                stage.UseMonoliths=true;yield return null;yield return null;
                 Assert.AreEqual(FrontendScreen.Hidden,View.Screen);Assert.IsTrue(stage.Active);
                 int target=Enumerable.Range(0,stage.MonolithCount).First(i=>stage.OptionOf(i)==2);
                 int other=Enumerable.Range(0,stage.MonolithCount).First(i=>stage.OptionOf(i)==0);
+                int targetCard=PickOption.AugmentOf(runner.World.State.Match.GetOption(2));
                 stage.Monolith(target).Hit.onClick.Invoke();stage.Monolith(other).Hit.onClick.Invoke();
                 runner.StepOnce();runner.StepOnce();yield return null;
-                Assert.AreEqual(1,runner.World.State.Fighter0.Augments.Count,"두 번째 클릭은 무시");
-                Assert.AreEqual(CardCollectionRules.FirstCardId+2,runner.World.State.Fighter0.Augments.Get(0));
+                Assert.AreEqual(2,runner.World.State.Fighter0.Augments.Count,"경기 시작 1장 + 이번 1장, 두 번째 클릭은 무시");
+                Assert.AreEqual(targetCard,runner.World.State.Fighter0.Augments.Get(1));
                 Assert.IsFalse(stage.Monolith(target).Hit.interactable,"확정 뒤에는 다시 고를 수 없음");
                 // 확정 연출: 패자가 고른 비석을 내리찍어 땅에 박는다(표시 전용, 시뮬레이션 상태는 그대로).
                 int pickedAt=runner.World.State.Match.PickedAt;
@@ -725,7 +730,7 @@ namespace Knockbox.Tests.PlayMode
                 // 연습 상대(P2)는 기존 자동 선택으로 고른다. 내 화면에서는 클릭할 수 없다.
                 for(int i=0;i<240&&runner.World.State.Match.PickedAt<0;i++)runner.StepOnce();
                 yield return null;
-                Assert.AreEqual(1,runner.World.State.Match.Picks1);Assert.AreEqual(1,runner.World.State.Fighter1.Augments.Count);
+                Assert.AreEqual(2,runner.World.State.Match.Picks1,"경기 시작 1장 + 이번 1장");Assert.AreEqual(2,runner.World.State.Fighter1.Augments.Count);
             }
             Until(MatchPhase.Fighting);yield return null;
             Assert.IsFalse(stage.Active);Assert.IsFalse(stage.Monolith(0).gameObject.activeInHierarchy);
@@ -737,13 +742,77 @@ namespace Knockbox.Tests.PlayMode
             LogAssert.NoUnexpectedReceived();
         }
         [UnityTest]
+        public IEnumerator ActualMain_PracticeMonolithCheat_RerollsChosenSlotWithRarityAndPattern()
+        {
+            // 연습 모놀리스 치트(2026-12-05): 내가 고르는 화면에서만 1·2·3 다시 뽑기, 4·5·6 등급, 7·8·9 무늬.
+            yield return Load();using var pointer=PlayModeSceneScope.SuspendPointerInput();
+            var presenter=runner.GetComponent<MatchPresenter>();var stage=presenter.CardPickStage;
+            var hotkeys=runner.GetComponent<DebugHotkeys>();
+            Assert.NotNull(hotkeys,"Main의 디버그 단축키");
+            ButtonAt("Main_and_lobby/Menu/Practice").onClick.Invoke();Idle();yield return null;
+            for(int i=0;i<80;i++)runner.StepOnce();yield return null;
+            for(int r=0;r<2;r++)
+            {
+                Until(MatchPhase.Fighting);
+                runner.World.State.Fighter0.Health=0;
+                runner.StepOnce();Until(r==0?MatchPhase.RoundTransition:MatchPhase.SetPick);
+            }
+            yield return null;yield return new WaitForEndOfFrame();
+            Assert.AreEqual(0,runner.World.State.Match.Picker,"P1이 세트를 져서 고른다");
+            Assert.IsFalse(hotkeys.PracticeReroll(0),"비석이 다 서기 전에는 치트가 닫혀 있다");
+            int entranceTicks=Mathf.CeilToInt(stage.Entrance.FinishedAt(stage.MonolithCount)*SimConfig.TickRate)+1;
+            for(int i=0;i<300&&runner.World.State.Match.PhaseTick<entranceTicks;i++)runner.StepOnce();
+            yield return null;yield return new WaitForEndOfFrame();
+            Assert.IsTrue(hotkeys.PracticeCheatOpen(out _),"연습에서 내가 고르는 화면");
+            var before=runner.World.State.Match;
+            hotkeys.SetPracticeCheat(AugmentRarity.Legendary,Knockbox.Game.Cards.CardActivation.WhileCondition);
+            Assert.IsTrue(hotkeys.PracticeReroll(1));
+            int middle=Enumerable.Range(0,stage.MonolithCount).First(i=>stage.OptionOf(i)==1);
+            Assert.AreEqual(AugmentRarity.Legendary,stage.Monolith(middle).Rarity,"정한 등급(카드에 없으면 화면에서만)");
+            Assert.AreEqual(Knockbox.Game.Cards.CardActivation.WhileCondition,stage.Monolith(middle).Activation,"정한 무늬");
+            var after=runner.World.State.Match;
+            Assert.AreEqual(before.GetOption(0),after.GetOption(0),"다른 비석은 그대로");Assert.AreEqual(before.GetOption(2),after.GetOption(2));
+            Assert.AreEqual(3,new[]{after.Option0,after.Option1,after.Option2}.Distinct().Count(),"다른 비석과 겹치지 않는다");
+            int left=Enumerable.Range(0,stage.MonolithCount).First(i=>stage.OptionOf(i)==0);
+            var leftActivation=stage.Monolith(left).Activation;
+            hotkeys.SetPracticeCheat(null,Knockbox.Game.Cards.CardActivation.Always);
+            Assert.IsTrue(hotkeys.PracticeReroll(0));
+            Assert.AreEqual(AugmentRarity.Common,stage.Monolith(left).Rarity,"무작위 등급이면 카드의 실제 등급");
+            Assert.AreEqual(Knockbox.Game.Cards.CardActivation.Always,stage.Monolith(left).Activation);
+            Assert.AreEqual(AugmentRarity.Legendary,stage.Monolith(middle).Rarity,"앞서 바꾼 비석은 그대로");
+            hotkeys.SetPracticeCheat(null,null);
+            yield return null;yield return new WaitForEndOfFrame();
+            Assert.AreEqual(AugmentRarity.Legendary,stage.Monolith(middle).Rarity,"다음 프레임에도 치트 표시 유지");
+            // 0번: 선택 시간 멈춤. 켜 두면 남은 시간(PhaseTick)이 흐르지 않고, 끄면 다시 흐른다.
+            hotkeys.PracticePickTimerPaused=true;
+            int frozen=runner.World.State.Match.PhaseTick;
+            for(int i=0;i<runner.World.Config.Match.PickTimeoutTicks+30;i++)runner.StepOnce();
+            Assert.AreEqual(frozen,runner.World.State.Match.PhaseTick,"선택 시간이 멈춘다");
+            Assert.AreEqual(-1,runner.World.State.Match.PickedAt,"시간 초과 자동 선택이 일어나지 않는다");
+            hotkeys.PracticePickTimerPaused=false;
+            for(int i=0;i<10;i++)runner.StepOnce();
+            Assert.AreEqual(frozen+10,runner.World.State.Match.PhaseTick,"끄면 다시 흐른다");
+            hotkeys.PracticePickTimerPaused=true;
+            int card=PickOption.AugmentOf(runner.World.State.Match.GetOption(1));
+            controller.ChooseCard(1);runner.StepOnce();runner.StepOnce();yield return null;
+            Assert.AreEqual(card,runner.World.State.Fighter0.Augments.Get(runner.World.State.Fighter0.Augments.Count-1),"다시 뽑은 카드를 실제로 얻는다");
+            Assert.IsFalse(hotkeys.PracticeReroll(0),"고른 뒤에는 치트가 닫힌다");
+            int pickedAt=runner.World.State.Match.PickedAt;int phaseTick=runner.World.State.Match.PhaseTick;
+            for(int i=0;i<5;i++)runner.StepOnce();
+            Assert.AreEqual(phaseTick+5,runner.World.State.Match.PhaseTick,"고른 뒤 확정 연출 시간은 멈춤과 무관하게 흐른다");
+            Assert.AreEqual(pickedAt,runner.World.State.Match.PickedAt);
+            hotkeys.PracticePickTimerPaused=false;
+            Assert.IsFalse(runner.TryPracticeReplaceOption(0,CardCollectionRules.FirstCardId),"확정 뒤에는 선택지를 바꾸지 않는다");
+        }
+
+        [UnityTest]
         public IEnumerator ActualMain_PracticeBotPick_GlancesEachMonolith_ThenDwellsAndChoosesAutomaticCard()
         {
             // 연습 대결에서 봇이 고를 때(2026-12-02): 진입이 끝나면 비석을 무작위로 4번(연달아 같은 비석 없음) 0.3~0.6초씩 밝히고,
             // 5번째로 고를 비석에서 5초 머문 뒤 기존 자동 선택과 같은 카드로 확정한다.
             yield return Load();using var pointer=PlayModeSceneScope.SuspendPointerInput();
             var presenter=runner.GetComponent<MatchPresenter>();var stage=presenter.CardPickStage;
-            Assert.NotNull(stage);Assert.IsTrue(stage.UseMonoliths);
+            Assert.NotNull(stage);Assert.IsTrue(stage.UsesMonoliths);
             ButtonAt("Main_and_lobby/Menu/Practice").onClick.Invoke();Idle();yield return null;
             for(int i=0;i<80;i++)runner.StepOnce();yield return null;
             for(int r=0;r<2;r++)
@@ -780,8 +849,8 @@ namespace Knockbox.Tests.PlayMode
                 Assert.That(seen[i].tick-seen[i-1].tick,Is.InRange(Mathf.FloorToInt(CardPickStage.BotGlanceMinSeconds*SimConfig.TickRate)-2,
                     Mathf.CeilToInt(CardPickStage.BotGlanceMaxSeconds*SimConfig.TickRate)+2),"한 비석을 0.3~0.6초 본다");
             Assert.AreEqual(CardPickStage.BotDwellSeconds*SimConfig.TickRate,after.PickedAt-seen[seen.Count-1].tick,3,"고를 비석에서 5초 머문 뒤 확정(대체 자동 선택 전)");
-            Assert.AreEqual(1,after.Picks1);Assert.AreEqual(1,runner.World.State.Fighter1.Augments.Count);
-            Assert.AreEqual(PickOption.AugmentOf(m.GetOption(final)),runner.World.State.Fighter1.Augments.Get(0),"기존 자동 선택과 같은 카드");
+            Assert.AreEqual(2,after.Picks1,"경기 시작 1장 + 이번 1장");Assert.AreEqual(2,runner.World.State.Fighter1.Augments.Count);
+            Assert.AreEqual(PickOption.AugmentOf(m.GetOption(final)),runner.World.State.Fighter1.Augments.Get(1),"기존 자동 선택과 같은 카드");
             LogAssert.NoUnexpectedReceived();
         }
         [UnityTest]
@@ -1449,7 +1518,7 @@ namespace Knockbox.Tests.PlayMode
             Assert.AreEqual(MatchPhase.MatchEnd,runner.World.State.Match.Phase,"취소한 준비는 보내지 않음");
             ready.onClick.Invoke();
             yield return new WaitForSecondsRealtime(.75f);yield return null;for(int i=0;i<3;i++)runner.StepOnce();yield return null;
-            Assert.AreEqual(MatchPhase.Countdown,runner.World.State.Match.Phase);Assert.AreEqual(0,runner.World.State.Match.SetScore0);
+            Assert.IsTrue(runner.World.State.Match.InOpening,"결과 공간 재대결도 경기 시작 선택부터");Assert.AreEqual(0,runner.World.State.Match.SetScore0);
             Assert.AreNotEqual(FrontendScreen.Podium,View.Screen);
             // 1라운드에 끝난 경기도 재시작하면 등록된 경기 맵으로 시뮬레이션과 화면이 함께 돌아온다(2026-11-16 CP1 버그).
             Assert.AreEqual(1,runner.World.State.Match.Round);
@@ -1459,6 +1528,10 @@ namespace Knockbox.Tests.PlayMode
             yield return new WaitForSecondsRealtime(.10f);
             AssertBoundaryFollowsFrame(presenter);
             yield return new WaitForSecondsRealtime(.32f);
+            // 퇴장 뒤에는 경기 시작 선택(2026-12-05) 무대가 서고, 두 선수가 고르면 경기 맵으로 다시 그린다.
+            Assert.AreSame(presenter.CardPickStage.Arena,presenter.BuiltArena,"결과 공간 퇴장 뒤 경기 시작 선택 무대");
+            for(int i=0;i<2000&&runner.World.State.Match.InOpening;i++){ResolveOpening();runner.StepOnce();}
+            for(float until=Time.realtimeSinceStartup+3f;presenter.BuiltArena!=runner.World.Arena&&Time.realtimeSinceStartup<until;)yield return null;
             Assert.AreSame(runner.World.Arena,presenter.BuiltArena,"화면도 경기 맵을 다시 그림");
             Assert.IsFalse(ready.gameObject.activeInHierarchy,"결과 공간 버튼은 새 경기로 돌아오면 숨김");
             Assert.AreEqual(PodiumButtonFontRestored(),true,"기존 결과 화면 버튼 글자 크기를 되돌림");
@@ -1534,11 +1607,13 @@ namespace Knockbox.Tests.PlayMode
                 Assert.AreEqual(reward.MatchName, stage.Arena.Name);
                 Assert.AreNotEqual(reward.MatchName, runner.World.Arena.Name);
                 Assert.AreEqual(0, stage.Picker);
+                // 후보 순서는 선수별 뽑기로 섞인다(2026-12-05). 둘째 비석의 카드를 상태에서 읽는다.
+                int chosen = PickOption.AugmentOf(runner.World.State.Match.GetOption(1));
                 controller.ChooseCard(1);
                 runner.StepOnce();
                 runner.StepOnce();
                 Assert.AreEqual(1, runner.World.State.Fighter0.Augments.Count);
-                Assert.AreEqual(CardCollectionRules.FirstCardId + 1, runner.World.State.Fighter0.Augments.Get(0));
+                Assert.AreEqual(chosen, runner.World.State.Fighter0.Augments.Get(0));
             }
             finally { UnityEditor.SessionState.EraseString(key); }
 #else

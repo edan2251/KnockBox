@@ -478,7 +478,7 @@ namespace Knockbox.Game
             bool reverseEntry = freeSpaceBuild < 1f;
             float progress = reverseEntry ? freeSpaceBuild * (1f - t) : t;
             float opacity = reverseEntry ? UI.FrontendMotion.Out(progress) : 1f - UI.FrontendMotion.Smooth(t);
-            float roundLight = reverseEntry ? 0f : UI.FrontendView.RoundLight(MatchPhase.KO, true, 1f, t, false);
+            float roundLight = reverseEntry ? 0f : UI.FrontendView.RoundLight(MatchPhase.KO, true, 1f, t);
             float fighterScale = 1f - UI.FrontendMotion.Out(t);
             PresentFrontendStage(progress, reverseEntry, opacity, freeSpaceExitFighterScale.x * fighterScale,
                 freeSpaceExitFighterScale.y * fighterScale, 0f, false, roundLight, animateFreeSpaceBoundary: true);
@@ -548,8 +548,9 @@ namespace Knockbox.Game
             lastSimTime = now;
             LastDt = dt;
 
+            // 재대결이 확정되면(1라운드 Countdown, 경기 시작 선택(2026-12-05)을 켠 설정은 그 선택 단계) 결과 공간 퇴장 연출을 먼저 보인다.
             if (freeSpaceExitAt < 0 && renderedResults && builtArena == world.ResultsArena
-                && world.ResultsArena != null && world.State.Match.Phase == MatchPhase.Countdown)
+                && world.ResultsArena != null && (world.State.Match.Phase == MatchPhase.Countdown || world.State.Match.InOpening))
             {
                 if (runner.FrontendWorld.InResultsSpace) return;
                 BeginFreeSpaceExit();

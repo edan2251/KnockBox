@@ -207,6 +207,7 @@ namespace Knockbox.Simulation
         /// <summary>
         /// MatchEnd 뒤 새 경기: 점수를 지우고 1라운드 Countdown부터(레거시 흐름).
         /// 세트 흐름(D-052)은 증강(카드)·선택 횟수·세트스코어도 지우고 1라운드 Countdown부터.
+        /// 경기 시작 선택(MatchParams.OpeningPick, 2026-12-05)을 켠 설정은 1라운드 Countdown 전에 두 선수가 차례로 1장씩 고른다(SetPick).
         /// </summary>
         public static void StartNewMatch(ref SimState state, SimConfig config, ArenaDef arena)
         {
@@ -231,6 +232,9 @@ namespace Knockbox.Simulation
             // 경기 부분을 시작 값으로(StartNextRound가 되살린 증강을 지운다).
             state.Fighter0.Augments = default;
             state.Fighter1.Augments = default;
+            state.Match.OpeningLeft = 0;
+            if (config.Match.OpeningPick)
+                MatchFlow.BeginOpening(ref state, config, state.Tick, null);
         }
 
         internal static FighterState CreateFighter(SimConfig config, ArenaDef arena, Vec2 center, int facing, int index)

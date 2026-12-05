@@ -184,6 +184,44 @@ namespace Knockbox.Game
             return TryDebugKnockout(1 - winner);
         }
 
+        /// <summary>
+        /// 연습 모놀리스 치트(2026-12-05, DebugHotkeys 숫자키): 내가 고르는 중인 선택지 한 칸(optionIndex)을 cardId로 바꾼다.
+        /// 기록·전송하지 않는 로컬 월드에만 쓴다(연습 여부는 부르는 쪽이 확인). 입력 기록·재생·온라인·SyncTest에는 상태 주입을 허용하지 않는다.
+        /// </summary>
+        public bool TryPracticeReplaceOption(int optionIndex, int cardId)
+        {
+            if ((!Application.isEditor && !Debug.isDebugBuild) || MenuInputBlocked || World == null
+                || Lockstep != null || Recording != null || Playback != null || syncTest != null
+                || GetComponent<Online.OnlineMatch>()?.Active == true) return false;
+            ref var m = ref World.State.Match;
+            if (m.Phase != MatchPhase.SetPick || m.PickedAt >= 0 || m.Picker != LocalPlayerSlot
+                || optionIndex < 0 || optionIndex >= m.OptionCount || !CardCollectionRules.IsCard(cardId)) return false;
+            m.SetOption(optionIndex, PickOption.AugmentBase + cardId);
+            return true;
+        }
+
+        bool practicePickTimerHeld;
+        /// <summary>
+        /// 연습 모놀리스 치트 0번(2026-12-05): 켜져 있으면 내가 고르는 중인(아직 고르지 않은) 선택 단계의 경과 틱(PhaseTick)을 늘리지 않아
+        /// 선택 시간 초과와 남은 시간 표시가 멈춘다. 시뮬레이션의 시간 초과 규칙은 그대로이고 로컬 월드의 값만 붙잡는다.
+        /// DebugHotkeys가 연습의 선택 화면에서만 켠다. 입력 기록·재생·온라인·SyncTest에서는 적용하지 않는다.
+        /// </summary>
+        public bool PracticePickTimerHeld
+        {
+            get => practicePickTimerHeld;
+            set => practicePickTimerHeld = value && (Application.isEditor || Debug.isDebugBuild);
+        }
+
+        void HoldPracticePickTimer()
+        {
+            if (!practicePickTimerHeld || Lockstep != null || Recording != null || Playback != null || syncTest != null) return;
+            ref var m = ref World.State.Match;
+            var before = previousState.Match;
+            if (m.Phase == MatchPhase.SetPick && before.Phase == MatchPhase.SetPick && m.PickedAt < 0 && m.Picker == LocalPlayerSlot
+                && m.Picker == before.Picker && m.PhaseTick == before.PhaseTick + 1)
+                m.PhaseTick = before.PhaseTick;
+        }
+
         public IInputSource Player1Input { get; set; } = new IdleInputSource();
         public IInputSource Player2Input { get; set; } = new IdleInputSource();
         /// <summary>연습 상대 전환은 카드 입력 라우터를 유지한다.</summary>
@@ -356,6 +394,9 @@ namespace Knockbox.Game
                                         for (int vs = 0; vs < 2; vs++)
                                         for (int space = 0; space < 4; space++)
                                         {
+                                            // 2026-12-05부터 모놀리스 개편(경기 시작 선택·카드 뽑기·5장) 기록. 결과 공간·로비 맵이 없는 실행도 찾는다.
+                                            var draftFlow = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: (space & 2) != 0, vsIntro: vs == 0, cardDraft: true);
+                                            if (draftFlow.ComputeChecksum() == recording.ConfigChecksum) return draftFlow;
                                             if (vs == 0 && space == 0) continue; // 위의 기본 카드 설정과 같다.
                                             var flow = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: (space & 2) != 0, vsIntro: vs == 0);
                                             if (flow.ComputeChecksum() == recording.ConfigChecksum) return flow;
@@ -364,15 +405,19 @@ namespace Knockbox.Game
                                             {
                                                 var exit = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: true, vsIntro: vs == 0, lobbyExit: true);
                                                 if (exit.ComputeChecksum() == recording.ConfigChecksum) return exit;
+                                                var draftExit = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: true, vsIntro: vs == 0, lobbyExit: true, cardDraft: true);
+                                                if (draftExit.ComputeChecksum() == recording.ConfigChecksum) return draftExit;
                                             }
                                             // 2026-11-20부터 결과 발표(결과 공간 전용 잠금)와 결과 공간 물리 실험이 있는 기록.
                                             if ((space & 1) == 0) continue;
                                             foreach (int ceremony in ResultsCeremonyCandidates())
                                             foreach (int release in ResultsPropReleaseCandidates())
                                             for (int lobbyExit = 0; lobbyExit < ((space & 2) != 0 ? 2 : 1); lobbyExit++)
+                                            // 2026-12-05부터 모놀리스 개편(경기 시작 선택·카드 뽑기·5장) 기록.
+                                            for (int draft = 0; draft < 2; draft++)
                                             {
                                                 var stage = CardCollectionRules.Apply(config, resultsSpace: true, lobbySpace: (space & 2) != 0, vsIntro: vs == 0,
-                                                    lobbyExit: lobbyExit == 1, resultsCeremonyTicks: ceremony, resultsPropReleaseTick: release);
+                                                    lobbyExit: lobbyExit == 1, resultsCeremonyTicks: ceremony, resultsPropReleaseTick: release, cardDraft: draft == 1);
                                                 if (stage.ComputeChecksum() == recording.ConfigChecksum) return stage;
                                             }
                                         }
@@ -733,7 +778,7 @@ namespace Knockbox.Game
                 grip: grip, destruct: destruct, cells: voronoiCells, slime: slimeCharacter && grip, cursorCarry: true);
             return includeFrontend && brawlExperiment
                 ? CardCollectionRules.Apply(config, resultsSpace: resultsMap != null, lobbySpace: lobbyMap != null, vsIntro: false, lobbyExit: true,
-                    resultsCeremonyTicks: ResultsCeremonyTicksFor(resultsMap), resultsPropReleaseTick: ResultsPropReleaseTickFor(resultsMap)) : config;
+                    resultsCeremonyTicks: ResultsCeremonyTicksFor(resultsMap), resultsPropReleaseTick: ResultsPropReleaseTickFor(resultsMap), cardDraft: true) : config;
         }
 
         /// <summary>결과 발표 잠금 틱(2026-11-20): 결과 맵의 발표 값. 결과 맵이 없으면 0.</summary>
@@ -895,6 +940,7 @@ namespace Knockbox.Game
             else
             {
                 World.Step(p1, p2);
+                HoldPracticePickTimer();
             }
             TicksRun++;
             bool roundTransition = false;

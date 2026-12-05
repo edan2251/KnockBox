@@ -15,7 +15,6 @@ namespace Knockbox.Game.UI
         public Color background = PaletteAsset.FrontendDefaults.Background;
         public Color ink = PaletteAsset.FrontendDefaults.Ink;
         public Color white = PaletteAsset.Neutral;
-        public Color card = PaletteAsset.FrontendDefaults.Card;
         [Header("UI palette")]
         public Color floor = PaletteAsset.FrontendDefaults.Floor;
         public Color input = PaletteAsset.FrontendDefaults.Input;
@@ -24,15 +23,12 @@ namespace Knockbox.Game.UI
         public Color status = PaletteAsset.FrontendDefaults.Status;
         public Color back = PaletteAsset.FrontendDefaults.Back;
         public Color hint = PaletteAsset.FrontendDefaults.Hint;
-        public Color arrow = PaletteAsset.FrontendDefaults.Arrow;
         public Color inventory = PaletteAsset.FrontendDefaults.Inventory;
         public Color emptyScore = PaletteAsset.FrontendDefaults.EmptyScore;
         public Color duelLeft = PaletteAsset.FrontendDefaults.Left;
         public Color duelRight = PaletteAsset.FrontendDefaults.Right;
         public Color selectedLeft = PaletteAsset.FrontendDefaults.SelectedLeft;
         public Color selectedRight = PaletteAsset.FrontendDefaults.SelectedRight;
-        public Color inactiveLeft = PaletteAsset.FrontendDefaults.InactiveLeft;
-        public Color inactiveRight = PaletteAsset.FrontendDefaults.InactiveRight;
         public string logo = "KNOCKBOX";
         public string createRoom = "방 만들기";
         public string joinRoom = "코드로 참가";

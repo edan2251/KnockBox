@@ -74,7 +74,6 @@ namespace Knockbox.Presentation
         {
             public static Color Background => Hex(0x030512);
             public static Color Ink => Hex(0x020304);
-            public static Color Card => Hex(0xE8EAED);
             public static Color Floor => Hex(0x22263B);
             public static Color Input => Hex(0x161A2A);
             public static Color Placeholder => Hex(0x8C949E);
@@ -82,15 +81,12 @@ namespace Knockbox.Presentation
             public static Color Status => Hex(0xC4CAD2);
             public static Color Back => Hex(0xB6BCC6);
             public static Color Hint => Hex(0xBEC1CA);
-            public static Color Arrow => Hex(0x222634);
             public static Color Inventory => new Color32(15,17,28,235);
             public static Color EmptyScore => new Color32(75,83,100,230);
             public static Color Left => Hex(0x49391E);
             public static Color Right => Hex(0x3A164D);
             public static Color SelectedLeft => Hex(0x574423);
             public static Color SelectedRight => Hex(0x4A1B63);
-            public static Color InactiveLeft => Hex(0x100D09);
-            public static Color InactiveRight => Hex(0x0D0813);
             /// <summary>옵션 펼침 목록 아래 그림자.</summary>
             public static Color PopoverShadow => new Color32(0, 0, 0, 128);
             // 연습 체크리스트(2026-11-30): 각진 반투명 상자와 회색 안내 글자·진행 점.
@@ -138,8 +134,23 @@ namespace Knockbox.Presentation
             public static Color LabelOutline => new Color32(5, 6, 12, 220);
             /// <summary>진입 기운의 밝은 쪽(플레이어 색과 섞어 카드 면 발광에 쓴다).</summary>
             public static Color EnergyHighlight => Hex(0xFFFFFF);
-            /// <summary>진입 기운이 찬 동안 그림 영역 사선 무늬(옅게).</summary>
-            public static Color EnergyStripe => new Color32(255, 255, 255, 31);
+            /// <summary>
+            /// 호버한 비석의 아이콘 배경 등급색(2026-12-05 사용자 확정): 일반 옥빛, 희귀 강철 파랑, 전설 벽돌 빨강. 플레이어 색으로 돌리지 않는다.
+            /// 어두운 비석(남색)에 묻히도록 채도·밝기를 낮췄고, 희귀는 에너지 청록, 전설은 피격 빨강과 구분한다.
+            /// </summary>
+            public static Color RarityCommon => Hex(0x4F8C78);
+            public static Color RarityRare => Hex(0x4A78A8);
+            public static Color RarityLegendary => Hex(0xA8483F);
+            /// <summary>등급색 위의 아이콘(세 등급색 모두에서 읽히는 진한 남색).</summary>
+            public static Color IconOnRarity => Hex(0x11141E);
+            /// <summary>
+            /// 등급색 위에서 움직이는 발동 방식 무늬(2026-12-06 사용자 요청: 흰 줄무늬보다 배경에 어우러지는 띠 색). 흰색 대신 등급색마다
+            /// 같은 색상(hue)의 밝은 파스텔을 옅게 얹어 채도가 빠진 회색빛 줄이 아니라 바탕과 한 계열의 무늬로 보이게 한다.
+            /// </summary>
+            public static Color RarityCommonPattern => new Color32(0x7B, 0xD4, 0xB7, PatternAlpha);
+            public static Color RarityRarePattern => new Color32(0x73, 0xAB, 0xE6, PatternAlpha);
+            public static Color RarityLegendaryPattern => new Color32(0xEB, 0x7F, 0x75, PatternAlpha);
+            const byte PatternAlpha = 92;
         }
         /// <summary>토큰 구성이 바뀌면 올린다. ProjectSetup이 낮은 버전의 에셋을 새 기본값으로 바꾼다.</summary>
         public const int CurrentVersion = 2;

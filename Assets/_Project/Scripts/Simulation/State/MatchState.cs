@@ -81,6 +81,14 @@ namespace Knockbox.Simulation
         public MatchEndKind EndKind;
         /// <summary>최종 점수는 즉시 확정하고, 이 값부터 원을 채우는 것은 화면에서만 한다.</summary>
         public int WinnerSetsBeforeForfeit;
+        /// <summary>
+        /// 경기 시작 선택(2026-12-05, MatchParams.OpeningPick)에서 남은 차례(지금 차례 포함, 2 → 1 → 0). 0이면 세트 패자 선택이거나 선택 단계가 아니다.
+        /// </summary>
+        public int OpeningLeft;
+        /// <summary>다음 경기 시작 선택의 첫 선택자(0 = P1, 1 = P2). 경기 시작 선택을 열 때마다 번갈아 바꾼다(재대결마다 선공 교대).</summary>
+        public int OpeningNext;
+        /// <summary>경기 시작 선택 중인지(SetPick 단계이면서 남은 차례가 있음).</summary>
+        public readonly bool InOpening => Phase == MatchPhase.SetPick && OpeningLeft > 0;
         public readonly bool Forfeited => EndKind != MatchEndKind.Normal;
         public readonly bool Departed => EndKind == MatchEndKind.LeaveP1 || EndKind == MatchEndKind.LeaveP2;
         public readonly int ForfeitLoser => EndKind == MatchEndKind.SurrenderP1 || EndKind == MatchEndKind.LeaveP1 ? 0 : 1;
@@ -142,6 +150,11 @@ namespace Knockbox.Simulation
             v.Value("FormChoice0", -1);
             v.Value("FormChoice1", -1);
             v.Value(nameof(PickedAt), PickedAt);
+            // 경기 시작 선택(2026-12-05): 그 전 기록은 둘 다 늘 0이라 0이 아닐 때만 넣는다(기존 체크섬 그대로).
+            if (OpeningLeft != 0)
+                v.Value(nameof(OpeningLeft), OpeningLeft);
+            if (OpeningNext != 0)
+                v.Value(nameof(OpeningNext), OpeningNext);
             v.Begin(nameof(Rotation));
             Rotation.Visit(ref v);
             v.End();

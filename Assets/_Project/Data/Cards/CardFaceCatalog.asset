@@ -25,6 +25,7 @@ MonoBehaviour:
     - text: "\uD6C4\uB51C \uC99D\uAC00 (\uC784\uC2DC)"
       polarity: 2
     icon: 0
+    activation: 2
     iconSprite: {fileID: 0}
     placeholder: 1
   - cardId: 1001
@@ -37,6 +38,7 @@ MonoBehaviour:
     - text: "\uC774\uB3D9 \uAC10\uC18C (\uC784\uC2DC)"
       polarity: 2
     icon: 1
+    activation: 0
     iconSprite: {fileID: 0}
     placeholder: 1
   - cardId: 1002
@@ -49,5 +51,6 @@ MonoBehaviour:
     - text: "\uD6A8\uACFC \uBBF8\uAD6C\uD604"
       polarity: 0
     icon: 2
+    activation: 1
     iconSprite: {fileID: 0}
     placeholder: 1

@@ -75,9 +75,11 @@ namespace Knockbox.Tests.PlayMode
                     yield return AdvanceTrial(runner, () => stage.EntranceSettled);
                     var stele = stage.Monolith(Enumerable.Range(0, stage.MonolithCount).Single(i => stage.OptionOf(i) == 1));
                     Assert.IsTrue(stele.Hit.isActiveAndEnabled && stele.Hit.interactable);
+                    // 후보 순서는 선수별 뽑기로 섞인다(2026-12-05). 고른 후보의 카드를 상태에서 읽는다.
+                    int chosen = PickOption.AugmentOf(runner.World.State.Match.GetOption(1));
                     stele.Hit.onClick.Invoke();
                     yield return AdvanceTrial(runner, () => runner.World.State.Fighter0.Augments.Count == 1);
-                    Assert.AreEqual(CardCollectionRules.FirstCardId + 1, runner.World.State.Fighter0.Augments.Get(0));
+                    Assert.AreEqual(chosen, runner.World.State.Fighter0.Augments.Get(0));
                 }
                 else
                 {
@@ -165,7 +167,7 @@ namespace Knockbox.Tests.PlayMode
                 Assert.AreEqual(0, presenter.CardPickStage.Picker);
                 control.ChooseCard(0);
                 yield return AdvanceTrial(runner, () => runner.World.State.Match.Phase == MatchPhase.Fighting);
-                Assert.AreEqual(1, runner.World.State.Fighter0.Augments.Count);
+                Assert.AreEqual(2, runner.World.State.Fighter0.Augments.Count, "경기 시작 선택 1장 + 세트 패배 보상 1장");
                 Assert.IsTrue(runner.TryDebugMatchWin(0));
                 yield return AdvanceTrial(runner, () => runner.World.InResultsSpace);
                 Assert.AreEqual(FrontendScreen.Podium, control.View.Screen);

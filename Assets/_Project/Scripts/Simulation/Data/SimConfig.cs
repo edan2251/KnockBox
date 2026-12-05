@@ -199,6 +199,24 @@ namespace Knockbox.Simulation
         /// 0이면 결과 공간(MatchEnd)에서는 물리를 진행하지 않는다(그 전 규칙).
         /// </summary>
         public int ResultsPropReleaseTick;
+        /// <summary>
+        /// 카드 뽑기(2026-12-05 모놀리스 개편): 켜면 선택이 시작될 때 고르는 선수마다 카드 목록에서 서로 다른 후보를 최대 3장 뽑는다
+        /// (등급 가중치 비율로, 그 선수가 이미 가진 중복 불가 카드는 빼고, 뽑힌 순서가 곧 비석 순서). 상태 난수(SimState.Rng)를 쓴다.
+        /// 끈 설정(그 전 기록)은 카드 목록 전체를 번호 순서로 제시한다.
+        /// </summary>
+        public bool DrawCards;
+        /// <summary>카드 뽑기의 등급별 가중치(일반·희귀·전설). 0이면 그 등급은 나오지 않는다. 확률 = 가중치 / 남은 후보 가중치 합.</summary>
+        public int CommonWeight;
+        public int RareWeight;
+        public int LegendaryWeight;
+        /// <summary>
+        /// 경기 시작 선택(2026-12-05 모놀리스 개편): 켜면 새 경기(StartNewMatch)의 1라운드 전에 두 선수가 차례로 카드를 1장씩 고른다(SetPick 단계, MatchState.OpeningLeft).
+        /// 첫 선택자는 경기마다 번갈아 바뀐다(MatchState.OpeningFirst). 끈 설정은 바로 1라운드로 간다.
+        /// </summary>
+        public bool OpeningPick;
+
+        public readonly int RarityWeight(AugmentRarity rarity) =>
+            rarity == AugmentRarity.Common ? CommonWeight : rarity == AugmentRarity.Rare ? RareWeight : rarity == AugmentRarity.Legendary ? LegendaryWeight : 0;
 
         public static MatchParams Default => new MatchParams
         {
@@ -249,6 +267,16 @@ namespace Knockbox.Simulation
                 v.Value(nameof(ResultsCeremonyTicks), ResultsCeremonyTicks);
             if (ResultsSpace && ResultsPropReleaseTick != 0)
                 v.Value(nameof(ResultsPropReleaseTick), ResultsPropReleaseTick);
+            // 모놀리스 개편(2026-12-05)은 켤 때만 넣는다(그 전 설정의 체크섬은 그대로).
+            if (DrawCards)
+            {
+                v.Value(nameof(DrawCards), true);
+                v.Value(nameof(CommonWeight), CommonWeight);
+                v.Value(nameof(RareWeight), RareWeight);
+                v.Value(nameof(LegendaryWeight), LegendaryWeight);
+            }
+            if (OpeningPick)
+                v.Value(nameof(OpeningPick), true);
         }
     }
 

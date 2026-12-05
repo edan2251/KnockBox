@@ -472,7 +472,7 @@ namespace Knockbox.Game.UI
             // 무대는 그대로 두다가 낙하 후반(로비와 같은 42틱)부터 빠진다.
             float leave = Range(jump, LobbySceneLeaveStart, PracticeSession.JumpTotalTicks);
             motionPresenter.PresentFrontendStage(leave, false, 1 - Smooth(leave), 1, 1, 0, false,
-                RoundLight(MatchPhase.KO, true, 1f, leave, false), false, false);
+                RoundLight(MatchPhase.KO, true, 1f, leave), false, false);
             motionPresenter.Background.SetRoundLightPulse(-1);
             // 조준선·체력 막대는 숨기고(조작 없음), 뛰기 전까지는 바닥 그림자를 그대로 둔다(뛰면 PoseExitJump가 숨긴다).
             if (jump < PracticeSession.JumpSquashTicks) motionPresenter.ShowFighterShadows();

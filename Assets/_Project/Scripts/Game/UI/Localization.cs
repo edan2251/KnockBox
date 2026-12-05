@@ -241,10 +241,6 @@ namespace Knockbox.Game.UI
             ["멀리 던지기"] = new[] { "Long Throw", "遠投げ", "远掷" },
             ["{0} 획득"] = new[] { "{0} acquired", "{0} 獲得", "获得 {0}" },
             ["{0} 선택 중"] = new[] { "{0} is choosing", "{0} 選択中", "{0} 正在选择" },
-            ["P{0}, 하나를 고르세요"] = new[] { "P{0}, choose one", "P{0} 1枚選んでください", "P{0}，请选择一张" },
-            ["{0}초 / "] = new[] { "{0}s / ", "{0}秒 / ", "{0} 秒 / " },
-            ["능력 효과 준비 중"] = new[] { "Effects coming soon", "効果は準備中", "效果即将推出" },
-            ["카드 획득만 적용 / 능력 효과는 준비 중"] = new[] { "Cards are collected only / Effects coming soon", "カード獲得のみ反映 / 効果は準備中", "仅记录卡牌 / 效果即将推出" },
 
             // 연습
             ["[R] 대결 시작"] = new[] { "[R] Start Duel", "[R] 対戦開始", "[R] 开始对战" },

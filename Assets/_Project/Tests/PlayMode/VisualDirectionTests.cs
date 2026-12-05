@@ -30,6 +30,17 @@ namespace Knockbox.Tests.PlayMode
         static float Contrast(float a, float b) => (Mathf.Max(a, b) + 0.05f) / (Mathf.Min(a, b) + 0.05f);
 
         /// <summary>카메라를 렌더 텍스처로 한 장 그린다(2026-11-27 Sandbox·시나리오 도구 정리 때 ScenarioPlayer에서 옮김).</summary>
+        /// <summary>새 경기의 경기 시작 선택(2026-12-05)을 두 선수가 첫 후보로 마치고 1라운드 Countdown까지 진행한다.</summary>
+        static void ResolveOpening(MatchRunner runner)
+        {
+            for (int i = 0; i < 2000 && runner.World.State.Match.InOpening; i++)
+            {
+                runner.RequestCardSelection(runner.World.State.Match.Picker, 0);
+                runner.StepOnce();
+            }
+            Assert.IsFalse(runner.World.State.Match.InOpening, "경기 시작 선택을 마침");
+        }
+
         internal static Texture2D RenderCamera(Camera camera, int width, int height)
         {
             var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
@@ -134,6 +145,7 @@ namespace Knockbox.Tests.PlayMode
             Assert.IsTrue(runner.World.InPractice);
             Assert.IsTrue(runner.ToggleReady(0));
             runner.StepOnce();
+            ResolveOpening(runner);
             Assert.AreEqual(MatchPhase.Countdown, runner.World.State.Match.Phase);
             yield return null;
             foreach (int direction in new[] { -1, 1 })
@@ -313,6 +325,7 @@ namespace Knockbox.Tests.PlayMode
             Assert.IsTrue(runner.World.InPractice);
             Assert.IsTrue(runner.ToggleReady(0));
             runner.StepOnce();
+            ResolveOpening(runner);
             for (int i = 0; i < 800 && runner.World.State.Match.Phase == MatchPhase.Countdown; i++) runner.StepOnce();
             Assert.AreEqual(MatchPhase.Fighting, runner.World.State.Match.Phase);
             yield return null;

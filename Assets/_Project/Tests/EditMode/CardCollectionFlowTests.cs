@@ -277,5 +277,239 @@ namespace Knockbox.Tests.EditMode
             }
             finally{sessions[0].Dispose();sessions[1].Dispose();}
         }
+
+        // ── 2026-12-05 모놀리스 개편: 경기 시작 선택, 선수별 카드 뽑기(등급 가중치·중복 속성), 보유 5장 ──
+
+        static SimConfig DraftConfig(bool fast = false, AugmentDef[] cards = null)
+        {
+            var combat = BrawlParams.Combat(CombatParams.Default, combinedAttackInput:true, revisedBalance:true);
+            var original = new SimConfig(BrawlParams.Movement(MovementParams.Default), BrawlParams.Match(MatchParams.Default), combat, RuleSet.Brawl);
+            var config = CardCollectionRules.Apply(original, cardDraft:true);
+            var match = config.Match;
+            if(fast) { match.IntroCountdownTicks=6;match.CountdownTicks=6;match.KoTicks=6;match.PickHoldTicks=4;match.MatchEndMinTicks=60;combat.MaxHealth=1; }
+            return new SimConfig(config.Movement,match,combat,config.Rules,cards ?? config.Augments);
+        }
+
+        /// <summary>실제 경기 시작(로비 퇴장·연습 대결·재대결)과 같은 SimState.StartNewMatch로 새 경기를 연다.</summary>
+        static SimWorld DraftWorld(SimConfig config, uint seed = 7u)
+        {
+            var arena=Arena;
+            var state=SimState.CreateMatch(config,new[]{arena},seed,MatchPhase.Countdown);
+            SimState.StartNewMatch(ref state,config,arena);
+            return new SimWorld(config,arena,state);
+        }
+
+        /// <summary>지금 차례의 선택을 마치고(고른 뒤 확정 대기까지) 다음 단계로 넘어간 틱까지 진행한다.</summary>
+        static void FinishPick(SimWorld w,int index)
+        {
+            int picker=w.State.Match.Picker;int left=w.State.Match.OpeningLeft;
+            Pick(w,index);
+            for(int i=0;i<400 && w.State.Match.Phase==MatchPhase.SetPick && w.State.Match.Picker==picker && w.State.Match.OpeningLeft==left;i++)w.Step(default,default);
+        }
+
+        static AugmentDef DraftCard(int index,AugmentRarity rarity,bool unique) => new AugmentDef
+        {
+            Id=CardCollectionRules.FirstCardId+index,Name="C"+index,Target=AugmentTarget.Common,MaxStacks=4,Rarity=rarity,Unique=unique,
+        };
+
+        [Test]
+        public void Draft_RulesAreOptIn_AndOldConfigKeepsChecksumFields()
+        {
+            var old=Config();var draft=DraftConfig();
+            Assert.IsFalse(old.Match.DrawCards);Assert.IsFalse(old.Match.OpeningPick);Assert.AreEqual(4,old.Match.MaxPicks);
+            Assert.IsTrue(draft.Match.DrawCards);Assert.IsTrue(draft.Match.OpeningPick);Assert.AreEqual(5,draft.Match.MaxPicks);
+            Assert.AreEqual(5,AugmentState.Capacity);
+            Assert.AreEqual(CardCollectionRules.Cards.Length,draft.Augments.Length);
+            Assert.AreNotEqual(old.ComputeChecksum(),draft.ComputeChecksum());
+            // 중복 불가는 켤 때만 체크섬에 들어간다(기본값인 중복 가능 카드의 설정 해시는 그 전 기록과 같다).
+            var plain=new AugmentDef{Id=1000,Target=AugmentTarget.Common,MaxStacks=4};
+            var cfgA=new SimConfig(old.Movement,old.Match,old.Combat,old.Rules,new[]{plain});
+            plain.Unique=true;var cfgB=new SimConfig(old.Movement,old.Match,old.Combat,old.Rules,new[]{plain});
+            Assert.AreNotEqual(cfgA.ComputeChecksum(),cfgB.ComputeChecksum());
+            // 빈 다섯째 칸·경기 시작 선택 없음(0)은 상태 체크섬에 들어가지 않는다.
+            var w=World();uint before=w.ComputeChecksum();
+            w.State.Match.OpeningLeft=0;w.State.Match.OpeningNext=0;w.State.Fighter0.Augments.Slot4=0;
+            Assert.AreEqual(before,w.ComputeChecksum());
+            w.State.Fighter0.Augments.Slot4=1001;Assert.AreNotEqual(before,w.ComputeChecksum(),"쓰인 다섯째 칸은 체크섬에 포함");
+        }
+
+        [Test]
+        public void Draft_CountdownCreatedState_HasNoOpeningPick()
+        {
+            // 메뉴 뒤 정지 배경·맵 제작기 시험·기록 재생의 시작 상태는 1라운드 그대로(경기 시작 선택은 StartNewMatch에서만).
+            var config=DraftConfig(true);var arena=Arena;
+            var w=new SimWorld(config,arena,SimState.CreateMatch(config,new[]{arena},7u,MatchPhase.Countdown));
+            Assert.AreEqual(MatchPhase.Countdown,w.State.Match.Phase);Assert.AreEqual(0,w.State.Match.OpeningLeft);Assert.AreEqual(-1,w.State.Match.Picker);
+        }
+
+        [Test]
+        public void Draft_OpeningPick_P1ThenP2_ThenRoundOneCountdown()
+        {
+            var w=DraftWorld(DraftConfig(true));
+            var m=w.State.Match;
+            Assert.AreEqual(MatchPhase.SetPick,m.Phase);Assert.AreEqual(0,m.Picker);Assert.AreEqual(2,m.OpeningLeft);Assert.IsTrue(m.InOpening);
+            Assert.AreEqual(1,m.Round);Assert.AreEqual(3,m.OptionCount);
+            FinishPick(w,1);
+            m=w.State.Match;
+            Assert.AreEqual(MatchPhase.SetPick,m.Phase,"P1이 고른 뒤 P2 차례");Assert.AreEqual(1,m.Picker);Assert.AreEqual(1,m.OpeningLeft);
+            Assert.AreEqual(1,m.Round,"라운드 번호는 그대로");Assert.AreEqual(3,m.OptionCount);
+            Assert.AreEqual(1,w.State.Fighter0.Augments.Count);Assert.AreEqual(0,w.State.Fighter1.Augments.Count);
+            FinishPick(w,0);
+            m=w.State.Match;
+            Assert.AreEqual(MatchPhase.Countdown,m.Phase);Assert.AreEqual(0,m.PhaseTick);Assert.AreEqual(1,m.Round);
+            Assert.AreEqual(-1,m.Picker);Assert.AreEqual(0,m.OpeningLeft);
+            Assert.AreEqual(1,w.State.Fighter1.Augments.Count);Assert.AreEqual(1,m.Picks0);Assert.AreEqual(1,m.Picks1);
+            Fighting(w);
+        }
+
+        [Test]
+        public void Draft_FullMatch_HoldsFiveCards_LoserOnlyPicks_RematchAlternatesFirstPicker()
+        {
+            var w=DraftWorld(DraftConfig(true));
+            Assert.AreEqual(0,w.State.Match.Picker,"첫 경기는 P1부터");
+            FinishPick(w,0);FinishPick(w,0);
+            for(int set=0;set<5;set++)
+            {
+                LoseSet(w,1);
+                if(set<4){Assert.AreEqual(MatchPhase.SetPick,w.State.Match.Phase);Assert.AreEqual(1,w.State.Match.Picker);Assert.AreEqual(0,w.State.Match.OpeningLeft);FinishPick(w,0);Fighting(w);}
+            }
+            Assert.AreEqual(MatchPhase.MatchEnd,w.State.Match.Phase);
+            Assert.AreEqual(5,w.State.Fighter1.Augments.Count,"경기 시작 1장 + 세트 패배 4장");
+            Assert.AreEqual(1,w.State.Fighter0.Augments.Count,"세트를 지지 않은 선수는 시작 카드만");
+            Assert.AreEqual(5,w.State.Match.Picks1);
+            for(int i=0;i<150&&w.State.Match.Phase==MatchPhase.MatchEnd;i++)w.Step(i%2==0?Press(InputButtons.Attack):default,default);
+            var m=w.State.Match;
+            Assert.AreEqual(MatchPhase.SetPick,m.Phase,"재대결도 경기 시작 선택부터");Assert.AreEqual(1,m.Picker,"재대결은 선공 교대");
+            Assert.AreEqual(0,w.State.Fighter0.Augments.Count+w.State.Fighter1.Augments.Count);
+            FinishPick(w,2);Assert.AreEqual(0,w.State.Match.Picker);FinishPick(w,2);
+            Assert.AreEqual(MatchPhase.Countdown,w.State.Match.Phase);
+        }
+
+        [Test]
+        public void Draft_CandidatesAreDistinct_WeightedByRarity_AndSkipOwnedUniqueCards()
+        {
+            var cards=new[]
+            {
+                DraftCard(0,AugmentRarity.Common,false),DraftCard(1,AugmentRarity.Common,true),DraftCard(2,AugmentRarity.Rare,false),
+                DraftCard(3,AugmentRarity.Rare,true),DraftCard(4,AugmentRarity.Legendary,false),DraftCard(5,AugmentRarity.Legendary,true),
+            };
+            var config=DraftConfig(false,cards);
+            var rng=new SimRng(12345u);var counts=new int[cards.Length];int trials=20000;
+            AugmentState held=default;held.Add(cards[1].Id);held.Add(cards[2].Id);
+            var fighter=default(FighterState);fighter.Augments=held;
+            for(int t=0;t<trials;t++)
+            {
+                MatchState m=default;
+                Assert.AreEqual(3,MatchFlow.BuildOptions(ref m,ref rng,fighter,config));
+                var seen=new HashSet<int>();
+                for(int i=0;i<3;i++)
+                {
+                    int id=PickOption.AugmentOf(m.GetOption(i));
+                    Assert.IsTrue(seen.Add(id),"한 선수의 후보 3장은 서로 다름");
+                    Assert.AreNotEqual(cards[1].Id,id,"가진 중복 불가 카드는 나오지 않음");
+                    if(i==0)counts[id-CardCollectionRules.FirstCardId]++;
+                }
+            }
+            Assert.Greater(counts[2],0,"가진 중복 가능 카드는 다시 나옴");
+            // 첫 장의 확률 = 등급 가중치 / 남은 후보 가중치 합(일반 70, 희귀 25×2, 전설 5×2 → 130).
+            float total=CardCollectionRules.CommonWeight+CardCollectionRules.RareWeight*2+CardCollectionRules.LegendaryWeight*2;
+            Assert.AreEqual(CardCollectionRules.CommonWeight/total,counts[0]/(float)trials,.015f);
+            Assert.AreEqual(CardCollectionRules.RareWeight/total,counts[3]/(float)trials,.015f);
+            Assert.AreEqual(CardCollectionRules.LegendaryWeight/total,counts[4]/(float)trials,.01f);
+        }
+
+        [Test]
+        public void Draft_ZeroWeightRarityNeverOffered_AndShortPoolOffersWhatIsLeft()
+        {
+            var cards=new[]{DraftCard(0,AugmentRarity.Common,true),DraftCard(1,AugmentRarity.Legendary,false),DraftCard(2,AugmentRarity.Rare,true)};
+            var source=DraftConfig(false,cards);var match=source.Match;match.LegendaryWeight=0;
+            var config=new SimConfig(source.Movement,match,source.Combat,source.Rules,cards);
+            var rng=new SimRng(9u);var fighter=default(FighterState);
+            MatchState m=default;
+            Assert.AreEqual(2,MatchFlow.BuildOptions(ref m,ref rng,fighter,config),"가중치 0 등급은 빼고 남은 만큼만");
+            fighter.Augments.Add(cards[0].Id);fighter.Augments.Add(cards[2].Id);
+            Assert.AreEqual(0,MatchFlow.BuildOptions(ref m,ref rng,fighter,config),"후보가 없으면 0장");
+        }
+
+        [Test]
+        public void Draft_ThreeCardPool_OrderIsShuffledPerPlayer_AndSameSeedSameOptions()
+        {
+            var orders=new HashSet<string>();
+            for(uint seed=1;seed<=40;seed++)
+            {
+                var a=DraftWorld(DraftConfig(true),seed);var b=DraftWorld(DraftConfig(true),seed);
+                Assert.AreEqual(a.ComputeChecksum(),b.ComputeChecksum());
+                var m=a.State.Match;orders.Add(m.Option0+","+m.Option1+","+m.Option2);
+            }
+            Assert.Greater(orders.Count,3,"세 장뿐이어도 비석 순서가 섞인다");
+        }
+
+        [Test]
+        public void PracticeCheatCard_ForcedRarity_AvoidsOtherSlots_FallsBackWhenRarityMissing()
+        {
+            var cards=new[]
+            {
+                DraftCard(0,AugmentRarity.Common,false),DraftCard(1,AugmentRarity.Common,true),DraftCard(2,AugmentRarity.Rare,false),
+                DraftCard(3,AugmentRarity.Rare,false),DraftCard(4,AugmentRarity.Common,false),
+            };
+            var config=DraftConfig(false,cards);
+            MatchState m=default;
+            m.SetOption(0,PickOption.AugmentBase+cards[0].Id);m.SetOption(1,PickOption.AugmentBase+cards[2].Id);m.SetOption(2,PickOption.AugmentBase+cards[4].Id);
+            AugmentState held=default;held.Add(cards[1].Id);
+            var random=new System.Random(3);
+            for(int t=0;t<300;t++)
+            {
+                int rare=DebugHotkeys.PracticeCheatCard(config,m,held,0,AugmentRarity.Rare,random);
+                Assert.AreEqual(cards[3].Id,rare,"희귀를 정하면 다른 비석(희귀 2)과 겹치지 않는 희귀 카드");
+                int any=DebugHotkeys.PracticeCheatCard(config,m,held,1,null,random);
+                Assert.AreNotEqual(cards[1].Id,any,"가진 중복 불가 카드는 나오지 않음");
+                Assert.AreNotEqual(cards[0].Id,any);Assert.AreNotEqual(cards[4].Id,any,"다른 비석의 카드와 겹치지 않음");
+                int legendary=DebugHotkeys.PracticeCheatCard(config,m,held,2,AugmentRarity.Legendary,random);
+                Assert.AreNotEqual(cards[1].Id,legendary,"전설 카드가 없으면 아무 카드(가진 중복 불가 제외)");
+                Assert.IsTrue(legendary==cards[3].Id||legendary==cards[4].Id,"그때도 다른 비석과 겹치지 않는 카드 먼저");
+            }
+            // 카드 3장·비석 3개(지금 Main): 다른 비석과 겹치지 않는 카드는 지금 비석의 카드뿐이라 같은 카드가 다시 나온다.
+            var main=DraftConfig(true);
+            var w=DraftWorld(main);var opening=w.State.Match;
+            for(int i=0;i<3;i++)
+                Assert.AreEqual(PickOption.AugmentOf(opening.GetOption(i)),DebugHotkeys.PracticeCheatCard(main,opening,default,i,AugmentRarity.Legendary,random));
+        }
+
+        [TestCase(true)] [TestCase(false)]
+        public void Draft_ReplayAndRollbackSevenFrames_ExactChecksum(bool fast)
+        {
+            var config=DraftConfig(fast);
+            if(!fast){var combat=config.Combat;combat.MaxHealth=1;config=new SimConfig(config.Movement,config.Match,combat,config.Rules,config.Augments);}
+            var arena=Arena;var w=DraftWorld(config);
+            var rec=InputRecording.Begin(config,arena,7u,SimState.SpawnCenter(config,arena,0),SimState.SpawnCenter(config,arena,1),MatchPhase.Countdown,config.Rules.Format());
+            w.State=rec.BuildState(config,new[]{arena});
+            Assert.AreEqual(MatchPhase.Countdown,w.State.Match.Phase,"처음부터 1라운드로 만든 기록은 경기 시작 선택 없이");
+            var sync=new SyncTest<SimWorld>(w,7);
+            var p1=new FrontendInputSource(()=>w,()=>false,new BrawlChaserBot(()=>w,0,10),0,true);
+            var p2=new FrontendInputSource(()=>w,()=>false,new BrawlBot(()=>w,1,0xB22u),1,true);
+            int t=0;
+            for(;t<40000 && w.State.Match.Phase!=MatchPhase.MatchEnd;t++)
+            {
+                var a=p1.Poll(t);var b=p2.Poll(t);rec.Append(a,b);sync.Advance(a,b);
+            }
+            Assert.AreEqual(MatchPhase.MatchEnd,w.State.Match.Phase);
+            Assert.GreaterOrEqual(w.State.Fighter0.Augments.Count+w.State.Fighter1.Augments.Count,1);
+            // 재대결(StartNewMatch)의 경기 시작 선택 두 번과 1라운드 진입까지 같은 기록·되감기로 확인한다.
+            for(int i=0;i<400 && w.State.Match.Phase==MatchPhase.MatchEnd;i++,t++)
+            {
+                var a=i%2==0?Press(InputButtons.Attack):default;rec.Append(a,default);sync.Advance(a,default);
+            }
+            Assert.IsTrue(w.State.Match.InOpening,"재대결은 경기 시작 선택부터");
+            for(int i=0;i<4000 && w.State.Match.Phase!=MatchPhase.Fighting;i++,t++)
+            {
+                var a=p1.Poll(t);var b=p2.Poll(t);rec.Append(a,b);sync.Advance(a,b);
+            }
+            Assert.AreEqual(MatchPhase.Fighting,w.State.Match.Phase);
+            Assert.AreEqual(1,w.State.Fighter0.Augments.Count);Assert.AreEqual(1,w.State.Fighter1.Augments.Count);
+            Assert.AreEqual(0,sync.MismatchCount,sync.FirstMismatch?.ToString());
+            rec.Finish(w.ComputeChecksum());
+            Assert.AreEqual(rec.FinalChecksum,InputRecording.FromBytes(rec.ToBytes()).Replay(config,arena));
+            TestContext.WriteLine($"{rec.Count} ticks, collected {w.State.Fighter0.Augments.Count}/{w.State.Fighter1.Augments.Count}, checksum {rec.FinalChecksum:X8}");
+        }
     }
 }

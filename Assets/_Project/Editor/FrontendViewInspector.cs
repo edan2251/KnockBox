@@ -15,7 +15,7 @@ namespace Knockbox.EditorTools
             EditorGUILayout.HelpBox("실제 실행에 쓰이는 UI입니다. 아래 화면 열기로 같은 오브젝트를 보며 RectTransform·Text·Image를 수정하세요. Play는 항상 메인에서 시작합니다. 연출 기준값은 다시 캡처하지 마세요.",MessageType.Info);
             using(new EditorGUI.DisabledScope(Application.isPlaying||!view.IsAuthored))
             {
-                preview=(FrontendScreen)EditorGUILayout.Popup("편집 화면",(int)preview,new[]{"경기 화면","메인","코드 참가","로비 대기","대결 소개","카드 선택","경기 결과"});
+                preview=(FrontendScreen)EditorGUILayout.Popup("편집 화면",(int)preview,new[]{"경기 화면","메인","코드 참가","로비 대기","대결 소개","경기 결과"});
                 if(GUILayout.Button("선택한 화면 열기"))
                 {
                     Undo.RegisterFullObjectHierarchyUndo(view.gameObject,"화면 편집 열기");

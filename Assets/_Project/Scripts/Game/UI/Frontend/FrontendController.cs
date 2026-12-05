@@ -21,7 +21,7 @@ namespace Knockbox.Game.UI
         int arenaBuildBeat = -1;
         string lastRoomError;
         bool joinEntry, createEntry, joinQueued;
-        int submittedRound=-1, lastPicker=-1, lastPickedAt=-1;
+        int submittedRound=-1, submittedPicker=-1;
         int shownSlot=-1;
         // 연습은 한 번의 O로 즉시 재시작하므로, 전송 전에 짧게 준비 표시를 보여준다. 온라인은 확정 입력을 그대로 표시한다.
         const float PracticeReadyFeedbackSeconds = .65f;
@@ -84,7 +84,6 @@ namespace Knockbox.Game.UI
                 joinQueued=false;joinEntry=false;createEntry=false;lobby.CancelAndOpen();
             };
             View.CopyCode+=()=>GUIUtility.systemCopyBuffer=lobby.RoomCode;
-            View.CardClicked+=Choose;
             View.Rematch+=ReadyForRematch;
             online.ReturnedToSoloLobby+=()=>{peerLeftAt=Time.unscaledTime;presenter.SfxPlayer.Play(Sfx.UiBack, .5f);};
             runner.PointerOverFrontendButton=()=>View.PointerOverPodiumButton() || View.PointerOverEscapeMenu();
@@ -366,24 +365,23 @@ namespace Knockbox.Game.UI
             lobby.CancelAndOpen();
         }
 
-        /// <summary>이번 라운드에 카드 선택을 이미 보냈는지. 온라인 확정 전에 두 번째 카드를 보내지 않게 한다.</summary>
-        public bool CardSubmitted => runner != null && runner.FrontendWorld != null && submittedRound == runner.FrontendWorld.State.Match.Round;
+        /// <summary>
+        /// 이번 선택 단계에 카드 선택을 이미 보냈는지. 온라인 확정 전에 두 번째 카드를 보내지 않게 한다.
+        /// 경기 시작 선택은 같은 라운드에서 두 사람이 차례로 고르므로 라운드와 고르는 사람을 함께 본다.
+        /// </summary>
+        public bool CardSubmitted => runner != null && runner.FrontendWorld != null && SubmittedFor(runner.FrontendWorld.State.Match);
 
-        /// <summary>모놀리스 선택 무대도 기존 카드 UI와 같은 경로(FrontendInputSource.Choose)로 선택을 보낸다.</summary>
-        public void ChooseCard(int index) => Choose(index);
+        bool SubmittedFor(in MatchState m) => submittedRound == m.Round && submittedPicker == m.Picker;
 
-        /// <summary>모놀리스 무대가 켜져 있으면 기존 카드 화면 대신 경기 화면(Hidden) 위에서 고른다.</summary>
-        bool MonolithPick => presenter != null && presenter.CardPickStage != null && presenter.CardPickStage.UsesMonoliths;
-
-        void Choose(int index)
+        /// <summary>모놀리스 선택 무대가 고른 선택지를 FrontendInputSource.Choose 경로로 보낸다.</summary>
+        public void ChooseCard(int index)
         {
-            if(submittedRound==runner.FrontendWorld.State.Match.Round)return;
+            var m=runner.FrontendWorld.State.Match;
+            if(SubmittedFor(m))return;
             if(runner.RequestCardSelection(runner.LocalPlayerSlot,index))
             {
                 presenter.SfxPlayer.Play(Sfx.CardTouch, .55f);
-                submittedRound=runner.FrontendWorld.State.Match.Round;
-                View.CanChoose=false;
-                View.BeginCardFeedback(index);
+                submittedRound=m.Round;submittedPicker=m.Picker;
             }
         }
 
@@ -397,12 +395,12 @@ namespace Knockbox.Game.UI
             lobby.CancelAndOpen();
         }
 
-        // 기존 카드 패널과 모놀리스(Hidden)가 같은 확정 단계의 음악을 사용한다.
+        // 모놀리스 선택(경기 화면 위)은 선택 단계의 음악을 사용한다.
         void UpdateScore(FrontendScreen screen, in MatchState match, in MatchParams timing)
         {
             bool countdown = screen == FrontendScreen.Hidden && match.Phase == MatchPhase.Countdown;
             bool countIn = countdown && CardCollectionRules.HasCountIn(timing);
-            if (screen == FrontendScreen.Cards || (screen == FrontendScreen.Hidden && match.Phase == MatchPhase.SetPick))
+            if (screen == FrontendScreen.Hidden && match.Phase == MatchPhase.SetPick)
                 scoreScene = MusicScene.Cards;
             else if (screen == FrontendScreen.Hidden && match.Phase != MatchPhase.Practice)
             {
@@ -484,6 +482,8 @@ namespace Knockbox.Game.UI
             if(slot!=shownSlot){shownSlot=slot;View.SetLocalSlot(slot);}
             UpdateNames(slot);
             var m=runner.FrontendWorld.State.Match;
+            // 선택 단계를 벗어나면 보낸 기록을 지운다(재대결의 같은 라운드 번호에서 다시 고를 수 있게).
+            if(m.Phase!=MatchPhase.SetPick){submittedRound=-1;submittedPicker=-1;}
             FrontendScreen desired;
             var session=online.Session;
             // 방장이 혼자 기다리는 로컬 로비와 둘이 들어온 공유 로비는 같은 로비 화면이다(2026-11-16 CP3).
@@ -499,7 +499,6 @@ namespace Knockbox.Game.UI
             else if(!online.Active && lobby.IsOpen) desired=optionsOpen?FrontendScreen.Options:joinQueued||lobby.Busy?FrontendScreen.Waiting:joinEntry?FrontendScreen.Join:createEntry?FrontendScreen.Waiting:FrontendScreen.Main;
             else if(runner.FrontendWorld.InLobby || runner.FrontendWorld.InLobbyExit || runner.World.InLobbyExit) desired=FrontendScreen.Lobby;
             else if(m.Phase==MatchPhase.Countdown && m.Round==1 && m.PhaseTick<View.IntroRevealTick) desired=FrontendScreen.Versus;
-            else if(m.Phase==MatchPhase.SetPick) desired=MonolithPick?FrontendScreen.Hidden:FrontendScreen.Cards;
             else if(m.Phase==MatchPhase.MatchEnd) desired=runner.FrontendWorld.InResultsSpace?FrontendScreen.Podium:FrontendScreen.Result;
             else desired=FrontendScreen.Hidden;
             UpdateScore(desired, m, runner.FrontendWorld.Config.Match);
@@ -507,8 +506,6 @@ namespace Knockbox.Game.UI
             if(desired!=View.Screen)
             {
                 View.Show(desired);
-                if(desired!=FrontendScreen.Cards)submittedRound=-1;
-                if (desired == FrontendScreen.Cards) presenter.SfxPlayer.Play(Sfx.CardLight, .55f);
                 if (desired == FrontendScreen.Ended) presenter.SfxPlayer.Play(Sfx.UiError, .55f);
             }
             runner.MenuInputBlocked=View.EscapeInputBlocked || online.DeparturePending || online.PeerDeparture || (!(online.Active||lobby.Reopening)&&lobby.IsOpen);
@@ -534,26 +531,6 @@ namespace Knockbox.Game.UI
                 else if(session!=null&&session.State==SessionState.Ended){title=Localization.T("경기 종료");message=online.EndNotice;}
                 View.Room(title,lobby.RoomCode,message,joinQueued||lobby.Busy,canCopy);
             }
-            if(desired==FrontendScreen.Cards)
-            {
-                int index=-1;
-                if(m.PickedAt>=0)
-                {
-                    var owned=runner.FrontendWorld.State.GetFighter(m.Picker).Augments;
-                    if(owned.Count>0)index=CardCollectionRules.CardIndex(owned.Get(owned.Count-1));
-                }
-                View.Cards(m.Picker,m.Picker==slot && m.PickedAt<0 && submittedRound!=m.Round,index,
-                    m.PickedAt<0?0:Mathf.Min(1,(m.PhaseTick-m.PickedAt)/(float)FrontendView.CardUiHoldTicks(runner.World.Config.Match)),
-                    Mathf.Max(0,Mathf.CeilToInt((runner.World.Config.Match.PickTimeoutTicks-m.PhaseTick)/60f)));
-            }
-            // 획득 효과음은 기존 카드 화면과 모놀리스 무대가 같은 확정 시점을 쓴다.
-            if(desired==FrontendScreen.Cards||(m.Phase==MatchPhase.SetPick&&MonolithPick))
-            {
-                if (desired == FrontendScreen.Cards && m.PickedAt >= 0 && (m.PickedAt != lastPickedAt || m.Picker != lastPicker))
-                    presenter.SfxPlayer.Play(Sfx.CardAbsorb, .6f);
-                lastPickedAt=m.PickedAt;lastPicker=m.Picker;
-            }
-            else {lastPickedAt=-1;lastPicker=-1;}
             bool podium=desired==FrontendScreen.Podium, lobbyScreen=desired==FrontendScreen.Lobby;
             bool localReady=(podium||lobbyScreen) && (runner.IsReadyToggled(slot) || (practiceReadyWorld!=null && !practiceReadySent));
             if(podium)

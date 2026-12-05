@@ -1,7 +1,11 @@
 using System;
 using Knockbox.Game.Cards;
 using Knockbox.Presentation;
+using Knockbox.Simulation;
+using Unity.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.U2D;
 using UnityEngine.UI;
 
 namespace Knockbox.Game.UI
@@ -26,6 +30,18 @@ namespace Knockbox.Game.UI
             silhouette = PaletteAsset.MonolithDefaults.Silhouette, silhouetteRim = PaletteAsset.MonolithDefaults.SilhouetteRim,
             silhouetteText = PaletteAsset.MonolithDefaults.SilhouetteText,
         };
+
+        /// <summary>호버한 비석의 아이콘 배경 등급색(일반 옥빛, 희귀 강철 파랑, 전설 벽돌 빨강). 플레이어 색으로 돌리지 않는다.</summary>
+        public static Color RarityColor(AugmentRarity rarity) =>
+            rarity == AugmentRarity.Legendary ? PaletteAsset.MonolithDefaults.RarityLegendary
+            : rarity == AugmentRarity.Rare ? PaletteAsset.MonolithDefaults.RarityRare
+            : PaletteAsset.MonolithDefaults.RarityCommon;
+
+        /// <summary>등급색 위 발동 방식 무늬의 색(등급색과 같은 색상의 옅은 파스텔).</summary>
+        public static Color RarityPatternColor(AugmentRarity rarity) =>
+            rarity == AugmentRarity.Legendary ? PaletteAsset.MonolithDefaults.RarityLegendaryPattern
+            : rarity == AugmentRarity.Rare ? PaletteAsset.MonolithDefaults.RarityRarePattern
+            : PaletteAsset.MonolithDefaults.RarityCommonPattern;
 
         /// <summary>
         /// 점등(금색 계열) 색만 색상환에서 delta도 돌린다. 명도·채도는 그대로라 P1(delta 0)은 기존 색과 같고,
@@ -65,6 +81,8 @@ namespace Knockbox.Game.UI
     /// 높이로 잘라 만들어 몸체에 새겨진 한 덩어리로 보인다(그림자 투영도 같은 윤곽).
     /// 카드 면이 몸체 대부분을 차지하며 위에서 아래로 그림 → 이름 띠 → 어두운 텍스트 패널이다.
     /// 점등은 면과 몸체의 발광이 마스크로 아래에서 위로 차오르고, 꺼질 때 위에서 아래로 빠진다. 판정과 무관한 표시 전용 오브젝트이며 원점은 바닥 가운데다.
+    /// 점등(호버)한 비석(2026-12-05): 몸체 발광은 고르는 플레이어 색 계열로 은은하게, 외곽선·이름 글자는 플레이어 색, 이름 띠·설명 바탕은 어두운 색 그대로,
+    /// 아이콘 배경은 카드 등급색이고 그 위(아이콘 뒤)에 발동 방식 무늬가 계속 움직인다(확정 연출 중에도).
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class MonolithView : MonoBehaviour
@@ -72,6 +90,32 @@ namespace Knockbox.Game.UI
         public const float CanvasUnitsPerWorld = 100f;
         const int RimOrder = 3, BodyOrder = 4, GlowOrder = 5, FaceOrder = 6, FaceGlowOrder = 7, FillOrder = 8;
         const int PartOrder = 9, StripeOrder = 10, IconOrder = 11, TextOrder = 13, StripeCount = 16;
+        /// <summary>발동 방식 무늬의 움직임(유닛/초). 표시 전용 실제 시간. 고리의 변은 사선과 같은 속도로 나아간다(<see cref="RingPeriod"/>).</summary>
+        public const float StripeFlowSpeed = .45f;
+        const int RingCount = 3;
+        // 무늬 밀도(2026-12-05 사용자 확인: 순간 발동의 퍼지는 고리가 적당): 세 무늬 모두 같은 선 굵기(RingWidth)로,
+        // 아이콘 배경에서 칠해진 평균 면적이 고리(약 4%)와 비슷하게 맞춘다. 사선 간격은 고리의 45° 변 사이 간격과 같은 1.33.
+        // 사선·갈매기도 고리처럼 중심에서 멀수록 옅어지므로(EdgeFade) 가장 진한 곳은 고리와 같은 불투명도(1)로 둔다.
+        // 선 굵기는 2026-12-06 사용자 요청으로 0.1 → 0.16 → 0.2. 세 무늬가 같은 굵기라 서로의 밀도 비율은 그대로다(사선은 stripeWidth).
+        // 띠 하나는 한 색이라 가운데가 중심에 가까운 긴 사선이 더 진하게 쌓인다. 사선만 조금 낮춰 세 무늬의 밀도를 맞춘다.
+        const float RingWidth = .2f, StripeAlpha = .74f, ChevronAlpha = 1f;
+        /// <summary>조건 유지 갈매기(∧) 무늬 팔의 기울기(세로/가로, 2026-12-05 사용자 확정 그림 기준 약 27°).</summary>
+        const float ChevronSlope = .5f;
+        /// <summary>그림 영역 그늘: 바깥 변의 검정 투명도와, 그늘이 끝나는 안쪽 다각형의 크기(가운데 기준 배율).</summary>
+        const float ShadeAlpha = .22f, ShadeInner = .45f;
+        // 무늬 박자(2026-12-05 사용자 선택 1·3·4·5): 정박으로만 흐르면 심심해 완급·비석별 박자·호버 힘주기·반짝임을 더한다. 모두 표시 전용 실제 시간.
+        /// <summary>
+        /// 1. 꿈틀 흐름(2026-12-06 사용자 요청 "슉 갔다가 움직이다가 슉"): DashEverySeconds초마다 줄 간격의 DashSpacings만큼 나아가는데, 그중 DashShare를
+        /// 순간적으로(시간 상수 DashSeconds) 슉 나아가고 나머지는 멈추지 않고 천천히 기어간다. 같은 날 "1.2박자(약 3.6초)마다"는 느리고 정적이라는 확인으로
+        /// "1초마다 한 번"으로 바꿨다(평균 속도는 줄 간격 0.6배/초, 사선 기준 속도의 약 1.8배). 세 무늬가 같은 시간을 써 함께 움직인다.
+        /// </summary>
+        const float DashEverySeconds = 1f, DashSpacings = .6f, DashShare = .8f, DashSeconds = .14f;
+        /// <summary>3. 비석별 박자: 자리(<see cref="RhythmSlot"/>)마다 빠르기와 시작 시점이 조금씩 다르다.</summary>
+        static readonly float[] RhythmSpeed = { 1f, .88f, 1.13f }, RhythmOffset = { 0f, 1.3f, 2.2f };
+        /// <summary>4. 호버 힘주기: 점등이 시작되면 무늬가 이만큼(박자 수) 빠르게 한 번 더 나아가고(지수 감속) 평소대로 돌아간다. 되풀이는 꿈틀 흐름(1)이 맡는다.</summary>
+        const float SurgeBeats = .9f, SurgeRate = 4f, SurgeLitThreshold = .05f;
+        /// <summary>5. 반짝임: 몇 초마다 작은 빛이 그림 영역을 가로지르며 가까운 선 조각을 밝힌다.</summary>
+        const float SparkleEvery = 4.2f, SparkleSeconds = .9f, SparkleRadius = .45f, SparkleBoost = 1.6f, SparkleLength = .9f;
 
         [Header("기본 윤곽(유닛) - 맵 편집기 윤곽이 없을 때만 쓴다")]
         [SerializeField, Min(3f), Tooltip("비석 아랫변 폭. 캐릭터 몸(0.72)의 8~9배 안팎")] float width = 6.2f;
@@ -95,28 +139,51 @@ namespace Knockbox.Game.UI
         [SerializeField, Tooltip("설명과 효과 사이")] float descriptionGap = .25f;
         [Header("점등")]
         [SerializeField, Range(1f, 1.3f), Tooltip("켜질 때 이름 띠 확대")] float bandHoverScale = 1.08f;
-        [SerializeField, Min(.2f), Tooltip("그림 영역 사선 무늬 간격")] float stripeSpacing = .55f;
-        [SerializeField, Range(0f, .4f), Tooltip("그림 영역 사선 무늬 굵기(0이면 무늬 없음)")] float stripeWidth = .12f;
+        [SerializeField, Min(.2f), Tooltip("상시 적용 사선 무늬 간격(줄에 수직)")] float stripeSpacing = 1.33f;
+        [SerializeField, Range(0f, .4f), Tooltip("상시 적용 사선 무늬 굵기(0이면 무늬 없음)")] float stripeWidth = .2f;
         [SerializeField, Range(0f, 1f), Tooltip("다른 비석을 호버했을 때 어두워지는 정도")] float silhouetteDepth = .92f;
         [SerializeField] MonolithStyle style = MonolithStyle.Default;
         // 표시에 쓰는 색: 저장된 style에서 점등 색만 고르는 플레이어 색으로 돌린 것.
         MonolithStyle shown = MonolithStyle.Default;
         float litHue;
         bool shownReady;
+        // 호버한 비석의 외곽선·이름 글자 색(고르는 플레이어 색), 아이콘 배경 등급, 발동 방식 무늬.
+        Color playerColor = PaletteAsset.MonolithDefaults.RimLit;
+        bool hasPlayerColor;
+        AugmentRarity rarity;
+        CardActivation activation;
+        Vector2[] fillArea;
+        // 무늬 조각: 프리팹의 사선 무늬 칸(stripes) 뒤에 필요한 만큼 실행 중에 더한다(표시 전용, 저장하지 않는다).
+        readonly System.Collections.Generic.List<SpriteRenderer> pattern = new System.Collections.Generic.List<SpriteRenderer>();
+        int patternUsed;
         [Header("부품(프리팹에 저장)")]
         [SerializeField] SpriteRenderer rim, body, bodyGlow, face, faceGlow, iconFill, nameBand, panel;
         [SerializeField] SpriteRenderer[] stripes = new SpriteRenderer[StripeCount];
         [SerializeField] SpriteRenderer[] iconParts = new SpriteRenderer[4];
         [SerializeField] SpriteRenderer iconSprite;
         [SerializeField] SpriteMask lightMask;
+        /// <summary>
+        /// 무늬만 그림 영역(아이콘 배경) 모양 안에서 보이게 하는 마스크(2026-12-06 사용자 요청: 띠가 바깥 테두리 밑으로 들어가는 느낌).
+        /// 그림 영역 조각(Icon_fill)의 자식으로 같은 모양 스프라이트를 쓰며, 저장된 프리팹에 없으면 실행 중에 만든다.
+        /// 발광 마스크(lightMask)는 무늬 순서를 빼고 발광 부품만, 이 마스크는 무늬 순서만 맡는다(스프라이트 마스크는 겹치면 합쳐 보이기 때문).
+        /// </summary>
+        SpriteMask fillMask;
+        /// <summary>
+        /// 그림 영역 가장자리를 살짝 어둡게 하는 그늘(2026-12-06 사용자 요청: 단색 바탕이 평평해 어색함). 그림 영역 조각(Icon_fill)의 자식으로
+        /// 같은 모양의 띠 메시를 실행 중에 만들고, 바깥 변에서 안쪽으로 옅어지는 그러데이션 텍스처를 입힌다. 그림 영역처럼 발광 마스크 안에서만 보인다.
+        /// </summary>
+        SpriteRenderer fillShade;
+        Vector2[] shadeFor;
+        /// <summary>갈매기 한 줄을 한 조각으로 그리는 스프라이트(꼭짓점은 맞붙여 자른 모양). 그림 영역 폭이 바뀌면 다시 만든다.</summary>
+        Sprite chevronSprite;
+        float chevronSpriteWidth;
+        Sprite bandSprite;
         [SerializeField] Canvas canvas;
         [SerializeField] Text title, description;
         [SerializeField] Text[] effects = new Text[CardFaceCatalog.EffectMaxLines];
         [SerializeField, Tooltip("보유 개수 표시용 빈 칸(후속)")] Text countSlot;
         [SerializeField] Button hit;
 
-        readonly Color[] iconBase = new Color[4];
-        readonly bool[] iconTinted = new bool[4];
         readonly Color[] effectBase = new Color[CardFaceCatalog.EffectMaxLines];
         Vector2[] outline, authored;
         bool listening;
@@ -157,6 +224,19 @@ namespace Knockbox.Game.UI
             shownReady = true;
         }
         public float LitHue => litHue;
+
+        /// <summary>점등했을 때 외곽선과 이름 글자 색(고르는 플레이어 색). 부르지 않으면 점등 금색을 쓴다.</summary>
+        public void SetPlayerColor(Color color)
+        {
+            playerColor = color;
+            hasPlayerColor = true;
+        }
+        public AugmentRarity Rarity => rarity;
+        public CardActivation Activation => activation;
+        public Color RimColor => rim.color;
+        /// <summary>이번 프레임에 그린 무늬 조각 수(0이면 무늬 없음).</summary>
+        public int PatternCount => patternUsed;
+        public Vector2 PatternPartPosition(int index) => pattern[index].transform.localPosition;
 
         public void SetDepth(float amount) => depth = Mathf.Clamp01(amount);
         public float Depth => depth;
@@ -325,10 +405,11 @@ namespace Knockbox.Game.UI
             var inner = Offset(shape, -(faceInset + .16f));
             var fillShape = Corners(ClipY(inner, IconBottom, faceTop - .16f), faceChamfer * .7f, false, true);
             ApplyPolygon(iconFill, fillShape);
+            fillArea = fillShape;
             ApplyPolygon(nameBand, ClipY(Offset(shape, -rimWidth * .5f), BandBottom, BandTop));
             ApplyPolygon(panel, Corners(ClipY(inner, faceBottom + .18f, panelTop), faceChamfer * .6f, true, false));
             bandBaseScale = nameBand.transform.localScale.y;
-            PlaceStripes(fillShape);
+            foreach (var stripe in stripes) if (stripe != null) stripe.enabled = false;
 
             var root = (RectTransform)canvas.transform;
             root.localScale = Vector3.one / CanvasUnitsPerWorld;
@@ -459,26 +540,433 @@ namespace Knockbox.Game.UI
         }
 
 
-        void PlaceStripes(Vector2[] area)
+        /// <summary>
+        /// 발동 방식 무늬를 아이콘 배경(그림 영역) 안에만 그린다. 시간 time(초)으로 움직이며 조각은 영역 다각형에 잘라 붙인다.
+        /// 상시 적용: 45° 사선 줄무늬가 한 방향으로 흐름. 조건 유지: 위를 향한 갈매기(∧) 줄이 위로 흐름(2026-12-05 점 격자에서 교체).
+        /// 순간 발동: 아이콘 중심에서 동심 마름모 고리가 퍼지며 옅어짐. 발광 마스크 안에서만 보이므로 점등이 차오른 만큼 드러난다.
+        /// </summary>
+        /// <summary>CardPickStage가 정하는 비석 자리(0부터). 무늬 박자를 비석마다 조금씩 어긋나게 하는 데만 쓴다.</summary>
+        public int RhythmSlot { get; set; }
+        float surgeBase, surgeStart = float.NegativeInfinity, previousLit;
+        float sparkleTime = -1;
+
+        /// <summary>한 박자(초): 사선 한 칸이 흐르는 시간. 고리도 이 간격으로 나온다.</summary>
+        float Beat => stripeSpacing > 0 ? stripeSpacing / StripeFlowSpeed : 1f;
+
+        /// <summary>
+        /// 실제 시간을 무늬 시간으로 바꾼다: 비석별 빠르기·시작 시점(3) → 1.2박자(약 3.6초)마다 슉 나아갔다 기어가는 꿈틀 흐름(1) → 호버 시작 힘주기(4).
+        /// 한 바퀴의 실제 시간마다 무늬 시간도 정확히 그만큼 지나므로 평균 속도는 사선 기준 그대로다.
+        /// </summary>
+        public float PatternTime(float now)
         {
-            // 그림 영역 안에만 보이는 옅은 사선 무늬(45°). 각 줄을 볼록 다각형에 잘라 붙인다.
-            Vector2 min = area[0], max = area[0];
-            foreach (var p in area) { min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
+            int slot = ((RhythmSlot % RhythmSpeed.Length) + RhythmSpeed.Length) % RhythmSpeed.Length;
+            float speed = RhythmSpeed[slot], t = now * speed + RhythmOffset[slot];
+            float cycle = DashEverySeconds, rounds = Mathf.Floor(t / cycle), within = t / cycle - rounds;
+            // 슉: 바퀴 첫머리에 지수 감속으로 거의 다 나아가는 몫(끝에서 정확히 1이 되게 나눈다). 기어감: 바퀴 내내 일정하게.
+            float sharp = cycle / speed / DashSeconds;
+            float dash = (1 - Mathf.Exp(-sharp * within)) / (1 - Mathf.Exp(-sharp));
+            return DashSpacings * Beat * (rounds + (1 - DashShare) * within + DashShare * dash) + surgeBase + Surge(now);
+        }
+
+        float Surge(float now)
+        {
+            float since = now - surgeStart;
+            return since >= 0 ? -SurgeBeats * Beat * Mathf.Exp(-since * SurgeRate) : 0;
+        }
+
+        void NoteHover(float lit, float now)
+        {
+            // 점등이 막 시작되는 순간(호버 시작) 한 번 힘을 준다. 직전 힘주기는 끝까지 간 셈으로 쌓아 무늬가 뒤로 튀지 않게 한다.
+            if (lit > SurgeLitThreshold && previousLit <= SurgeLitThreshold)
+            {
+                surgeBase += Surge(now) + SurgeBeats * Beat;
+                surgeStart = now;
+            }
+            previousLit = lit;
+        }
+
+        /// <summary>반짝임이 지금 있는 곳과 밝히는 정도(없으면 false). 비석 자리마다 다른 시점·방향이며 상태 없는 해시로 정한다.</summary>
+        bool Sparkle(out Vector2 point)
+        {
+            point = default;
+            if (sparkleTime < 0 || fillArea == null || fillArea.Length < 3) return false;
+            float every = SparkleEvery + RhythmSlot * .7f, t = sparkleTime + RhythmSlot * 1.9f;
+            int index = Mathf.FloorToInt(t / every);
+            float since = t - index * every;
+            if (since >= SparkleSeconds) return false;
+            float angle = Hash(index * 3 + 1, RhythmSlot) * Mathf.PI * 2, side = (Hash(index * 3 + 2, RhythmSlot) - .5f);
+            var box = Bounds(fillArea);
+            var dir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+            float span = Mathf.Max(box.width, box.height) * .6f;
+            var start = new Vector2(0, IconCenter) + new Vector2(-dir.y, dir.x) * side * box.width * .5f - dir * span;
+            point = start + dir * (2 * span * Smooth(since / SparkleSeconds));
+            return true;
+        }
+
+        static float Hash(int a, int b)
+        {
+            float v = Mathf.Sin(a * 12.9898f + b * 78.233f) * 43758.5453f;
+            return v - Mathf.Floor(v);
+        }
+
+        void PlacePattern(float time, Color color)
+        {
+            patternUsed = 0;
+            sparkleOn = Sparkle(out sparklePoint);
+            var area = fillArea;
+            if (area != null && area.Length >= 3 && color.a > 0)
+            {
+                if (activation == CardActivation.WhileCondition) PlaceChevrons(area, time, color);
+                else if (activation == CardActivation.OnTrigger) PlaceRings(area, time, color);
+                else PlaceStripes(area, time, color);
+            }
+            if (pattern.Count == 0)
+                foreach (var stripe in stripes) if (stripe != null) pattern.Add(stripe);
+            for (int i = patternUsed; i < pattern.Count; i++) pattern[i].enabled = false;
+        }
+
+        void PlaceStripes(Vector2[] area, float time, Color color)
+        {
+            if (stripeWidth <= 0) return;
             var dir = new Vector2(1, 1).normalized;
             var normal = new Vector2(-dir.y, dir.x);
             float lo = float.MaxValue, hi = float.MinValue;
             foreach (var p in area) { float d = Vector2.Dot(p, normal); lo = Mathf.Min(lo, d); hi = Mathf.Max(hi, d); }
-            int used = 0;
-            for (float d = lo + stripeSpacing * .5f; d < hi && used < stripes.Length && stripeWidth > 0; d += stripeSpacing)
+            // 줄 간격 한 칸만큼 미끄러지면 처음 모양과 같아 끊김 없이 한 방향으로 흐른다.
+            float shift = Mathf.Repeat(time * StripeFlowSpeed, stripeSpacing);
+            float reach = RingReach(area);
+            for (float d = lo - stripeSpacing + shift; d < hi; d += stripeSpacing)
             {
                 if (!Clip(area, normal * d, dir, out var a, out var b) || (b - a).magnitude < .2f) continue;
-                var s = stripes[used++];
-                s.enabled = true;
-                s.transform.localPosition = (a + b) * .5f;
-                s.transform.localRotation = Quaternion.Euler(0, 0, 45);
-                ShapeLibrary.SetSize(s, (b - a).magnitude, stripeWidth);
+                PlaceLine(a, b, stripeWidth, color, StripeAlpha, reach, true, true);
             }
-            for (int i = used; i < stripes.Length; i++) stripes[i].enabled = false;
+        }
+
+        /// <summary>
+        /// 조건 유지: 위를 향한 갈매기(∧) 줄을 세로로 반복하고 꼭짓점 방향(위)으로 흘린다. 팔은 사선과 같은 굵기·투명도이고,
+        /// 팔에 수직인 줄 간격과 흐르는 속도를 사선 무늬(<see cref="stripeSpacing"/>, <see cref="StripeFlowSpeed"/>)와 같게 둬 밀도와 박자를 맞춘다.
+        /// </summary>
+        void PlaceChevrons(Vector2[] area, float time, Color color)
+        {
+            if (stripeSpacing <= 0) return;
+            var box = Bounds(area);
+            float cos = 1f / Mathf.Sqrt(1 + ChevronSlope * ChevronSlope);
+            float step = stripeSpacing / cos;
+            float width = box.width * .5f + 1f, drop = width * ChevronSlope;
+            float rise = Mathf.Repeat(time * StripeFlowSpeed / cos, step);
+            float reach = RingReach(area);
+            var sprite = ChevronSprite(width);
+            float half = RingWidth * .5f / cos, height = drop + half * 2;
+            var right = new Vector2(width, -drop).normalized;
+            var left = new Vector2(-right.x, right.y);
+            for (float y = box.yMin - step + rise; y < box.yMax + drop + step; y += step)
+            {
+                var apex = new Vector2(box.center.x, y);
+                // 2026-12-06: 두 팔을 따로 그리면 꼭짓점에서 겹친 칸이 두 번 칠해지고 위쪽은 비어 상자 두 개가 겹친 것처럼 보였다.
+                // 이제 꼭짓점을 맞붙여 자른 갈매기 한 줄을 한 조각으로 그리고, 바깥 끝은 그림 영역 마스크가 테두리에 맞춰 자른다.
+                if (!ArmInside(area, apex, right, width / right.x, out var ra, out var rb)) continue;
+                ArmInside(area, apex, left, width / right.x, out var la, out var lb);
+                float shown = ChevronAlpha * EdgeFade((ra + rb) * .5f, reach);
+                if (shown > .01f)
+                {
+                    var part = NextPart();
+                    part.sprite = sprite;
+                    part.transform.localPosition = apex + new Vector2(0, -drop * .5f);
+                    part.transform.localRotation = Quaternion.identity;
+                    ShapeLibrary.SetSize(part, width * 2, height);
+                    part.color = Fade(color, Mathf.Min(1, shown));
+                }
+                Glint(ra, rb, RingWidth, color, shown);
+                Glint(la, lb, RingWidth, color, shown);
+            }
+        }
+
+        /// <summary>꼭짓점에서 dir 방향 팔(길이 length)이 그림 영역 안에 있는 구간.</summary>
+        static bool ArmInside(Vector2[] area, Vector2 apex, Vector2 dir, float length, out Vector2 a, out Vector2 b)
+        {
+            a = b = apex;
+            if (!Clip(area, apex, dir, out var p, out var q)) return false;
+            float t0 = Mathf.Max(0, Vector2.Dot(p - apex, dir)), t1 = Mathf.Min(length, Vector2.Dot(q - apex, dir));
+            if (t1 - t0 < .05f) return false;
+            a = apex + dir * t0; b = apex + dir * t1;
+            return true;
+        }
+
+        /// <summary>
+        /// 갈매기 한 줄(∧): 띠 중심선이 꼭짓점(0,0)에서 만나 좌우로 width만큼, 기울기 ChevronSlope로 내려간다. 위·아래 모서리는 세로선에서 맞붙어(마이터)
+        /// 겹치거나 비는 곳이 없다. 꼭짓점 정규화 상자(-0.5~0.5)에 넣고 조각의 크기(가로 2·width, 세로 내려간 높이+띠 세로 두께)로 늘인다.
+        /// </summary>
+        Sprite ChevronSprite(float width)
+        {
+            if (chevronSprite != null && Mathf.Approximately(chevronSpriteWidth, width)) return chevronSprite;
+            if (chevronSprite != null) { if (Application.isPlaying) Destroy(chevronSprite); else DestroyImmediate(chevronSprite); }
+            float cos = 1f / Mathf.Sqrt(1 + ChevronSlope * ChevronSlope), half = RingWidth * .5f / cos;
+            float drop = width * ChevronSlope, height = drop + half * 2;
+            Vector2 N(float x, float y) => new Vector2(x / (width * 2), (y + drop * .5f) / height);
+            var points = new[]
+            {
+                N(0, half), N(width, -drop + half), N(width, -drop - half), N(0, -half), N(-width, -drop - half), N(-width, -drop + half),
+            };
+            chevronSprite = MeshSprite(Texture2D.whiteTexture, points, null, new ushort[] { 0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5 }, "Chevron_band");
+            chevronSpriteWidth = width;
+            return chevronSprite;
+        }
+
+        /// <summary>
+        /// 정규화 꼭짓점(-0.5~0.5)으로 메시 스프라이트를 만든다. ConvexTerrainSprite와 같이 Unity 6000.3 에디트 모드에서 OverrideGeometry가 거부되므로
+        /// 정점 채널을 직접 채운다. 표시 전용이며 저장하지 않는다.
+        /// </summary>
+        static Sprite MeshSprite(Texture2D texture, Vector2[] points, Vector2[] uvs, ushort[] indices, string name)
+        {
+            var sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), Vector2.one * .5f, texture.width, 0, SpriteMeshType.FullRect);
+            sprite.name = name;
+            sprite.hideFlags = HideFlags.HideAndDontSave;
+            sprite.SetVertexCount(points.Length);
+            var positions = new NativeArray<Vector3>(points.Length, Allocator.Temp);
+            var uv = new NativeArray<Vector2>(points.Length, Allocator.Temp);
+            var triangles = new NativeArray<ushort>(indices, Allocator.Temp);
+            try
+            {
+                for (int i = 0; i < points.Length; i++) { positions[i] = points[i]; uv[i] = uvs != null ? uvs[i] : Vector2.one * .5f; }
+                sprite.SetVertexAttribute(VertexAttribute.Position, positions);
+                sprite.SetVertexAttribute(VertexAttribute.TexCoord0, uv);
+                sprite.SetIndices(triangles);
+            }
+            finally { positions.Dispose(); uv.Dispose(); triangles.Dispose(); }
+            return sprite;
+        }
+
+        static Texture2D shadeTexture;
+
+        /// <summary>그늘 그러데이션: 가로(u) 0이 바깥 변(진함), 1이 안쪽(투명). 끝으로 갈수록 빠르게 진해지는 곡선.</summary>
+        static Texture2D ShadeTexture()
+        {
+            if (shadeTexture != null) return shadeTexture;
+            const int size = 32;
+            shadeTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "Monolith_fill_shade", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.HideAndDontSave,
+            };
+            var pixels = new Color[size * size];
+            for (int x = 0; x < size; x++)
+            {
+                float u = x / (size - 1f);
+                var shade = Fade(PaletteAsset.Neutral, (1 - u) * (1 - u));
+                for (int y = 0; y < size; y++) pixels[y * size + x] = shade;
+            }
+            shadeTexture.SetPixels(pixels);
+            shadeTexture.Apply();
+            return shadeTexture;
+        }
+
+        void EnsureShade()
+        {
+            if (fillShade == null)
+            {
+                var existing = iconFill.transform.Find("Icon_shade");
+                fillShade = existing != null ? existing.GetComponent<SpriteRenderer>() : null;
+                if (fillShade == null)
+                {
+                    fillShade = ShapeLibrary.Create(iconFill.transform, "Icon_shade", null, SortingLayers.Terrain, PartOrder, PaletteAsset.Transparent);
+                    fillShade.transform.localPosition = Vector3.zero;
+                }
+                fillShade.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+            }
+            if (shadeFor == fillArea && fillShade.sprite != null) return;
+            shadeFor = fillArea;
+            if (fillArea == null || fillArea.Length < 3) { fillShade.sprite = null; return; }
+            // 그림 영역 조각과 같은 정규화 좌표(경계 상자 기준)에서 바깥 다각형과 가운데 쪽으로 줄인 다각형 사이를 띠로 잇는다.
+            var box = Bounds(fillArea);
+            int n = fillArea.Length;
+            var points = new Vector2[n * 2];
+            var uvs = new Vector2[n * 2];
+            var indices = new ushort[n * 6];
+            for (int i = 0; i < n; i++)
+            {
+                var p = new Vector2((fillArea[i].x - box.center.x) / box.width, (fillArea[i].y - box.center.y) / box.height);
+                points[i] = p; uvs[i] = new Vector2(0, .5f);
+                points[i + n] = p * ShadeInner; uvs[i + n] = new Vector2(1, .5f);
+                int j = (i + 1) % n;
+                indices[i * 6] = (ushort)i; indices[i * 6 + 1] = (ushort)j; indices[i * 6 + 2] = (ushort)(j + n);
+                indices[i * 6 + 3] = (ushort)i; indices[i * 6 + 4] = (ushort)(j + n); indices[i * 6 + 5] = (ushort)(i + n);
+            }
+            if (fillShade.sprite != null && fillShade.sprite.name == "Fill_shade")
+            { if (Application.isPlaying) Destroy(fillShade.sprite); else DestroyImmediate(fillShade.sprite); }
+            fillShade.sprite = MeshSprite(ShadeTexture(), points, uvs, indices, "Fill_shade");
+            fillShade.transform.localScale = Vector3.one;
+        }
+
+        /// <summary>
+        /// 순간 발동 고리 하나가 중심에서 그림 영역 끝까지 퍼지는 시간(초). 2026-12-05 사용자 요청으로 고리의 45° 변이
+        /// 변에 수직으로 사선 무늬와 같은 속도(<see cref="StripeFlowSpeed"/>)로 나아가게 한다(예전 1.6초는 약 5.5배 빨랐다).
+        /// 마름모 반지름(가로+세로 거리)이 r만큼 커지면 변은 r/√2 움직인다.
+        /// </summary>
+        public float RingPeriod => RingReach(fillArea) / (StripeFlowSpeed * Mathf.Sqrt(2f));
+
+        float RingReach(Vector2[] area)
+        {
+            var center = new Vector2(0, IconCenter);
+            float reach = 0;
+            if (area != null) foreach (var p in area) reach = Mathf.Max(reach, Mathf.Abs(p.x - center.x) + Mathf.Abs(p.y - center.y));
+            return reach;
+        }
+
+        /// <summary>
+        /// 사선·갈매기 조각이 아이콘 중심에서 멀수록 옅어지는 정도(2026-12-05 사용자 요청: 끝으로 갈수록 옅어지는 고리와 맞춘다).
+        /// 고리와 같은 거리(가로+세로)와 같은 곡선(1 - Smooth(거리/끝까지 거리))을 띠 하나의 가운데에 적용한다(띠 하나는 한 색).
+        /// </summary>
+        float EdgeFade(Vector2 point, float reach)
+        {
+            if (reach <= 0) return 1;
+            float distance = Mathf.Abs(point.x) + Mathf.Abs(point.y - IconCenter);
+            return 1 - Smooth(Mathf.Clamp01(distance / reach));
+        }
+
+        void PlaceRings(Vector2[] area, float time, Color color)
+        {
+            var center = new Vector2(0, IconCenter);
+            float reach = RingReach(area);
+            if (reach <= 0) return;
+            float period = reach / (StripeFlowSpeed * Mathf.Sqrt(2f));
+            for (int k = 0; k < RingCount; k++)
+            {
+                float age = Mathf.Repeat(time / period + k / (float)RingCount, 1f);
+                float r = age * reach;
+                if (r < .05f) continue;
+                // 나오며 드러나고 퍼지며 옅어진다.
+                float alpha = Smooth(Mathf.Clamp01(age / .15f)) * (1 - Smooth(age));
+                var top = center + new Vector2(0, r);
+                var right = center + new Vector2(r, 0);
+                var bottom = center - new Vector2(0, r);
+                var left = center - new Vector2(r, 0);
+                RingCornerSide(area, top, right, color, alpha);
+                RingCornerSide(area, right, bottom, color, alpha);
+                RingCornerSide(area, bottom, left, color, alpha);
+                RingCornerSide(area, left, top, color, alpha);
+            }
+        }
+
+        /// <summary>
+        /// 고리의 한 변. 네 변을 바람개비처럼 모두 진행 방향 뒤로 굵기의 반만큼 밀어 놓아, 90° 모서리에서 띠끼리 겹치거나 비지 않고 각진 모서리가 된다
+        /// (겹치면 그 칸만 두 번 칠해져 상자처럼 보였다, 2026-12-06).
+        /// </summary>
+        void RingCornerSide(Vector2[] area, Vector2 from, Vector2 to, Color color, float alpha)
+        {
+            var back = (to - from).normalized * (RingWidth * .5f);
+            RingSide(area, from - back, to - back, color, alpha);
+        }
+
+        void RingSide(Vector2[] area, Vector2 from, Vector2 to, Color color, float alpha, float fadeReach = 0)
+        {
+            var dir = to - from;
+            float length = dir.magnitude;
+            if (length < 1e-4f || alpha <= .01f) return;
+            dir /= length;
+            if (!Clip(area, from, dir, out var a, out var b)) return;
+            // 직선을 다각형으로 자른 구간과 변(0~length)의 겹침. 다각형에서 잘린 끝만 테두리 밑으로 넘겨 그린다(꼭짓점·모서리 끝은 그대로).
+            float t0 = Mathf.Max(0, Vector2.Dot(a - from, dir)), t1 = Mathf.Min(length, Vector2.Dot(b - from, dir));
+            if (t1 - t0 < .05f) return;
+            PlaceLine(from + dir * t0, from + dir * t1, RingWidth, color, alpha, fadeReach, t0 > 1e-4f, t1 < length - 1e-4f);
+        }
+
+        bool sparkleOn;
+        Vector2 sparklePoint;
+
+        /// <summary>
+        /// 띠 하나를 한 조각으로 놓는다(2026-12-06: 짧은 조각으로 나누던 것은 조각마다 진하기가 달라 상자처럼 보여 한 띠로 바꿨다).
+        /// fadeReach가 있으면 띠 가운데가 중심에서 먼 만큼 옅다. 그림 영역 가장자리에서 잘린 끝(extendA·extendB)은 굵기만큼 더 늘여
+        /// 그림 영역 모양 마스크(<see cref="fillMask"/>)가 테두리 선에 딱 맞춰 자르게 한다(띠가 테두리 밑으로 들어가는 느낌).
+        /// 반짝임이 가까우면 그 자리에 짧은 밝은 띠를 하나 더 얹는다.
+        /// </summary>
+        void PlaceLine(Vector2 a, Vector2 b, float width, Color color, float alpha, float fadeReach, bool extendA, bool extendB)
+        {
+            var delta = b - a;
+            float length = delta.magnitude;
+            if (length < 1e-4f) return;
+            var dir = delta / length;
+            float shown = fadeReach > 0 ? alpha * EdgeFade((a + b) * .5f, fadeReach) : alpha;
+            if (extendA) a -= dir * width;
+            if (extendB) b += dir * width;
+            length = (b - a).magnitude;
+            var rotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
+            if (shown > .01f) PlaceBand((a + b) * .5f, rotation, length, width, Fade(color, Mathf.Min(1, shown)));
+            Glint(a, b, width, color, shown);
+        }
+
+        /// <summary>반짝임: 띠(a~b) 위에서 반짝임 점과 가장 가까운 곳에 짧은 띠를 얹는다(같은 색끼리라 겹쳐도 그 자리만 밝아진다).</summary>
+        void Glint(Vector2 a, Vector2 b, float width, Color color, float shown)
+        {
+            if (!sparkleOn) return;
+            var delta = b - a;
+            float length = delta.magnitude;
+            if (length < 1e-4f) return;
+            var dir = delta / length;
+            var rotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
+            float along = Mathf.Clamp(Vector2.Dot(sparklePoint - a, dir), 0, length);
+            float near = (a + dir * along - sparklePoint).magnitude / SparkleRadius;
+            float glint = Mathf.Max(shown, .35f) * SparkleBoost * Mathf.Exp(-near * near);
+            if (glint <= .01f) return;
+            float glintLength = Mathf.Min(SparkleLength, length);
+            along = Mathf.Clamp(along, glintLength * .5f, length - glintLength * .5f);
+            PlaceBand(a + dir * along, rotation, glintLength, width, Fade(color, Mathf.Min(1, glint)));
+        }
+
+        void PlaceBand(Vector2 middle, Quaternion rotation, float length, float width, Color color)
+        {
+            var part = NextPart();
+            part.sprite = bandSprite;
+            part.transform.localPosition = middle;
+            part.transform.localRotation = rotation;
+            ShapeLibrary.SetSize(part, length, width);
+            part.color = color;
+        }
+
+        void EnsureFillMask()
+        {
+            if (fillMask == null)
+            {
+                var existing = iconFill.transform.Find("Fill_mask");
+                fillMask = existing != null ? existing.GetComponent<SpriteMask>() : null;
+                if (fillMask == null)
+                {
+                    var maskObject = new GameObject("Fill_mask", typeof(SpriteMask));
+                    maskObject.transform.SetParent(iconFill.transform, false);
+                    fillMask = maskObject.GetComponent<SpriteMask>();
+                }
+                int layer = SortingLayer.NameToID(SortingLayers.Terrain);
+                // 범위는 뒤(제외)~앞(포함): 무늬(StripeOrder)만.
+                fillMask.isCustomRangeActive = true;
+                fillMask.backSortingLayerID = fillMask.frontSortingLayerID = layer;
+                // 앞을 먼저 정한다: 뒤가 앞보다 크면 Unity가 뒤를 앞에 맞춰 줄인다.
+                fillMask.frontSortingOrder = StripeOrder;
+                fillMask.backSortingOrder = StripeOrder - 1;
+                // 발광 마스크는 무늬보다 아래 순서(몸체·면 발광, 그림 영역 색)만.
+                lightMask.isCustomRangeActive = true;
+                lightMask.backSortingLayerID = lightMask.frontSortingLayerID = layer;
+                lightMask.frontSortingOrder = StripeOrder - 1;
+                lightMask.backSortingOrder = RimOrder - 1;
+            }
+        }
+
+        SpriteRenderer NextPart()
+        {
+            if (pattern.Count == 0)
+                foreach (var stripe in stripes) if (stripe != null) pattern.Add(stripe);
+            if (bandSprite == null && pattern.Count > 0 && pattern[0].sprite != chevronSprite) bandSprite = pattern[0].sprite;
+            if (patternUsed >= pattern.Count)
+            {
+                var first = stripes.Length > 0 ? stripes[0] : null;
+                var parent = first != null ? first.transform.parent : transform;
+                var made = ShapeLibrary.Create(parent, "Pattern_" + pattern.Count, bandSprite,
+                    SortingLayers.Terrain, StripeOrder, PaletteAsset.MonolithDefaults.RarityCommonPattern);
+                made.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+                pattern.Add(made);
+            }
+            var part = pattern[patternUsed++];
+            part.enabled = true;
+            // 프리팹의 예전 사선 칸 중 GameObject가 꺼진 채 저장된 것(Stripe_1)이 있어, 렌더러만 켜면 그 조각은 그려지지 않았다(2026-12-05).
+            if (!part.gameObject.activeSelf) part.gameObject.SetActive(true);
+            return part;
         }
 
         /// <summary>직선(점 origin, 방향 dir)을 반시계 볼록 다각형으로 자른다(Cyrus-Beck).</summary>
@@ -499,8 +987,10 @@ namespace Knockbox.Game.UI
         }
 
         /// <summary>카드 데이터로 표면을 채운다. 줄 수·글자 수는 CardFaceCatalog 규칙이 보장하고, 폭을 넘는 줄은 줄여서 넘치지 않게 한다.</summary>
-        public void Bind(in CardFace card, ShapeLibrary shapes)
+        public void Bind(in CardFace card, ShapeLibrary shapes, AugmentRarity cardRarity = AugmentRarity.Common)
         {
+            rarity = cardRarity;
+            activation = card.activation;
             title.text = Knockbox.Game.UI.Localization.T(card.title);
             description.text = card.description ?? "";
             int count = card.effects?.Length ?? 0;
@@ -547,7 +1037,18 @@ namespace Knockbox.Game.UI
             // 진입 기운이 점등보다 높이 차 있으면 발광을 플레이어 색으로 칠한다(그림 영역·글자 점등은 점등 값만 따른다).
             bool energized = energyGlow > litGlow + .001f;
             lightMask.enabled = glow > .001f;
-            bodyGlow.enabled = faceGlow.enabled = iconFill.enabled = lightMask.enabled;
+            bodyGlow.enabled = faceGlow.enabled = lightMask.enabled;
+            // 2026-12-06 사용자 요청: 진입 기운이 차오를 때(등장)와 고른 비석이 플레이어 색으로 덮일 때(선택)는 그림 영역(바탕·그늘·무늬)을
+            // 그리지 않아 카드 면 발광 한 면으로 보인다.
+            iconFill.enabled = lightMask.enabled && !energized;
+            EnsureFillMask();
+            fillMask.enabled = lightMask.enabled;
+            fillMask.sprite = iconFill.sprite;
+            EnsureShade();
+            fillShade.enabled = iconFill.enabled && fillShade.sprite != null;
+            fillShade.color = Fade(PaletteAsset.Black, ShadeAlpha);
+            var rarityColor = MonolithStyle.RarityColor(rarity);
+            var accent = hasPlayerColor ? playerColor : style.rimLit;
             if (lightMask.enabled)
             {
                 lightMask.transform.localPosition = new Vector3(box.center.x, glow * .5f, 0);
@@ -563,35 +1064,43 @@ namespace Knockbox.Game.UI
             bodyGlow.color = style.bodyLit;
             face.color = Dark(style.face);
             faceGlow.color = style.faceLit;
-            iconFill.color = style.iconFill;
-            foreach (var s in stripes) if (s.enabled) s.color = style.stripe;
+            iconFill.color = rarityColor;
+            var patternColor = MonolithStyle.RarityPatternColor(rarity);
             if (energized)
             {
                 var energyBody = energyColor;
                 energyBody.a = .92f;
                 bodyGlow.color = energyBody;
                 faceGlow.color = iconFill.color = Color.Lerp(energyColor, PaletteAsset.MonolithDefaults.EnergyHighlight, .28f);
-                foreach (var s in stripes) if (s.enabled) s.color = PaletteAsset.MonolithDefaults.EnergyStripe;
+                patternColor = PaletteAsset.Transparent;
             }
+            // 무늬는 발광 마스크 안에서만 보이므로 발광이 없으면 그리지 않는다. 시간은 실제 시간이라 확정 연출 중에도 계속 움직인다.
+            float now = Time.unscaledTime;
+            NoteHover(lit, now);
+            sparkleTime = energized ? -1 : now;
+            // 무늬는 발광 마스크 대신 그림 영역 마스크 안에 있으므로, 발광이 그림 영역을 덮어 올라가는 만큼 함께 드러난다.
+            var fill = fillArea != null && fillArea.Length >= 3 ? Bounds(fillArea) : new Rect(0, 0, 1, 1);
+            patternColor.a *= Smooth(Mathf.Clamp01((glow - fill.yMin) / Mathf.Max(.01f, fill.height)));
+            if (lightMask.enabled) PlacePattern(PatternTime(now), patternColor);
+            else PlacePattern(0, PaletteAsset.Transparent);
+            sparkleTime = -1;
             panel.color = Dark(style.panel);
-            rim.color = Color.Lerp(Color.Lerp(style.rim, style.silhouetteRim, Mathf.Max(silhouette, far * .8f)), style.rimLit, Out(lit) * .75f);
+            rim.color = Color.Lerp(Color.Lerp(style.rim, style.silhouetteRim, Mathf.Max(silhouette, far * .8f)), accent, Out(lit) * .85f);
             nameBand.color = Dark(style.nameBand);
             var s0 = nameBand.transform.localScale;
             nameBand.transform.localScale = new Vector3(s0.x, bandBaseScale * (1 + (bandHoverScale - 1) * nameOn), 1);
             for (int i = 0; i < iconParts.Length; i++)
             {
                 if (!iconParts[i].enabled) continue;
-                // 면 색으로 깎아 낸 조각은 면/황금 바탕을 따라가고, 그림 조각은 꺼진 회색 → 실루엣(검정) → 켜지면 황금 위의 진한 색이 된다.
-                iconParts[i].color = iconTinted[i]
-                    ? Color.Lerp(Dark(iconBase[i]), style.iconFill, iconOn)
-                    : Color.Lerp(Color.Lerp(style.icon, style.silhouette, Mathf.Max(silhouette, far * .7f)), style.iconOnFill, iconOn);
+                // 그림 조각은 꺼진 회색 → 실루엣(검정) → 켜지면 등급색 위의 진한 색이 된다.
+                iconParts[i].color = Color.Lerp(Color.Lerp(style.icon, style.silhouette, Mathf.Max(silhouette, far * .7f)), PaletteAsset.MonolithDefaults.IconOnRarity, iconOn);
             }
             if (iconSprite.enabled)
                 iconSprite.color = Color.Lerp(Color.Lerp(PaletteAsset.Neutral, style.silhouette, silhouette), PaletteAsset.Neutral, iconOn);
             // 글자는 읽혀야 하므로 원근 보정을 절반만 준다.
             float textDim = Mathf.Max(silhouette, far * .5f);
             var dimText = Color.Lerp(style.dimText, style.silhouetteText, textDim);
-            title.color = Color.Lerp(Color.Lerp(style.nameText, style.silhouetteText, textDim), style.nameLit, nameOn);
+            title.color = Color.Lerp(Color.Lerp(style.nameText, style.silhouetteText, textDim), hasPlayerColor ? playerColor : style.nameLit, nameOn);
             title.transform.localScale = Vector3.one * titleFit * (1 + (bandHoverScale - 1) * nameOn);
             description.color = Color.Lerp(dimText, style.text, textOn);
             for (int i = 0; i < effects.Length; i++)
@@ -629,7 +1138,9 @@ namespace Knockbox.Game.UI
 
         void DrawIcon(CardIconShape? shape, ShapeLibrary shapes, float unit)
         {
-            for (int i = 0; i < iconParts.Length; i++) { iconParts[i].enabled = false; iconTinted[i] = false; }
+            // 2026-12-06: 예전에는 면 색 도형을 덮어 아이콘을 깎았는데(멀리 던지기 고리 아래 절반, 맷집 홈) 그 자리의 등급색·무늬까지 가렸다.
+            // 이제 덮는 조각 없이 깎인 모양을 직접 그려 아이콘 사이로 바탕과 무늬가 그대로 보인다.
+            for (int i = 0; i < iconParts.Length; i++) iconParts[i].enabled = false;
             if (shape == null) return;
             float cx = 0, cy = IconCenter;
             switch (shape.Value)
@@ -642,31 +1153,41 @@ namespace Knockbox.Game.UI
                     Part(3, shapes.Triangle, cx + 1.1f, cy - .65f, .7f, .8f, -120, unit);
                     break;
                 case CardIconShape.Shield:
-                    // 맷집: 사각형과 아래로 향한 삼각형, 가운데 홈.
-                    Part(0, shapes.Square, cx, cy + .35f, 2.0f, 1.5f, 0, unit);
-                    Part(1, shapes.Triangle, cx, cy - .85f, 2.0f, 1.0f, 180, unit);
-                    Part(2, shapes.Square, cx, cy + .2f, .26f, 2.0f, 0, unit, style.face);
+                    // 맷집: 홈(폭 0.26)을 사이에 둔 두 사각형과 아래로 향한 삼각형. 홈은 삼각형 밑변에서 멈춘다.
+                    Part(0, shapes.Square, cx - .565f, cy + .35f, .87f, 1.5f, 0, unit);
+                    Part(1, shapes.Square, cx + .565f, cy + .35f, .87f, 1.5f, 0, unit);
+                    Part(2, shapes.Triangle, cx, cy - .85f, 2.0f, 1.0f, 180, unit);
                     break;
                 case CardIconShape.Arc:
-                    // 멀리 던지기: 고리 일부와 화살촉.
-                    Part(0, shapes.Ring, cx - .25f, cy - .35f, 2.6f, 2.6f, 0, unit);
-                    Part(1, shapes.Square, cx - .25f, cy - 1.05f, 2.8f, 1.4f, 0, unit, style.face);
+                    // 멀리 던지기: 위 반원 고리와 화살촉, 고리 끝의 반원 점. 반원의 기준점은 원래 도형의 중심(아래 변)이다.
+                    Part(0, UpperHalf(shapes.Ring), cx - .25f, cy - .35f, 2.6f, 1.3f, 0, unit);
                     Part(2, shapes.Triangle, cx + 1.05f, cy + .65f, .75f, .75f, -45, unit);
-                    Part(3, shapes.Circle, cx - 1.5f, cy - .35f, .35f, .35f, 0, unit);
+                    Part(3, UpperHalf(shapes.Circle), cx - 1.5f, cy - .35f, .35f, .175f, 0, unit);
                     break;
             }
         }
 
-        void Part(int index, Sprite sprite, float x, float y, float w, float h, float angle, float unit, Color? tint = null)
+        static readonly System.Collections.Generic.Dictionary<Sprite, Sprite> upperHalves = new System.Collections.Generic.Dictionary<Sprite, Sprite>();
+
+        /// <summary>스프라이트의 위 절반. 기준점은 원래 스프라이트의 가운데(새 스프라이트의 아래 변 가운데)다. 같은 텍스처를 쓰고 새 에셋은 만들지 않는다.</summary>
+        static Sprite UpperHalf(Sprite sprite)
+        {
+            if (upperHalves.TryGetValue(sprite, out var half) && half != null) return half;
+            var rect = sprite.textureRect;
+            half = Sprite.Create(sprite.texture, new Rect(rect.x, rect.y + rect.height * .5f, rect.width, rect.height * .5f),
+                new Vector2(.5f, 0), sprite.pixelsPerUnit, 0, SpriteMeshType.FullRect);
+            half.name = sprite.name + "_upper_half";
+            half.hideFlags = HideFlags.DontSave;
+            return upperHalves[sprite] = half;
+        }
+
+        void Part(int index, Sprite sprite, float x, float y, float w, float h, float angle, float unit)
         {
             var part = iconParts[index];
             part.sprite = sprite;
             part.enabled = true;
-            iconTinted[index] = tint.HasValue;
-            iconBase[index] = tint ?? style.icon;
-            // 면 색으로 도형을 깎아 내는 조각은 항상 위에 그린다(같은 순서면 그리는 순서가 바뀔 수 있다).
-            part.sortingOrder = tint.HasValue ? IconOrder + 1 : IconOrder;
-            part.color = iconBase[index];
+            part.sortingOrder = IconOrder;
+            part.color = style.icon;
             float cy = IconCenter;
             part.transform.localPosition = new Vector3(x * unit, cy + (y - cy) * unit, 0);
             part.transform.localRotation = Quaternion.Euler(0, 0, angle);

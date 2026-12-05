@@ -431,7 +431,7 @@ namespace Knockbox.Simulation
             m.Set++;
             int loser = 1 - winner;
             int options = m.GetPicks(loser) < Config.Match.MaxPicks
-                ? MatchFlow.BuildOptions(ref m, s.GetFighter(loser), Config)
+                ? MatchFlow.BuildOptions(ref m, ref s.Rng, s.GetFighter(loser), Config)
                 : 0;
             if (options == 0)
             {

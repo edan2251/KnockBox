@@ -314,14 +314,13 @@ namespace Knockbox.Tests.EditMode
             Assert.That(CardPickEntrance.ExitLight(.27f), Is.GreaterThan(.1f).And.LessThan(.9f));
             Assert.AreEqual(0, CardPickEntrance.ExitLight(.6f), 1e-4f);
             // 일반 라운드: KO 퇴장 중 서서히 꺼지고, 라운드 사이·재구성 동안 꺼져 있다가 GO에서 켜진다.
-            Assert.AreEqual(1, FrontendView.RoundLight(MatchPhase.KO, true, 1f, 0, false), 1e-4f);
-            Assert.That(FrontendView.RoundLight(MatchPhase.KO, true, 1f, .27f, false), Is.GreaterThan(.1f).And.LessThan(.9f));
-            Assert.AreEqual(0, FrontendView.RoundLight(MatchPhase.KO, true, 1f, .6f, false), 1e-4f, "옛 배경이 다 꺼지기 전에 조명이 먼저 꺼진다");
-            Assert.AreEqual(0, FrontendView.RoundLight(MatchPhase.RoundTransition, true, 1f, 1, false));
-            Assert.AreEqual(0, FrontendView.RoundLight(MatchPhase.Countdown, true, 0f, 0, false), "맵이 들어오기 전에는 조명이 꺼져 있다");
-            Assert.That(FrontendView.RoundLight(MatchPhase.Countdown, true, .45f, 0, false), Is.InRange(.49f, .51f));
-            Assert.AreEqual(1, FrontendView.RoundLight(MatchPhase.Countdown, true, .94f, 0, false), "벽이 자리 잡을 때 조명이 안정된다");
-            Assert.AreEqual(1, FrontendView.RoundLight(MatchPhase.KO, true, 1f, .8f, true), "기존 카드 화면은 배경과 조명을 유지");
+            Assert.AreEqual(1, FrontendView.RoundLight(MatchPhase.KO, true, 1f, 0), 1e-4f);
+            Assert.That(FrontendView.RoundLight(MatchPhase.KO, true, 1f, .27f), Is.GreaterThan(.1f).And.LessThan(.9f));
+            Assert.AreEqual(0, FrontendView.RoundLight(MatchPhase.KO, true, 1f, .6f), 1e-4f, "옛 배경이 다 꺼지기 전에 조명이 먼저 꺼진다");
+            Assert.AreEqual(0, FrontendView.RoundLight(MatchPhase.RoundTransition, true, 1f, 1));
+            Assert.AreEqual(0, FrontendView.RoundLight(MatchPhase.Countdown, true, 0f, 0), "맵이 들어오기 전에는 조명이 꺼져 있다");
+            Assert.That(FrontendView.RoundLight(MatchPhase.Countdown, true, .45f, 0), Is.InRange(.49f, .51f));
+            Assert.AreEqual(1, FrontendView.RoundLight(MatchPhase.Countdown, true, .94f, 0), "벽이 자리 잡을 때 조명이 안정된다");
             Assert.AreEqual(0, e.Light(e.LightAt(3) - .01f, 3, out _), 1e-4f, "비석이 다 설 때까지 어둡다");
             Assert.AreEqual(1, e.Light(e.LightAt(3), 3, out float pulse), 1e-4f, "팍 켜진다"); Assert.AreEqual(0, pulse, 1e-4f);
             // 등장부터 플레이어 색으로 다 덮여 있고 내용은 비어 있다.
@@ -529,6 +528,12 @@ namespace Knockbox.Tests.EditMode
                 Assert.That(view.GlowHeight, Is.GreaterThan(view.Height * .95f));
                 Assert.AreEqual(purple.r, view.BodyGlowColor.r, 1e-3f); Assert.AreEqual(purple.b, view.BodyGlowColor.b, 1e-3f);
                 Assert.AreEqual(0, view.TitleColor.a, 1e-4f);
+                // 2026-12-06 사용자 요청: 기운이 찬 동안(등장·선택)에는 그림 영역(바탕·그늘·무늬)을 그리지 않는다.
+                AssertIconBackgroundHidden(go, view, true);
+                view.SetEntrance(0, purple, float.NegativeInfinity);
+                view.Present(1, 0, false);
+                AssertIconBackgroundHidden(go, view, false);
+                view.SetEntrance(1, purple, float.PositiveInfinity);
                 // 걷히는 중: 경계 위(아이콘)는 보이고 아래(패널)는 아직 안 보인다.
                 float front = (view.PanelTop + view.IconContentY) * .5f;
                 view.SetEntrance(front / view.Height, purple, front);
@@ -541,6 +546,15 @@ namespace Knockbox.Tests.EditMode
                 Assert.Less(view.TitleColor.r + view.TitleColor.g + view.TitleColor.b, 1.5f, "처음부터 어두운 카드 내용");
             }
             finally { Object.DestroyImmediate(go); }
+        }
+
+        static void AssertIconBackgroundHidden(GameObject go, MonolithView view, bool hidden)
+        {
+            foreach (var r in go.GetComponentsInChildren<SpriteRenderer>(true))
+                if (r.name == "Icon_fill" || r.name == "Icon_shade")
+                    Assert.AreEqual(!hidden, r.enabled, r.name + (hidden ? ": 기운이 찬 동안 그리지 않는다" : ": 켜진 비석은 그린다"));
+            if (hidden) Assert.AreEqual(0, view.PatternCount, "기운이 찬 동안 무늬도 그리지 않는다");
+            else Assert.Greater(view.PatternCount, 0);
         }
 
         static float HalfSpan(Vector2[] poly, float y)
@@ -731,7 +745,8 @@ namespace Knockbox.Tests.EditMode
                 view.SetDepth(.3f); view.Present(0, 0, false); var far = view.BodyColor;
                 Assert.Less(Sum(far), Sum(near) * .85f, "뒤 비석은 꺼진 상태에서 어둡다");
                 view.Present(1, 0, false);
-                Assert.AreEqual(Sum(view.FillColor), Sum(PaletteAsset.MonolithDefaults.IconFill), 1e-4f, "켜지면 원근 보정이 빠져 앞 비석과 같은 밝기로 켜진다");
+                // 2026-12-05: 켜진 아이콘 배경은 등급색이다(시험 카드는 일반).
+                Assert.AreEqual(Sum(view.FillColor), Sum(MonolithStyle.RarityColor(AugmentRarity.Common)), 1e-4f, "켜지면 원근 보정이 빠져 앞 비석과 같은 밝기로 켜진다");
             }
             finally { Object.DestroyImmediate(go); }
         }
@@ -764,12 +779,307 @@ namespace Knockbox.Tests.EditMode
                 Catalog.TryGet(CardCollectionRules.FirstCardId, out var face);
                 view.Bind(face, shapes);
                 view.Present(1, 0, false);
-                Assert.AreEqual(gold, view.FillColor, "색상 회전을 받지 않은 비석(편집기 미리보기 등)은 기존 색");
+                var bodyLit = PaletteAsset.MonolithDefaults.BodyLit;
+                Assert.AreEqual(bodyLit, view.BodyGlowColor, "색상 회전을 받지 않은 비석(편집기 미리보기 등)은 기존 금색 발광");
+                Assert.AreEqual(PaletteAsset.MonolithDefaults.NameLit, view.TitleColor, "플레이어 색을 받지 않은 비석의 이름은 기존 점등색");
                 view.SetLitHue(p2);
+                view.SetPlayerColor(palette.FighterBody(1));
                 view.Present(1, 0, false);
-                Assert.AreEqual(MonolithStyle.ShiftHue(gold, p2), view.FillColor, "켜진 비석은 고르는 플레이어 색");
+                Assert.AreEqual(MonolithStyle.ShiftHue(bodyLit, p2), view.BodyGlowColor, "몸체 발광은 고르는 플레이어 색 계열(2026-12-05 사용자 확인: 의도)");
+                // 2026-12-05 모놀리스 개편: 아이콘 배경은 등급색(플레이어 색으로 돌리지 않음), 외곽선·이름 글자는 플레이어 색.
+                Assert.AreEqual(MonolithStyle.RarityColor(AugmentRarity.Common), view.FillColor, "아이콘 배경은 등급색 그대로");
+                Assert.AreEqual(palette.FighterBody(1), view.TitleColor, "켜진 비석의 이름은 고르는 플레이어 색");
+                var rim = view.RimColor;
+                Assert.Less(Vector4.Distance(rim, palette.FighterBody(1)), Vector4.Distance(rim, PaletteAsset.MonolithDefaults.Rim), "켜진 외곽선은 플레이어 색 쪽");
             }
             finally { Object.DestroyImmediate(go); }
+        }
+
+        [TestCase(AugmentRarity.Common)] [TestCase(AugmentRarity.Rare)] [TestCase(AugmentRarity.Legendary)]
+        public void LitIconBackground_UsesRarityColor_AndUnlitSteleHidesIt(AugmentRarity rarity)
+        {
+            var shapes = AssetDatabase.LoadAssetAtPath<ShapeLibrary>("Assets/_Project/Art/ShapeLibrary.asset");
+            shapes.Activate();
+            var go = new GameObject("Monolith_rarity_test");
+            try
+            {
+                var view = go.AddComponent<MonolithView>();
+                view.Build(shapes, FrontendTheme.Load());
+                Catalog.TryGet(CardCollectionRules.FirstCardId, out var face);
+                view.Bind(face, shapes, rarity);
+                Assert.AreEqual(rarity, view.Rarity);
+                view.Present(0, 1, false);
+                Assert.AreEqual(0, view.GlowHeight, "호버하지 않은 비석은 발광·등급색이 없다");
+                Assert.AreEqual(0, view.PatternCount, "호버하지 않은 비석은 무늬가 없다");
+                view.Present(1, 0, false);
+                Assert.AreEqual(MonolithStyle.RarityColor(rarity), view.FillColor);
+            }
+            finally { Object.DestroyImmediate(go); }
+            Assert.AreEqual(PaletteAsset.MonolithDefaults.RarityCommon, MonolithStyle.RarityColor(AugmentRarity.Common));
+            // 2026-12-05 사용자 확정 색(B안 + 일반 옥빛).
+            Assert.AreEqual(new Color32(0x4F, 0x8C, 0x78, 0xFF), (Color32)MonolithStyle.RarityColor(AugmentRarity.Common), "일반 옥빛 #4F8C78");
+            Assert.AreEqual(new Color32(0x4A, 0x78, 0xA8, 0xFF), (Color32)MonolithStyle.RarityColor(AugmentRarity.Rare), "희귀 강철 파랑 #4A78A8");
+            Assert.AreEqual(new Color32(0xA8, 0x48, 0x3F, 0xFF), (Color32)MonolithStyle.RarityColor(AugmentRarity.Legendary), "전설 벽돌 빨강 #A8483F");
+            // 2026-12-06: 무늬는 흰색 대신 등급색과 같은 색상(hue)의 밝은 파스텔을 옅게 얹는다.
+            foreach (AugmentRarity r in System.Enum.GetValues(typeof(AugmentRarity)))
+            {
+                Color.RGBToHSV(MonolithStyle.RarityColor(r), out float hue, out _, out float value);
+                var pattern = MonolithStyle.RarityPatternColor(r);
+                Color.RGBToHSV(pattern, out float patternHue, out _, out float patternValue);
+                Assert.AreEqual(hue, patternHue, .02f, r + " 무늬는 등급색과 같은 색상");
+                Assert.Greater(patternValue, value, r + " 무늬는 바탕보다 밝은 톤");
+                Assert.That(pattern.a, Is.InRange(.2f, .5f), r + " 무늬는 옅게 얹는다");
+            }
+        }
+
+        [TestCase(CardIconShape.Arc)] [TestCase(CardIconShape.Shield)]
+        public void IconCutouts_DrawnWithoutCover_SoBackgroundAndPatternShowThrough(CardIconShape icon)
+        {
+            // 2026-12-06: 아이콘을 깎아 내던 면 색 도형(멀리 던지기 고리 아래 절반, 맷집 홈)이 그 자리의 등급색·무늬를 가렸다.
+            // 이제 덮는 조각 없이 깎인 모양(위 반원 고리, 홈을 사이에 둔 두 사각형)을 직접 그린다.
+            var shapes = AssetDatabase.LoadAssetAtPath<ShapeLibrary>("Assets/_Project/Art/ShapeLibrary.asset");
+            shapes.Activate();
+            var go = new GameObject("Monolith_icon_cut_test");
+            try
+            {
+                var view = go.AddComponent<MonolithView>();
+                view.Build(shapes, FrontendTheme.Load());
+                Catalog.TryGet(CardCollectionRules.FirstCardId, out var face);
+                face.icon = icon;
+                face.iconSprite = null;
+                view.Bind(face, shapes);
+                view.Present(1, 0, false);
+                var drawn = new List<SpriteRenderer>();
+                foreach (var r in go.GetComponentsInChildren<SpriteRenderer>(true))
+                    if (r.name.StartsWith("Icon_part_") && r.enabled) drawn.Add(r);
+                Assert.Greater(drawn.Count, 1);
+                foreach (var r in drawn)
+                {
+                    Assert.AreEqual(drawn[0].color, r.color, "바탕색으로 덮는 아이콘 조각이 없다(모든 조각이 그림 색)");
+                    Assert.AreEqual(drawn[0].sortingOrder, r.sortingOrder);
+                    Assert.AreEqual(SpriteMaskInteraction.None, r.maskInteraction);
+                }
+                if (icon == CardIconShape.Arc)
+                {
+                    SpriteRenderer ring = null;
+                    foreach (var r in drawn) if (ring == null || r.bounds.size.x > ring.bounds.size.x) ring = r;
+                    StringAssert.EndsWith("_upper_half", ring.sprite.name, "멀리 던지기 고리는 위 반원 스프라이트");
+                    var b = ring.bounds;
+                    Assert.AreEqual(b.size.x * .5f, b.size.y, b.size.x * .02f, "반원은 폭의 절반 높이");
+                    Assert.AreEqual(ring.transform.position.y, b.min.y, b.size.y * .02f, "반원의 아래 변이 고리 중심");
+                }
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+
+        [TestCase(CardActivation.Always)] [TestCase(CardActivation.WhileCondition)] [TestCase(CardActivation.OnTrigger)]
+        public void LitStele_DrawsActivationPattern_InsideIconBackground(CardActivation activation)
+        {
+            var shapes = AssetDatabase.LoadAssetAtPath<ShapeLibrary>("Assets/_Project/Art/ShapeLibrary.asset");
+            shapes.Activate();
+            var go = new GameObject("Monolith_pattern_test");
+            try
+            {
+                var view = go.AddComponent<MonolithView>();
+                view.Build(shapes, FrontendTheme.Load());
+                Catalog.TryGet(CardCollectionRules.FirstCardId, out var face);
+                face.activation = activation;
+                view.Bind(face, shapes);
+                Assert.AreEqual(activation, view.Activation);
+                view.Present(1, 0, false);
+                Assert.Greater(view.PatternCount, 0, "켜진 비석은 아이콘 뒤에 발동 방식 무늬를 그린다");
+                // 2026-12-06: 그림 영역에서 잘린 띠 끝은 더 늘여 그리고(갈매기는 한 줄을 한 조각으로) 그림 영역 모양 마스크(Fill_mask)가
+                // 테두리 선에 맞춰 자른다. 그래서 조각마다 그림 영역과 겹치는지만 본다(바깥으로 삐져나온 부분은 아래 마스크 검사가 맡는다).
+                foreach (var r in go.GetComponentsInChildren<SpriteRenderer>(true))
+                {
+                    if (!r.enabled || r.sortingOrder != 10 || !(r.name.StartsWith("Stripe_") || r.name.StartsWith("Pattern_"))) continue;
+                    Assert.Less(r.bounds.min.y, view.FaceTop, "무늬는 아이콘 배경(이름 띠 위)과 겹치는 조각만");
+                    Assert.Greater(r.bounds.max.y, view.IconBottom);
+                }
+                SpriteMask fillMask = null;
+                foreach (var mask in go.GetComponentsInChildren<SpriteMask>(true)) if (mask.name == "Fill_mask") fillMask = mask;
+                Assert.NotNull(fillMask, "무늬를 그림 영역 모양으로 자르는 마스크");
+                Assert.IsTrue(fillMask.enabled && fillMask.isCustomRangeActive);
+                SpriteRenderer stripe = null;
+                foreach (var r in go.GetComponentsInChildren<SpriteRenderer>(true)) if (r.name == "Stripe_0") stripe = r;
+                Assert.AreEqual(SpriteMaskInteraction.VisibleInsideMask, stripe.maskInteraction);
+                Assert.AreEqual(stripe.sortingOrder, fillMask.frontSortingOrder, "그림 영역 마스크는 무늬 순서만 맡는다");
+                Assert.AreEqual(stripe.sortingOrder - 1, fillMask.backSortingOrder, "발광 부품(그림 영역 색 등)은 그림 영역 마스크의 영향을 받지 않는다");
+                Assert.NotNull(fillMask.sprite, "그림 영역과 같은 모양 스프라이트");
+                foreach (var mask in go.GetComponentsInChildren<SpriteMask>(true))
+                    if (mask != fillMask) Assert.Less(mask.frontSortingOrder, stripe.sortingOrder, "발광 마스크는 무늬를 드러내지 않는다(겹치면 합쳐 보이므로)");
+                view.Present(1, 0, true);
+                Assert.Greater(view.PatternCount, 0, "확정 연출 중에도 무늬가 남아 움직인다");
+            }
+            finally { Object.DestroyImmediate(go); }
+            Assert.AreEqual(CardActivation.OnTrigger, Catalog.Faces[0].activation, "한 방: 순간 발동(시험 배정)");
+        }
+
+        [TestCase(CardActivation.Always)] [TestCase(CardActivation.WhileCondition)] [TestCase(CardActivation.OnTrigger)]
+        public void SavedMonolithPrefab_DrawsEveryPatternPart(CardActivation activation)
+        {
+            // 2026-12-05 버그: 저장된 Monolith 프리팹의 Stripe_1은 GameObject가 꺼져 있어, 렌더러만 켜던 무늬의 둘째 조각이 매 프레임 빠졌다
+            // (사선 한 줄·고리 한 변·점 하나가 움직이며 끊겨 보임). 쓰는 조각은 GameObject까지 켜져야 한다.
+            var shapes = AssetDatabase.LoadAssetAtPath<ShapeLibrary>("Assets/_Project/Art/ShapeLibrary.asset");
+            shapes.Activate();
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/CardPick/Monolith.prefab");
+            var go = Object.Instantiate(prefab);
+            try
+            {
+                var view = go.GetComponent<MonolithView>();
+                view.Build(shapes, FrontendTheme.Load());
+                Catalog.TryGet(CardCollectionRules.FirstCardId, out var face);
+                face.activation = activation;
+                view.Bind(face, shapes);
+                var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                var pattern = (List<SpriteRenderer>)typeof(MonolithView).GetField("pattern", flags).GetValue(view);
+                var place = typeof(MonolithView).GetMethod("PlacePattern", flags);
+                for (int s = 0; s < 12; s++)
+                {
+                    place.Invoke(view, new object[] { s * .37f, Color.white });
+                    Assert.Greater(view.PatternCount, 1);
+                    for (int i = 0; i < view.PatternCount; i++)
+                        Assert.IsTrue(pattern[i].enabled && pattern[i].gameObject.activeInHierarchy, $"무늬 조각 {pattern[i].name}이 실제로 그려진다");
+                }
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+
+        [Test]
+        public void PatternRhythm_EasesWithinBeat_KeepsAverageSpeed_SlotsDiffer_SurgesRepeatedlyAndOnHover()
+        {
+            // 2026-12-05 사용자 선택: 무늬가 정박으로만 흐르지 않게 완급(1)·비석별 박자(3)·힘주기(4)를 둔다.
+            var shapes = AssetDatabase.LoadAssetAtPath<ShapeLibrary>("Assets/_Project/Art/ShapeLibrary.asset");
+            shapes.Activate();
+            var go = new GameObject("Monolith_rhythm_test");
+            var other = new GameObject("Monolith_rhythm_test_2");
+            try
+            {
+                var view = go.AddComponent<MonolithView>();
+                view.Build(shapes, FrontendTheme.Load());
+                var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                float beat = (float)typeof(MonolithView).GetField("stripeSpacing", flags).GetValue(view) / MonolithView.StripeFlowSpeed;
+                // 2026-12-06 "슉 갔다가 움직이다가 슉", 이어서 "1초마다 한 번": 1초마다 줄 간격의 0.6배를 나아가며 그중 80%를 슉 나아갔다가 기어간다
+                // (MonolithView.DashEverySeconds·DashSpacings·DashShare).
+                float cycle = 1f, advance = .6f * beat, average = advance / cycle;
+                for (int k = 0; k < 5; k++)
+                    Assert.AreEqual(advance, view.PatternTime(10 + k * .7f + cycle) - view.PatternTime(10 + k * .7f), 2e-3f, "1초마다 줄 간격의 0.6배씩 나아간다");
+                float Speed(float t) => (view.PatternTime(t + .01f) - view.PatternTime(t)) / .01f;
+                float start = Mathf.Ceil(20 / cycle) * cycle + .005f;
+                for (int c = 0; c < 2; c++)
+                {
+                    Assert.Greater(Speed(start + c * cycle), 4f * average, "바퀴 첫머리마다 슉 나아간다(평균의 4배 넘게)");
+                    Assert.That(Speed(start + c * cycle + cycle * .8f), Is.InRange(.1f * average, .4f * average), "그 뒤에는 멈추지 않고 천천히 기어간다");
+                }
+                var second = other.AddComponent<MonolithView>();
+                second.Build(shapes, FrontendTheme.Load());
+                second.RhythmSlot = 1;
+                Assert.Greater(Mathf.Abs(second.PatternTime(30) - view.PatternTime(30)), .1f, "비석 자리마다 박자가 어긋난다");
+                var note = typeof(MonolithView).GetMethod("NoteHover", flags);
+                float previous = float.MinValue;
+                for (float t = 40; t < 41; t += 1 / 60f)
+                {
+                    note.Invoke(view, new object[] { t >= 40.2f ? 1f : 0f, t });
+                    float now = view.PatternTime(t);
+                    Assert.GreaterOrEqual(now, previous - 1e-4f, "힘주기 중에도 무늬가 뒤로 가지 않는다");
+                    previous = now;
+                }
+                second.RhythmSlot = 0;
+                Assert.AreEqual(.9f * beat, view.PatternTime(42) - second.PatternTime(42), .02f, "호버를 시작하면 무늬가 0.9박자만큼 한 번 더 나아가 있다");
+            }
+            finally { Object.DestroyImmediate(go); Object.DestroyImmediate(other); }
+        }
+
+        [Test]
+        public void ActivationPatterns_CoverAboutTheSameShareOfTheIconBackground()
+        {
+            // 2026-12-05 사용자 확인: 순간 발동(퍼지는 고리)의 밀도가 적당하다. 사선·갈매기 줄도 칠해진 평균 면적을 고리에 맞춘다.
+            var shapes = AssetDatabase.LoadAssetAtPath<ShapeLibrary>("Assets/_Project/Art/ShapeLibrary.asset");
+            shapes.Activate();
+            var go = new GameObject("Monolith_density_test");
+            try
+            {
+                var view = go.AddComponent<MonolithView>();
+                view.Build(shapes, FrontendTheme.Load());
+                var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                var place = typeof(MonolithView).GetMethod("PlacePattern", flags);
+                var pattern = (List<SpriteRenderer>)typeof(MonolithView).GetField("pattern", flags).GetValue(view);
+                var area = (Vector2[])typeof(MonolithView).GetField("fillArea", flags).GetValue(view);
+                float size = 0;
+                for (int i = 0; i < area.Length; i++) size += area[i].x * area[(i + 1) % area.Length].y - area[(i + 1) % area.Length].x * area[i].y;
+                size = Mathf.Abs(size) * .5f;
+                Vector2 lo = area[0], hi = area[0];
+                foreach (var p in area) { lo = Vector2.Min(lo, p); hi = Vector2.Max(hi, p); }
+                var grid = new List<Vector3>();
+                const int cells = 48;
+                for (int gx = 0; gx < cells; gx++)
+                    for (int gy = 0; gy < cells; gy++)
+                    {
+                        var p = new Vector2(Mathf.Lerp(lo.x, hi.x, (gx + .5f) / cells), Mathf.Lerp(lo.y, hi.y, (gy + .5f) / cells));
+                        if (InsideConvex(area, p)) grid.Add(go.transform.TransformPoint(p));
+                    }
+                Assert.Greater(grid.Count * (hi - lo).x * (hi - lo).y / (cells * cells), size * .95f, "고른 점이 그림 영역을 덮는다");
+                Catalog.TryGet(CardCollectionRules.FirstCardId, out var face);
+                var ink = new Dictionary<CardActivation, float>();
+                foreach (CardActivation activation in System.Enum.GetValues(typeof(CardActivation)))
+                {
+                    face.activation = activation;
+                    view.Bind(face, shapes);
+                    double sum = 0;
+                    const int samples = 40;
+                    for (int s = 0; s < samples; s++)
+                    {
+                        place.Invoke(view, new object[] { s * view.RingPeriod / samples, Color.white });
+                        // 2026-12-06: 조각이 그림 영역 밖으로 늘어나 마스크로 잘리므로(갈매기는 한 줄 한 조각), 상자 넓이 대신 그림 영역 안의
+                        // 고른 점마다 덮은 조각의 투명도를 더해 실제로 보이는 칠을 잰다.
+                        foreach (var point in grid)
+                            foreach (var part in pattern)
+                                if (part.enabled && Covers(part, point)) sum += part.color.a;
+                    }
+                    ink[activation] = (float)(sum / samples / grid.Count);
+                }
+                float rings = ink[CardActivation.OnTrigger];
+                TestContext.WriteLine($"ink: always {ink[CardActivation.Always]:F3}, while {ink[CardActivation.WhileCondition]:F3}, trigger {rings:F3}");
+                Assert.That(rings, Is.InRange(.03f, .08f), "기준(고리, 2026-12-06 선 굵기 0.2로 약 7%)");
+                Assert.That(ink[CardActivation.Always] / rings, Is.InRange(.8f, 1.35f), "상시 적용 사선의 밀도가 고리와 비슷");
+                Assert.That(ink[CardActivation.WhileCondition] / rings, Is.InRange(.8f, 1.35f), "조건 유지 갈매기 줄의 밀도가 고리와 비슷");
+                // 2026-12-05 사용자 요청: 고리의 변은 사선과 같은 속도로 나아간다. 고리 간격이 사선 간격과 같으므로 다음 고리가 나오는 주기도 사선 한 칸이 흐르는 시간과 같다.
+                float spacing = (float)typeof(MonolithView).GetField("stripeSpacing", flags).GetValue(view);
+                float stripeStep = spacing / MonolithView.StripeFlowSpeed;
+                TestContext.WriteLine($"ring period {view.RingPeriod:F2}s, ring step {view.RingPeriod / 3:F2}s, stripe step {stripeStep:F2}s");
+                Assert.That(view.RingPeriod / 3 / stripeStep, Is.InRange(.85f, 1.15f), "고리가 사선과 같은 빠르기로 퍼진다");
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+
+        static bool InsideConvex(Vector2[] poly, Vector2 p)
+        {
+            bool pos = false, neg = false;
+            for (int i = 0; i < poly.Length; i++)
+            {
+                var a = poly[i]; var b = poly[(i + 1) % poly.Length];
+                float c = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+                if (c > 0) pos = true; else if (c < 0) neg = true;
+            }
+            return !(pos && neg);
+        }
+
+        /// <summary>점(월드)이 스프라이트 조각의 삼각형 안에 있는지.</summary>
+        static bool Covers(SpriteRenderer part, Vector3 world)
+        {
+            var local = (Vector2)part.transform.InverseTransformPoint(world);
+            var v = part.sprite.vertices;
+            var t = part.sprite.triangles;
+            for (int i = 0; i + 2 < t.Length; i += 3)
+            {
+                Vector2 a = v[t[i]], b = v[t[i + 1]], c = v[t[i + 2]];
+                float d1 = (b.x - a.x) * (local.y - a.y) - (b.y - a.y) * (local.x - a.x);
+                float d2 = (c.x - b.x) * (local.y - b.y) - (c.y - b.y) * (local.x - b.x);
+                float d3 = (a.x - c.x) * (local.y - c.y) - (a.y - c.y) * (local.x - c.x);
+                bool hasNeg = d1 < 0 || d2 < 0 || d3 < 0, hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+                if (!(hasNeg && hasPos)) return true;
+            }
+            return false;
         }
 
         [TestCase(0)] [TestCase(1)]

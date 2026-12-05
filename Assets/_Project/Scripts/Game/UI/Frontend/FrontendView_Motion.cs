@@ -15,55 +15,16 @@ namespace Knockbox.Game.UI
         [SerializeField] Button resultReady;
         [SerializeField] Text startCue;
         [SerializeField] CanvasGroup lobbyAlpha, winAlpha, scoreAlpha, questionAlpha;
-        [SerializeField] CanvasGroup handAlpha, pickHeadingAlpha, pickHintAlpha;
+        [SerializeField, UnityEngine.Serialization.FormerlySerializedAs("pickHintAlpha")] CanvasGroup podiumHintAlpha;
         [SerializeField] CanvasGroup[] plateAlpha = new CanvasGroup[2];
-        readonly Vector2[] cardDisplay = new Vector2[3];
-        readonly float[] cardScales = { 1, 1, 1 };
-        readonly float[] cardBrightness = new float[3];
-        readonly Vector2[] pickedPositions = new Vector2[3];
-        readonly float[] pickedScales = new float[3], pickedRotations = new float[3], pickedAlpha = new float[3];
-        readonly float[] cardRotations = new float[3], cardFlips = new float[3], pickedFlips = new float[3];
-        int motionCard = -1;
-        int pendingCard = -1;
-        float cardClickedAt, cardFeedbackOffset;
-        int VisualCard => acquired >= 0 ? acquired : pendingCard;
-        /// <summary>
-        /// 기존 카드 화면의 획득·퇴장 연출 길이(틱). 2026-11-14 모놀리스 확정 연출을 위해 확정 대기가 144틱으로 늘었지만,
-        /// 기존 카드 화면은 예전 84틱 박자를 그대로 쓰고 남는 시간은 기다린다.
-        /// </summary>
-        public static int CardUiHoldTicks(in MatchParams match) => Mathf.Min(match.PickHoldTicks, 84);
-        float CardFeedbackTime => Mathf.Max(acquiredProgress * CardUiHoldTicks(motionRunner.World.Config.Match) / 60f,
-            pendingCard < 0 ? 0 : Mathf.Min(.40f, Time.unscaledTime - cardClickedAt));
-        float CardFeedbackSeconds => Mathf.Max(0, CardFeedbackTime - cardFeedbackOffset);
-        float CardActorLeave => acquired < 0 ? 0 : In(Range(acquiredProgress, .30f, .80f));
-        public void BeginCardFeedback(int index)
-        {
-            if (pendingCard >= 0 || index < 0 || index >= cards.Length) return;
-            pendingCard = index; cardClickedAt = Time.unscaledTime;
-            CaptureCardPose(index);
-        }
-
-        void CaptureCardPose(int selected)
-        {
-            if (motionCard >= 0 && motionCard != selected) cardFeedbackOffset = CardFeedbackTime;
-            motionCard = selected;
-            for (int i = 0; i < cards.Length; i++)
-            {
-                pickedPositions[i] = cardDisplay[i]; pickedScales[i] = cardScales[i];
-                pickedRotations[i] = cardRotations[i]; pickedFlips[i] = cardFlips[i]; pickedAlpha[i] = cardAlpha[i].alpha;
-            }
-        }
         [SerializeField] RectTransform[] menuEntries, roomEntries;
         [SerializeField] Vector2[] menuEntryPositions, roomEntryPositions;
         [SerializeField] CanvasGroup[] menuEntryAlpha, roomEntryAlpha;
         int resultWinner;
         bool resultReady0, resultReady1;
         float resultAge;
-        bool keepCardBackdrop;
         bool vsImpactPlayed, vsActorsPlayed;
-        const float CardDealStart = .72f, CardDealInterval = .10f, CardDealDuration = .26f;
-        const float CardsReadyAt = CardDealStart + CardDealInterval * 2 + CardDealDuration + .02f;
-        bool MatchHudVisible => Screen == FrontendScreen.Hidden || Screen == FrontendScreen.Cards;
+        bool MatchHudVisible => Screen == FrontendScreen.Hidden;
         public FrontendScoreView Points => points;
         public float DividerCenter => split.center;
         public bool RematchVisible => Screen == FrontendScreen.Result && motionRunner.World.State.Match.PhaseTick >= motionRunner.World.Config.Match.MatchEndMinTicks;
@@ -76,9 +37,7 @@ namespace Knockbox.Game.UI
             winAlpha = resultTitle.gameObject.AddComponent<CanvasGroup>();
             scoreAlpha = resultScore.gameObject.AddComponent<CanvasGroup>();
             questionAlpha = resultHint.gameObject.AddComponent<CanvasGroup>();
-            handAlpha = handRoot.gameObject.AddComponent<CanvasGroup>();
-            pickHeadingAlpha = pickTitle.gameObject.AddComponent<CanvasGroup>();
-            pickHintAlpha = pickHint.gameObject.AddComponent<CanvasGroup>();
+            podiumHintAlpha = podiumHint.gameObject.AddComponent<CanvasGroup>();
             for (int p = 0; p < 2; p++) plateAlpha[p] = nameplates[p].AddComponent<CanvasGroup>();
             resultScore.fontSize = 78;
             resultHint.font = Theme.titleFont; resultHint.fontSize = 82;
@@ -95,7 +54,7 @@ namespace Knockbox.Game.UI
             resultReady.gameObject.SetActive(false);
             BuildRematchDim();
             points = new FrontendScoreView(stage, Theme, motionPresenter);
-            // 경기 UI를 선택 패널/초상/카드/손보다 위에 유지한다.
+            // 경기 UI를 초상보다 위에 유지한다.
             inventory.SetAsLastSibling();
             points.Root.SetAsLastSibling();
             startCue = Text(stage, "Round_start_cue", new Rect(690, 430, 540, 150), "GO", Theme.titleFont, 112, Theme.white);
@@ -129,20 +88,8 @@ namespace Knockbox.Game.UI
                 // 메인↔로비는 같은 배경 위에서 서로 다른 방향으로 지나간다.
                 menuAlpha.gameObject.SetActive(screen != FrontendScreen.Ended); lobby.gameObject.SetActive(true);
             }
-            pendingCard = motionCard = -1;
-            cardFeedbackOffset = 0;
             vsImpactPlayed = vsActorsPlayed = false;
-            for (int i = 0; i < 3; i++) { cardDisplay[i] = cardPositions[i]; cardScales[i] = .88f; cardBrightness[i] = cardRotations[i] = cardFlips[i] = 0; }
             winAlpha.alpha = scoreAlpha.alpha = 1; questionAlpha.alpha = 0;
-            if (screen == FrontendScreen.Cards)
-            {
-                // 첫 렌더 프레임에도 완성 화면이 한 번 번쩍이지 않게 진입 상태부터 배치한다.
-                split.SetOpening(1); matte.color = PaletteAsset.Transparent;
-                for (int p = 0; p < 2; p++)
-                    portraits[p].anchoredPosition = portraitPositions[p] + Vector2.right * (p == 0 ? -1100 : 1100);
-                pickHeadingAlpha.alpha = pickHintAlpha.alpha = 0;
-                handRoot.anchoredPosition = Vector2.down * 900;
-            }
         }
 
         void AnimateScreen()
@@ -208,29 +155,6 @@ namespace Knockbox.Game.UI
                 return;
             }
             split.SetOpening(0);
-            if (Screen == FrontendScreen.Cards)
-            {
-                float leave = CardActorLeave;
-                split.SetCenter(selectingSlot == 0 ? .92f : .08f);
-                split.SetOpening(Mathf.Max(1 - Out(Range(age, 0, .72f)), acquired >= 0 ? Smooth(Range(acquiredProgress, .65f, 1)) : 0));
-                matte.color = PaletteAsset.Transparent;
-                float actorEntry = Out(Range(age, 0, .86f));
-                for (int p = 0; p < 2; p++)
-                    portraits[p].anchoredPosition = portraitPositions[p] + Vector2.right * (p == 0 ? -1 : 1) * (1100 * (1 - actorEntry) + 1500 * leave);
-                // 완성된 초상이 들어오고, 카드를 손으로 가져간 뒤 한 박자 늦게 물러난다.
-                portraitAlpha[selectingSlot].alpha = 1;
-                float headingExit=acquired>=0?1-Out(Range(acquiredProgress,.15f,.50f)):1;
-                pickHeadingAlpha.alpha = Out(Range(age, .45f, .65f))*headingExit;
-                pickHintAlpha.alpha = Out(Range(age, .55f, .75f))*headingExit;
-                handAlpha.alpha = 1;
-                handRoot.anchoredPosition = Vector2.down * 900 * (1 - Out(Range(age, 1.02f, 1.28f)));
-                pickTitle.rectTransform.anchoredPosition = new Vector2(300, -160 + (1 - Out(Range(age, .35f, .70f))) * 60);
-                pickHint.rectTransform.anchoredPosition = new Vector2(450, -226 + (1 - Out(Range(age, .45f, .75f))) * 40);
-                AnimateCards(age);
-                if (authored) foreach (var card in cards) layout.Apply((RectTransform)card.transform);
-                DrawHand();
-                return;
-            }
             if (Screen == FrontendScreen.Result) AnimateResult();
         }
 
@@ -281,73 +205,6 @@ namespace Knockbox.Game.UI
             float title = Pop(Range(tick, 51, 70));
             vsText.rectTransform.localScale = Vector3.one * title * (1 + exit * .2f);
             vsText.color = PaletteAsset.WithAlpha(Theme.white, Out(Range(tick, 51, 57)) * (1 - exit));
-        }
-
-        void AnimateCards(float age)
-        {
-            float sideShift = selectingSlot == 0 ? 220 : -220;
-            float side = selectingSlot == 0 ? -1 : 1;
-            int selected = VisualCard;
-            if (selected >= 0)
-            {
-                // 원격/시간초과 선택도 현재 포즈에서 시작한다. 확정이 예측과 다르면
-                // 이미 사라진 카드를 되살리지 않으며 실제 획득은 보유 UI에 표시한다.
-                if (motionCard != selected) CaptureCardPose(selected);
-                cards[selected].transform.SetAsLastSibling();
-            }
-            for (int i = 0; i < 3; i++)
-            {
-                bool active = selected >= 0 ? selected == i : age >= CardsReadyAt && HoveredCard == i;
-                float dealAt = CardDealStart + i * CardDealInterval;
-                float entry = Pop(Range(age, dealAt, dealAt + CardDealDuration));
-                Vector2 pos = cardPositions[i] + new Vector2(sideShift + (1 - entry) * side * 520, (active ? -20 : 0) + (1 - entry) * 60);
-                float scale = active ? 1 : .88f;
-                float rotation = (1 - entry) * side * 12, flip = 0;
-                float opacity = Out(Range(age, dealAt, dealAt + .06f));
-                if (selected >= 0)
-                {
-                    float t = CardFeedbackSeconds;
-                    pos = pickedPositions[i]; scale = pickedScales[i];
-                    rotation = pickedRotations[i]; opacity = pickedAlpha[i];
-                    if (active)
-                    {
-                        // 영상의 짧은 눌림→손으로 가져가기. 긴 화면 횡단 대신 초상 앞에서 작아진다.
-                        float press = t < .065f ? Mathf.Lerp(1, .90f, Out(t / .065f))
-                            : Mathf.LerpUnclamped(.90f, 1, Pop(Range(t, .065f, .14f)));
-                        float pull = In(Range(t, .10f, .30f));
-                        Vector2 destination = new Vector2(selectingSlot == 0 ? 330 : 1590, 880) - new Vector2(220, 319);
-                        pos = Vector2.Lerp(pos, destination, pull);
-                        scale *= press * Mathf.Lerp(1, .04f, pull);
-                        rotation = Mathf.Lerp(rotation, -side * 12, pull);
-                        flip = Mathf.Lerp(pickedFlips[i], 0, Out(Range(t, 0, .10f)));
-                        opacity *= 1 - Smooth(Range(t, .24f, .30f));
-                    }
-                    else
-                    {
-                        // 한 방향으로 함께 쓸려나간다. 큰 회전/각기 다른 투척 궤적 대신
-                        // 처음부터 사라지는 잔상과 완만한 가감속으로 짧은 바람 같은 퇴장.
-                        float leave = Smooth(Range(t, 0, .42f));
-                        pos += new Vector2(-side * 620, -36) * leave;
-                        rotation = Mathf.Lerp(rotation, -side * 3, leave);
-                        flip = Mathf.Lerp(pickedFlips[i], 0, leave);
-                        scale *= Mathf.Lerp(1, .96f, leave);
-                        opacity *= 1 - Out(Range(t, .04f, .40f));
-                    }
-                }
-                float follow = selected >= 0 || age < CardsReadyAt ? 1 : 1 - Mathf.Exp(-18 * Time.unscaledDeltaTime);
-                cardDisplay[i] = Vector2.Lerp(cardDisplay[i], pos, follow);
-                cardScales[i] = Mathf.Lerp(cardScales[i], scale, follow);
-                var rect = (RectTransform)cards[i].transform;
-                // 위치·눌림·뒤집기 모두 카드 중심이 기준이다.
-                rect.anchoredPosition = new Vector2(cardDisplay[i].x + 220, -cardDisplay[i].y - 319);
-                cardRotations[i] = rotation; cardFlips[i] = flip;
-                rect.localScale = Vector3.one * cardScales[i]; rect.localRotation = Quaternion.Euler(0, flip, rotation);
-                cardAlpha[i].alpha = opacity;
-                cards[i].image.color = active ? Theme.white : Theme.card;
-                cardBrightness[i] = Mathf.Lerp(cardBrightness[i], active ? 1 : 0, selected >= 0 ? 1 : follow);
-                cardShade[i].color = PaletteAsset.WithAlpha(Theme.background,.94f * (1 - cardBrightness[i]));
-                var border = cards[i].GetComponent<Outline>(); border.enabled = active; border.effectColor = playerColors[selectingSlot];
-            }
         }
 
         void Plate(int slot, float shift, float brightness, float opacity = 1)
@@ -416,11 +273,10 @@ namespace Knockbox.Game.UI
         /// <summary>
         /// 라운드 조명 밝기(0~1). KO 퇴장 중 조명을 내리고, 다음 맵이 자리 잡는 동안 올린다.
         /// 첫 카운트다운 숫자가 나오기 전에 조명 밝기가 안정된다.
-        /// 카드 화면에서 배경을 이어 갈 때는 조명도 유지한다.
         /// </summary>
-        public static float RoundLight(MatchPhase phase, bool countIn, float rebuild, float exit, bool keepBackdrop)
+        public static float RoundLight(MatchPhase phase, bool countIn, float rebuild, float exit)
         {
-            if (!countIn || keepBackdrop) return 1f;
+            if (!countIn) return 1f;
             switch (phase)
             {
                 case MatchPhase.Countdown: return Smooth(Range(rebuild, 0f, .90f));
@@ -441,12 +297,11 @@ namespace Knockbox.Game.UI
         /// </summary>
         void PresentPracticeSpace(SimWorld w)
         {
-            keepCardBackdrop = false;
             float tick = w.State.Match.PhaseTick + motionRunner.RenderAlpha;
             float build = Range(tick, 0, PracticeBuildTicks);
             float spawn = Pop(Range(build, .38f, .84f));
             bool settled = build >= 1;
-            float roundLight = RoundLight(settled ? MatchPhase.Fighting : MatchPhase.Countdown, CardCollectionRules.HasCountIn(w.Config.Match), build, 0, false);
+            float roundLight = RoundLight(settled ? MatchPhase.Fighting : MatchPhase.Countdown, CardCollectionRules.HasCountIn(w.Config.Match), build, 0);
             points.Root.gameObject.SetActive(false);
             startCue.gameObject.SetActive(false);
             // 대결 시작 연출(2026-12-02): 맵이 다 올라온 뒤에만 시작되므로 재구성 진행과 겹치지 않는다.
@@ -491,18 +346,6 @@ namespace Knockbox.Game.UI
             }
             bool countdown = m.Phase == MatchPhase.Countdown, ko = m.Phase == MatchPhase.KO;
             bool fighting = m.Phase == MatchPhase.Fighting;
-            if (fighting || Screen == FrontendScreen.Main || Screen == FrontendScreen.Versus || Screen == FrontendScreen.Result)
-                keepCardBackdrop = false;
-            // 선택으로 넘어갈 세트 KO에서 지형/파편만 퇴장시킨다. 다음 재구성까지 배경이 한 프레임 꺼지지 않게 유지한다.
-            int winner = m.RoundWinner;
-            bool goingToCards = !m.Forfeited && w.Config.Match.CollectCardsOnly && winner >= 0 && (ko || m.Phase == MatchPhase.RoundEnd)
-                && m.GetScore(winner) + (ko ? 1 : 0) >= w.Config.Match.RoundsToWinSet
-                && m.GetSetScore(winner) + 1 < w.Config.Match.SetsToWinMatch
-                && m.GetPicks(1 - winner) < w.Config.Match.MaxPicks;
-            // 기존 카드 화면은 배경을 유지한다. 모놀리스 선택 무대는 전투 맵끼리 바뀔 때처럼 퇴장에서 배경을 서서히 끄고,
-            // 무대가 재구성될 때 새 배경을 서서히 켠다(색이 한 프레임에 바뀌지 않는다).
-            bool monolithStage = motionPresenter.CardPickStage != null && motionPresenter.CardPickStage.UsesMonoliths;
-            if (!monolithStage && (goingToCards || m.Phase == MatchPhase.SetPick)) keepCardBackdrop = true;
             float tick = m.PhaseTick + motionRunner.RenderAlpha;
             bool countIn = CardCollectionRules.HasCountIn(w.Config.Match);
             float t = ko ? (m.Forfeited ? Range(tick, 72, SimWorld.ForfeitKoTicks) : Range(tick, countIn ? 84 : 0, w.Config.Match.KoTicks)) : 0;
@@ -512,7 +355,7 @@ namespace Knockbox.Game.UI
             float spawn = countdown ? Pop(Range(build, .38f, .84f)) : fighting || ko ? 1 : 0;
             float shrink = m.Forfeited ? 1 : 1 - Out(Range(t, .18f, .38f));
             float exit = ko ? Range(t, .48f, 1) : fighting || countdown ? 0 : 1;
-            float roundLight = RoundLight(m.Phase, countIn, build, exit, keepCardBackdrop);
+            float roundLight = RoundLight(m.Phase, countIn, build, exit);
             float opacity = countdown ? Out(build) : 1 - Smooth(exit);
             Vector2 origin = Vector2.zero;
             if (ko && m.RoundWinner >= 0 && Camera.main != null)
@@ -525,7 +368,7 @@ namespace Knockbox.Game.UI
             float s0 = ko && m.RoundWinner == 0 ? shrink : spawn;
             float s1 = ko && m.RoundWinner == 1 ? shrink : spawn;
             motionPresenter.PresentFrontendStage(countdown ? build : exit, countdown, opacity, s0, s1,
-                countdown ? (1 - Out(Range(build, .38f, .84f))) * 2.2f : 0, fighting, roundLight, keepCardBackdrop);
+                countdown ? (1 - Out(Range(build, .38f, .84f))) * 2.2f : 0, fighting, roundLight, false);
             motionPresenter.Background.SetRoundLightPulse(-1);
             bool cue = countdown && (countIn ? tick >= buildEnd : build >= .86f) && Screen == FrontendScreen.Hidden;
             startCue.gameObject.SetActive(cue);

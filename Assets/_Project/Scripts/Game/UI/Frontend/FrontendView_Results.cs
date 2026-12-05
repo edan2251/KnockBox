@@ -55,7 +55,7 @@ namespace Knockbox.Game.UI
             resultsExitHint.color = Theme.white;
             resultsExitHint.rectTransform.anchoredPosition = new Vector2(44 - (1 - open) * 30, -1006);
             setScore.gameObject.SetActive(false);
-            pickHintAlpha.alpha = 0;
+            podiumHintAlpha.alpha = 0;
             resultReady.gameObject.SetActive(false);
             resultBack.gameObject.SetActive(false);
         }

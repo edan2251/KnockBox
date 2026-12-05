@@ -353,7 +353,7 @@ namespace Knockbox.Game.UI
             {
                 spaceSceneOpacity = 1 - Smooth(leave);
                 motionPresenter.PresentFrontendStage(leave, false, spaceSceneOpacity, fighter, 0, 0, false,
-                    RoundLight(MatchPhase.KO, true, 1f, leave, false), false, false);
+                    RoundLight(MatchPhase.KO, true, 1f, leave), false, false);
             }
             else
             {

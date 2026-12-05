@@ -10,6 +10,17 @@ namespace Knockbox.Game.Cards
     /// <summary>스프라이트 아트가 없을 때 쓰는 기존 도형 조합 아이콘.</summary>
     public enum CardIconShape : byte { Burst, Shield, Arc }
 
+    /// <summary>
+    /// 카드 발동 방식(2026-12-05). 호버한 비석의 아이콘 뒤에서 움직이는 무늬가 다르다(표시 전용, 판정과 무관):
+    /// 상시 적용 = 한 방향으로 흐르는 사선 줄무늬, 조건 유지 = 위로 흐르는 갈매기(∧) 줄, 순간 발동 = 아이콘 중심에서 퍼지는 동심 마름모 고리.
+    /// </summary>
+    public enum CardActivation : byte
+    {
+        [InspectorName("상시 적용")] Always,
+        [InspectorName("조건 유지")] WhileCondition,
+        [InspectorName("순간 발동")] OnTrigger,
+    }
+
     [Serializable]
     public struct CardEffectLine
     {
@@ -17,7 +28,10 @@ namespace Knockbox.Game.Cards
         public CardLinePolarity polarity;
     }
 
-    /// <summary>카드 한 장의 표시 데이터. 시뮬레이션의 AugmentDef(판정·체크섬)와 카드 Id로만 연결한다.</summary>
+    /// <summary>
+    /// 카드 한 장의 표시 데이터. 시뮬레이션의 AugmentDef(판정·체크섬)와 카드 Id로만 연결한다.
+    /// 등급(뽑기 확률·아이콘 배경색)과 중복 속성은 판정 데이터라 CardCollectionRules.Cards에 둔다.
+    /// </summary>
     [Serializable]
     public struct CardFace
     {
@@ -27,6 +41,8 @@ namespace Knockbox.Game.Cards
         [TextArea(2, 4)] public string description;
         public CardEffectLine[] effects;
         public CardIconShape icon;
+        [Tooltip("발동 방식. 호버한 비석의 아이콘 뒤 무늬(상시 적용 사선 줄무늬, 조건 유지 갈매기 줄, 순간 발동 퍼지는 고리)를 정한다.")]
+        public CardActivation activation;
         [Tooltip("나중에 교체할 아이콘 아트. 비어 있으면 도형 조합 아이콘을 그린다.")]
         public Sprite iconSprite;
         [Tooltip("효과가 아직 없는 레이아웃 시험용 문구")]

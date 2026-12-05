@@ -5,13 +5,15 @@ using Knockbox.Simulation;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 using static Knockbox.Game.UI.FrontendWidgets;
 
 namespace Knockbox.Game.UI
 {
-    /// <summary>Podium은 결과 공간(경기 뒤 자유 조작) 위의 작은 결과 표시다. 월드가 보이며 매트로 가리지 않는다.</summary>
-    public enum FrontendScreen { Hidden, Main, Join, Waiting, Versus, Cards, Result, Podium, Lobby, Options, Ended }
+    /// <summary>Podium은 결과 공간(경기 뒤 자유 조작) 위의 작은 결과 표시다. 월드가 보이며 매트로 가리지 않는다.
+    /// 카드 선택은 경기 화면(Hidden) 위의 모놀리스 무대가 맡는다(2026-12-05 기존 카드 패널 삭제).</summary>
+    public enum FrontendScreen { Hidden, Main, Join, Waiting, Versus, Result, Podium, Lobby, Options, Ended }
 
     /// <summary>승인된 R5 구도. 화면만 그리며 경기 상태는 쓰지 않는다.</summary>
     [DefaultExecutionOrder(200)]
@@ -29,59 +31,48 @@ namespace Knockbox.Game.UI
             FrontendButtonAudio.Bind(resultBack, Sfx.UiBack);
             FrontendButtonAudio.Bind(escBack, Sfx.UiBack);
             FrontendButtonAudio.Bind(resultReady, Sfx.Count);
-            foreach (var button in cards) FrontendButtonAudio.Bind(button, Sfx.Count);
         }
         public event Action CreateRoom, OpenJoin, JoinRoom, Practice, Back, CopyCode;
         public event Action Rematch;
-        public event Action<int> CardClicked;
         public FrontendScreen Screen { get; private set; }
         [field: SerializeField] public InputField CodeInput { get; private set; }
         [field: SerializeField] public Text Status { get; private set; }
         [field: SerializeField] public Canvas Canvas { get; private set; }
         [field: SerializeField] public FrontendTheme Theme { get; private set; }
-        public int HoveredCard { get; private set; }
-        public bool CanChoose { get; set; }
         public RectTransform Stage => stage;
         public RectTransform Portrait(int slot) => portraits[slot];
-        public Button CardButton(int index) => cards[index];
 
-        [SerializeField] RectTransform stage, menu, lobby, duel, choices, handRoot, inventory;
+        [SerializeField] RectTransform stage, menu, lobby, duel, inventory;
         [SerializeField] Vector2[] portraitPositions = new Vector2[2];
-        readonly Text[,] ownedCards = new Text[2,4];
-        [SerializeField] GameObject[] cardActors = new GameObject[2];
+        /// <summary>선수당 보유 카드 칸(경기 시작 1장 + 세트 패배 보상 최대 4장, 2026-12-05 4 → 5칸).</summary>
+        public const int OwnedSlots = AugmentState.Capacity;
+        readonly Text[,] ownedCards = new Text[2,OwnedSlots];
         [SerializeField] RectTransform[] portraits = new RectTransform[2];
         [SerializeField] CanvasGroup[] portraitAlpha = new CanvasGroup[2];
         [SerializeField] Text[] nameTexts = new Text[2];
         [SerializeField] GameObject[] nameplates = new GameObject[2];
-        [SerializeField] Button[] cards = new Button[3];
         [SerializeField] FrontendButtonMotion[] menuButtons = new FrontendButtonMotion[3];
-        [SerializeField] CanvasGroup[] cardAlpha = new CanvasGroup[3];
-        [SerializeField] Image[] cardShade = new Image[3];
-        [SerializeField] Text[] cardNames = new Text[3];
         readonly Color[] playerColors = new Color[2];
-        readonly string[] names = new string[CardCollectionRules.CardCount];
-        [SerializeField] Vector2[] cardPositions = new Vector2[3];
         [SerializeField] FrontendGraphic split;
-        [SerializeField] Text logo, lobbyTitle, roomCode, pickTitle, pickHint, vsText, resultTitle, resultScore, resultHint, setScore;
+        /// <summary>결과 공간(Podium)의 준비 안내 한 줄. 예전 카드 패널의 안내 글자를 이어 쓴다.</summary>
+        [SerializeField, FormerlySerializedAs("pickHint")] Text podiumHint;
+        [SerializeField] Text logo, lobbyTitle, roomCode, vsText, resultTitle, resultScore, resultHint, setScore;
         [SerializeField] Button create, copy, join, practice, lobbyBack, resultBack, joinMenu;
-        [SerializeField] Image armA, armB, hand, veil, matte;
+        [SerializeField] Image veil, matte;
         [SerializeField] CanvasGroup menuAlpha;
-        [SerializeField] Text[] ownedCardReferences = new Text[8];
-        [SerializeField] FrontendHover[] cardHover = new FrontendHover[3];
+        /// <summary>보유 칸 글자. 앞 8개는 4칸 시절 순서(P1 0~3, P2 0~3) 그대로, 9·10번째가 P1·P2의 다섯째 칸이다(<see cref="OwnedReference"/>).</summary>
+        [SerializeField] Text[] ownedCardReferences = new Text[OwnedSlots*2];
         [SerializeField] bool authored;
         [SerializeField, HideInInspector] FrontendLayout layout = new FrontendLayout();
         public bool IsAuthored => authored;
-        int localSlot, selectingSlot, acquired = -1;
-        float enteredAt, acquiredProgress;
-        Vector2 handPosition;
+        int localSlot;
+        float enteredAt;
         Color ink;
 
         public void Build(MatchRunner runner, MatchPresenter presenter)
         {
             motionRunner = runner; motionPresenter = presenter;
             Theme = FrontendTheme.Load();
-            for(int i=0;i<names.Length;i++)
-                names[i]=Augments.TryGet(runner.World.Config,CardCollectionRules.FirstCardId+i,out var card)?card.Name:"카드 "+(i+1);
             ink = Theme.ink;
             playerColors[0] = presenter.Palette.FighterBody(0);
             playerColors[1] = presenter.Palette.FighterBody(1);
@@ -157,48 +148,8 @@ namespace Knockbox.Game.UI
             }
             vsText=Text(duel,"VS",new Rect(790,365,340,210),"VS",Theme.titleFont,180,Theme.white);
             ReadableOnDivider(vsText,6);
-            pickTitle=Text(duel,"Pick_heading",new Rect(300,160,1320,70),"",Theme.titleFont,44,Theme.white);
-            var outline=pickTitle.gameObject.AddComponent<Outline>();outline.effectColor=Theme.background;outline.effectDistance=new Vector2(2,-2);
-            pickHint=Text(duel,"Effects_deferred",new Rect(450,226,1020,40),"카드 획득만 적용 / 능력 효과는 준비 중",Theme.textFont,21,Theme.hint);
-            ReadableOnDivider(pickHint,2);
-            choices=Rect(duel,"Cards",0,0,1920,1080);
-            for(int i=0;i<3;i++)
-            {
-                int index=i;
-                cardPositions[i]=new Vector2(320+i*420,290);
-                var b=Button(choices,"Card "+i,new Rect(cardPositions[i].x,290,440,638),"",Theme,Theme.card,ink,()=>{if(CanChoose)CardClicked?.Invoke(index);});
-                cards[i]=b; cardAlpha[i]=b.gameObject.AddComponent<CanvasGroup>();
-                ((RectTransform)b.transform).pivot=new Vector2(.5f,.5f);
-                b.transform.GetChild(0).gameObject.SetActive(false);
-                b.transition=Selectable.Transition.None;
-                var border=b.gameObject.AddComponent<Outline>();border.effectDistance=new Vector2(5,-5);border.effectColor=playerColors[0];border.enabled=i==0;
-                var hover = b.gameObject.AddComponent<FrontendHover>();
-                cardHover[i] = hover;
-                // 입장 도중 들어온 정지 포인터도 기억하되 클릭 허용 시각은 별도로 유지한다.
-                hover.Hover=point=>{if(Screen==FrontendScreen.Cards && selectingSlot==localSlot && VisualCard<0)HoveredCard=index;};
-                hover.Leave=()=>{if(VisualCard<0 && HoveredCard==index)HoveredCard=-1;};
-                cardNames[i]=Text(b.transform,"Name",new Rect(20,420,400,90),names[i],Theme.titleFont,48,ink);
-                if(i==1)
-                {
-                    for(int slot=0;slot<2;slot++)
-                    {
-                        var icon=source.Create(b.transform,slot,new Rect(115,120,210,240),true);
-                        icon.name="Actual_fighter_icon_P"+(slot+1);cardActors[slot]=icon.gameObject;
-                    }
-                }
-                else if(i==0)
-                {
-                    var stick=Image(b.transform,"Arm",new Rect(0,0,35,155),ink,presenter.Shapes.LimbCapsule);
-                    Segment(stick,new Vector2(150,330),new Vector2(240,205));
-                    Image(b.transform,"Hand",new Rect(190,155,100,100),ink,presenter.Shapes.Circle);
-                }
-                else Text(b.transform,"Throw_arrow",new Rect(110,140,220,220),"↗",Theme.boldFont,120,Theme.arrow);
-                cardShade[i]=Image(b.transform,"Unhovered_shade",new Rect(0,0,440,638),PaletteAsset.WithAlpha(Theme.background,.40f));
-            }
-            handRoot=Rect(duel,"Selecting_player_s_hand",0,0,1920,1080);
-            armA=Image(handRoot,"Upper_arm",new Rect(0,0,32,32),ink,presenter.Shapes.LimbCapsule);
-            armB=Image(handRoot,"Lower_arm",new Rect(0,0,32,32),ink,presenter.Shapes.LimbCapsule);
-            hand=Image(handRoot,"Hand",new Rect(0,0,52,52),ink,presenter.Shapes.Circle);
+            podiumHint=Text(duel,"Podium_hint",new Rect(450,226,1020,40),"",Theme.textFont,21,Theme.hint);
+            ReadableOnDivider(podiumHint,2);
             resultTitle=Text(duel,"Winner",new Rect(470,65,980,190),"",Theme.titleFont,100,Theme.white);
             resultScore=Text(duel,"Set_score",new Rect(600,320,720,160),"",Theme.boldFont,110,Theme.white);
             resultHint=Text(duel,"Rematch",new Rect(420,820,1080,140),"",Theme.textFont,32,Theme.white);
@@ -206,10 +157,10 @@ namespace Knockbox.Game.UI
             resultBack=Button(duel,"Return_to_menu",new Rect(755,980,410,65),"메인으로",Theme,Theme.background,Theme.white,()=>Back?.Invoke(),26);
             setScore=Text(stage,"Current_set_score",new Rect(740,62,440,52),"",Theme.boldFont,28,Theme.white);
             inventory=Rect(stage,"Acquired_cards",0,0,1920,1080);
-            for(int slot=0;slot<2;slot++) for(int i=0;i<4;i++)
+            for(int slot=0;slot<2;slot++) for(int i=0;i<OwnedSlots;i++)
             {
                 float x=slot==0?35+i*150:1885-(i+1)*150;
-                var tile=Image(inventory,"P"+(slot+1)+" acquired "+i,new Rect(x,1010,140,48),Theme.inventory);
+                var tile=Image(inventory,"P"+(slot+1)+"_acquired_"+i,new Rect(x,1010,140,48),Theme.inventory);
                 ownedCards[slot,i]=Text(tile.transform,"Card_name",new Rect(4,2,132,44),"",Theme.boldFont,22,playerColors[slot]);
             }
             veil=Image(stage,"Transition",new Rect(0,0,1920,1080),PaletteAsset.Transparent);
@@ -219,8 +170,11 @@ namespace Knockbox.Game.UI
             BuildMenuSpaceUi();
             Show(FrontendScreen.Main);
             SetLocalSlot(0);
-            for (int p=0;p<2;p++) for(int i=0;i<4;i++) ownedCardReferences[p*4+i]=ownedCards[p,i];
+            for (int p=0;p<2;p++) for(int i=0;i<OwnedSlots;i++) ownedCardReferences[OwnedReference(p,i)]=ownedCards[p,i];
         }
+
+        /// <summary>보유 칸 → ownedCardReferences 번호. 4칸 시절 저장 순서를 바꾸지 않으려고 다섯째 칸은 끝에 붙였다.</summary>
+        public static int OwnedReference(int player,int index) => index<4 ? player*4+index : 8+player*(OwnedSlots-4)+(index-4);
 
         public void SetLocalSlot(int slot)
         {
@@ -236,24 +190,23 @@ namespace Knockbox.Game.UI
             if(Screen==screen && enteredAt>0) return;
             // 코드 입력·방 화면에서 돌아오면 게임 시작 하위 메뉴를 유지하고, 경기·결과에서 돌아오면 첫 메뉴로.
             if(screen==FrontendScreen.Main && Screen!=FrontendScreen.Join && Screen!=FrontendScreen.Waiting) StartMenuOpen=false;
-            Screen=screen;enteredAt=pageChangedAt=Time.unscaledTime;acquired=-1;acquiredProgress=0;
+            Screen=screen;enteredAt=pageChangedAt=Time.unscaledTime;
             if(screen!=FrontendScreen.Main)CancelNameEdit();
             ApplyMenuPage();
             bool main=screen==FrontendScreen.Main;
             bool room=screen==FrontendScreen.Join||screen==FrontendScreen.Waiting||screen==FrontendScreen.Ended;
-            bool vs=screen==FrontendScreen.Versus, pick=screen==FrontendScreen.Cards, result=screen==FrontendScreen.Result;
+            bool vs=screen==FrontendScreen.Versus, result=screen==FrontendScreen.Result;
             bool podium=screen==FrontendScreen.Podium, lobbyScreen=screen==FrontendScreen.Lobby;
             bool free=podium||lobbyScreen;
             bool options=screen==FrontendScreen.Options;
             // 로비는 기존 방 패널을 쓰지 않는다(2026-11-19: 좌측 상단 코드 줄과 상단 두 자리, FrontendView_Lobby).
             menu.gameObject.SetActive(main||room||lobbyScreen||options);menuAlpha.gameObject.SetActive(main);lobby.gameObject.SetActive(room);
             ShowOptions(options);
-            duel.gameObject.SetActive(vs||pick||result||free);
+            duel.gameObject.SetActive(vs||result||free);
             matte.gameObject.SetActive(screen!=FrontendScreen.Hidden&&!free);
-            inventory.gameObject.SetActive(screen==FrontendScreen.Hidden||pick);
+            inventory.gameObject.SetActive(screen==FrontendScreen.Hidden);
             foreach(var n in nameplates)n.SetActive(vs||result);
-            vsText.gameObject.SetActive(vs);pickTitle.gameObject.SetActive(pick);pickHint.gameObject.SetActive(pick);
-            choices.gameObject.SetActive(pick);handRoot.gameObject.SetActive(pick);
+            vsText.gameObject.SetActive(vs);podiumHint.gameObject.SetActive(false);
             resultTitle.gameObject.SetActive(result);resultScore.gameObject.SetActive(result);resultHint.gameObject.SetActive(result);
             resultBack.gameObject.SetActive(false);
             setScore.gameObject.SetActive(false);
@@ -265,13 +218,10 @@ namespace Knockbox.Game.UI
             ShowFreeSpace(screen);
             CodeInput.gameObject.SetActive(screen==FrontendScreen.Join);join.gameObject.SetActive(screen==FrontendScreen.Join);
             roomCode.gameObject.SetActive(screen==FrontendScreen.Waiting);copy.gameObject.SetActive(screen==FrontendScreen.Waiting);
-            CanChoose=false;HoveredCard=-1;
-            for(int i=0;i<3;i++) {cardAlpha[i].alpha=pick?0:1;cards[i].interactable=!pick;}
             split.SetSides(Theme.duelLeft,Theme.duelRight);
             split.SetSingleSide(-1);
-            split.SetDividerSlant(pick?.06f:.10f);
+            split.SetDividerSlant(.10f);
             split.SetCenter(.5f);split.SetOpening(0);
-            handPosition=Vector2.zero;
             BeginScreenMotion(screen);
             if(screen==FrontendScreen.Join) {lobbyTitle.text=Localization.T(Theme.joinRoom);CodeInput.Select();CodeInput.ActivateInputField();}
         }
@@ -290,22 +240,6 @@ namespace Knockbox.Game.UI
             HideRoomPanel=false;
         }
 
-        public void Cards(int picker, bool canChoose, int chosenIndex, float progress, int secondsRemaining)
-        {
-            selectingSlot=picker;CanChoose=canChoose && Time.unscaledTime-enteredAt>=CardsReadyAt;acquired=chosenIndex;acquiredProgress=progress;
-            for(int i=0;i<2;i++)cardActors[i].SetActive(i==picker);
-            for(int i=0;i<2;i++)
-            {
-                portraits[i].gameObject.SetActive(i==picker);
-                portraitAlpha[i].alpha=i==picker?1:0;
-            }
-            split.SetSingleSide(picker);
-            split.SetSides(picker==0?Theme.selectedLeft:Theme.inactiveLeft,picker==1?Theme.selectedRight:Theme.inactiveRight);
-            pickTitle.text=chosenIndex>=0?Localization.F("{0} 획득",Localization.T(names[chosenIndex])):picker==localSlot?Localization.F("P{0}, 하나를 고르세요",picker+1):Localization.F("{0} 선택 중","P"+(picker+1));
-            pickHint.text=(chosenIndex<0?Localization.F("{0}초 / ",secondsRemaining):"")+Localization.T("능력 효과 준비 중");
-            for(int i=0;i<3;i++) cards[i].interactable=CanChoose;
-        }
-
         public void Result(int winner,int score0,int score1,bool online,bool ready0,bool ready1)
         {
             resultWinner=winner;resultReady0=ready0;resultReady1=ready1;
@@ -316,12 +250,16 @@ namespace Knockbox.Game.UI
 
         public void Inventory(in AugmentState p1,in AugmentState p2)
         {
-            for(int slot=0;slot<2;slot++) for(int i=0;i<4;i++)
+            var config=motionRunner!=null && motionRunner.World!=null ? motionRunner.World.Config : null;
+            for(int slot=0;slot<2;slot++) for(int i=0;i<OwnedSlots;i++)
             {
                 var owned=slot==0?p1:p2;
-                int index=i<owned.Count?CardCollectionRules.CardIndex(owned.Get(i)):-1;
-                ownedCards[slot,i].transform.parent.gameObject.SetActive(index>=0);
-                if(index>=0) ownedCards[slot,i].text=Localization.T(names[index]);
+                var text=ownedCards[slot,i];
+                if(text==null) continue;
+                int id=i<owned.Count?owned.Get(i):-1;
+                bool shown=CardCollectionRules.IsCard(id);
+                text.transform.parent.gameObject.SetActive(shown);
+                if(shown) text.text=Localization.T(config!=null && Augments.TryGet(config,id,out var card)?card.Name:"카드");
             }
         }
 
@@ -347,38 +285,5 @@ namespace Knockbox.Game.UI
         }
 
         void LateUpdate() { if (authored) layout.AfterAnimation(); PlaceNameEditor(); PresentEscapeMenu(); }
-
-        void DrawHand()
-        {
-            int active=VisualCard>=0?VisualCard:HoveredCard;
-            Vector2 target=new Vector2(selectingSlot==0?650:1270,1000);
-            float side=selectingSlot==0?-1:1;
-            Vector2 start=new Vector2((selectingSlot==0?96:1824)+side*1500*CardActorLeave,1134);
-            if(active>=0)
-            {
-                var card=(RectTransform)cards[active].transform;
-                // 실제 변환을 사용해 회전·확대 중에도 손이 카드 하단에서 떨어지지 않는다.
-                var grip=(VisualCard>=0?handRoot:choices).InverseTransformPoint(card.TransformPoint(new Vector3(0,card.rect.yMin+28,0)));
-                target=new Vector2(grip.x,-grip.y);
-            }
-            if(VisualCard>=0)
-            {
-                float retract=FrontendMotion.In(FrontendMotion.Range(CardFeedbackSeconds,.30f,.58f));
-                handPosition=Vector2.Lerp(target,start,retract);
-            }
-            else handPosition=Vector2.Lerp(handPosition==Vector2.zero?target:handPosition,target,1-Mathf.Exp(-Time.unscaledDeltaTime*25));
-            Vector2 elbow=new Vector2(Mathf.Lerp(start.x,handPosition.x,.58f),Mathf.Min(1058,handPosition.y+160));
-            Segment(armA,start,elbow);Segment(armB,elbow,handPosition);
-            hand.rectTransform.pivot=new Vector2(.5f,.5f);hand.rectTransform.anchoredPosition=new Vector2(handPosition.x,-handPosition.y);
-        }
-
-        static void Segment(Image image,Vector2 a,Vector2 b)
-        {
-            var d=b-a;var r=image.rectTransform;r.pivot=new Vector2(.5f,.5f);
-            r.anchoredPosition=new Vector2((a.x+b.x)*.5f,-(a.y+b.y)*.5f);
-            r.sizeDelta=new Vector2(35,d.magnitude+5);
-            r.localRotation=Quaternion.Euler(0,0,Mathf.Atan2(-d.y,d.x)*Mathf.Rad2Deg-90);
-            image.type=UnityEngine.UI.Image.Type.Sliced;image.pixelsPerUnitMultiplier=2;
-        }
     }
 }

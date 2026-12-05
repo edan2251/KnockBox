@@ -16,7 +16,9 @@ namespace Knockbox.Tests.EditMode
         {
             string version = FusionPredictionPolicy.ConnectionVersion("same");
             // 2026-11-24: 리워크 3단계 지형 상태(두 점 절단)로 스냅숏 8708 → 9780(의도한 접속 분리).
-            Assert.AreEqual("same-prediction1-snapshot9884-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1-rotation2", version);
+            // 2026-12-05: 모놀리스 개편(카드 다섯째 칸·경기 시작 선택 상태, 카드 뽑기 설정)으로 스냅숏 9884 → 9900, draft1(의도한 접속 분리).
+            Assert.AreEqual("same-prediction1-snapshot9900-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1-rotation2-draft1", version);
+            Assert.AreNotEqual("same-prediction1-snapshot9884-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1-rotation2", version, "모놀리스 개편 전 빌드와 섞이지 않는다");
             Assert.AreNotEqual("same-prediction1-snapshot9856-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1-rotation2", version);
             Assert.AreNotEqual("same-prediction1-snapshot9880-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1", version);
             Assert.AreNotEqual("same-prediction1-snapshot8708-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1", version, "경기장 파괴 상태가 없는 빌드(STOVE 배포본 포함)와 섞이지 않는다");

@@ -2,6 +2,11 @@
 
 ## 현재 상태
 
+2026-12-05 모놀리스 개편을 Main에 적용했다. 매 경기 1라운드 전에 두 선수가 차례로 카드를 1장씩 고르고(재대결마다 선공 교대), 보유는 5장, 후보는 선수마다 등급 가중치로 뽑은 서로 다른 3장이다. 호버한 비석은 아이콘 배경이 등급색이고 그 뒤에 발동 방식 무늬가 움직이며, 외곽선·이름은 고르는 플레이어 색이다. 예전 카드 패널 화면은 지웠다. [개편 내용](../MONOLITH_CARD_PICK_PLAN.md#2026-12-05-모놀리스-개편)
+
+- EditMode 1,324개 중 1,322개 통과. 실패 2개: `PresentationRulesTests`(`SlimeBodyView.cs:633`의 `Color.white`, 이번에 고치지 않은 파일)와 `PropStackTests.FortyBoxes` 되감기 시간(전체 실행 중 3.4ms > 2ms, 단독 실행 3개 통과).
+- PlayMode 58개: 32개 통과, 8개 건너뜀, 실패 18개. 실패는 모두 환경 문제다. 15개는 로컬에 Dark Sci Fi 음원이 없어 남은 경고 로그(검사의 확인 항목은 모두 지난 뒤 끝에 걸림), 3개는 맵 순환 없는 MatchRunner 예외다.
+
 2026-12-01 옵션의 효과음과 배경음은 기본 50에서 각각 이전 20과 같은 출력으로 재생한다. 저장된 눈금은 유지하고 0은 무음, 100은 기존 최대 음량으로 둔다. Windows에서는 화면 모드에서 전체 화면·테두리 없는 창·창 모드를 고를 수 있다. 기존 ‘전체 화면’ 설정과 화면 기본값은 테두리 없는 창으로 연결한다. [옵션 확인 순서](../../team/PLAYTEST.md)
 
 - 실제 Main의 음량 입력에서 두 채널 각각 50의 재생 출력이 100의 0.2배였다. 분리된 PlayerPrefs에서 기존 창 모드·전체 화면, 새 모드 유지 후 재로드, 시간 만료 후 기존 값 보존도 확인했다.
@@ -485,6 +490,65 @@
 구현·정리 완료. EditMode **1,071개**, Main/Frontend PlayMode **29개**, 실제 SDK/입력 순서 **2개**를 통과했다. Windows 개발 빌드 경고 0, 전달 ZIP 329개 파일·보존 검사도 통과했다. 서버 구조·설정·코드별 책임·확장 계약은 [온라인 구현 기준](../ONLINE_MULTIPLAYER.md)을 따른다. 실제 두 Runner 검사에서는 모의 편도 90ms·손실 3%로 확정 900틱의 입력/리플레이 일치와 SDK 재실행을 확인했다. 이전 누적 작업 로그와 비교본 원문은 [보관 목록](../HISTORY.md)에서 찾는다. 이번 문서 정리에서는 게임 코드·설정·빌드를 변경하지 않았으며 문서 21개의 링크 검사와 문서 외 1,435개 파일의 해시 대조를 통과했다. 문서만 수정했으므로 Unity 검사는 반복하지 않았다.
 
 ## 현재 승인 범위
+
+- **2026-12-05 모놀리스 개편(사용자 결정: 경기 시작 선택·후보 3장·보유 5장·등급색·발동 방식 무늬, "이전 카드 화면 … 다 삭제해주세요", 중복 가능/불가 두 속성, 등급별 확률, 나머지는 추천안).** [개편 내용](../MONOLITH_CARD_PICK_PLAN.md#2026-12-05-모놀리스-개편) · [현행 명세](../CURRENT_DEV_SPEC.md#경기와-카드)
+  - 시뮬레이션: `CardCollectionRules.Apply(cardDraft: true)`가 `MatchParams.DrawCards`·등급 가중치(70/25/5)·`OpeningPick`·`MaxPicks` 5를 켠다. `MatchFlow.BuildOptions`가 선수별 가중 비복원 추첨(후보 한 장마다 `rng.Range` 한 번)을 하고, `BeginOpening`·`AfterPick`이 P1→P2 경기 시작 선택을 연다. `SimState.StartNewMatch`(로비 퇴장·연습 대결·재대결)에서만 열고 처음부터 1라운드로 만든 상태(메뉴 배경·맵 제작기 시험·기록 재생 시작)에는 열지 않는다. `AugmentState` 5칸, `AugmentDef.Unique`.
+  - 호환: 새 설정·상태 칸은 켜졌거나 0이 아닐 때만 체크섬에 넣는다. 그 전 기록의 기대 체크섬은 바꾸지 않았다(`RopeGraphReplayTests` CP5는 기록 당시 설정으로 개편 칸을 되돌려 기존 0E77E55F 유지). `FindRecordedConfig`에 개편 설정 후보를 더했다. 온라인 스냅숏 9884 → 9900, 접속 버전 `-draft1`, `FusionConnectionTests` 기대 문자열 갱신.
+  - 화면: `MonolithView` 등급색 아이콘 배경·플레이어 색 외곽선·이름·발동 방식 무늬(상시 적용 사선, 조건 유지 점 격자, 순간 발동 퍼지는 고리), `CardPickStage`가 등급·플레이어 색을 넘기고 경기 시작 선택 뒤 1라운드 Countdown에 들어가면 무대를 넘긴다. 호버 전송 열쇠를 라운드 번호에서 선택 단계 시작 틱(`PickKey`)으로 바꿨다(RPC 형식 같음). 결과 공간 재대결이 경기 시작 선택으로 시작해도 결과 공간 퇴장 연출을 먼저 보인다(`MatchPresenter`). 획득 목록 다섯째 칸(`AcquiredCards.prefab`의 `P1_acquired_4`·`P2_acquired_4`, Frontend 프리팹 참조 10개).
+  - 지운 것: 예전 카드 패널 화면(`FrontendScreen.Cards`, `CardClicked`·`BeginCardFeedback`·카드 포즈·애니메이션, 프리팹 카드 패널 오브젝트, 테마 카드 색, 번역 문구 4개). `FrontendScreen`은 직렬화된 필드가 없음을 확인했다.
+  - 새 형식(새 파일 없음): `CardActivation` 열거형(`CardFaceCatalog.cs`) — 발동 방식별 무늬를 고를 칸이 카드 표시 데이터에 없었다. `CardSpec` 구조체(`CardCollectionRules.cs`) — 카드 목록에 등급·중복 속성을 담을 곳이 없었다.
+  - 검사 수정: EditMode `CardCollectionFlowTests.Draft_*` 8개(+TestCase), `CardPickStageTests` 등급색·무늬 검사, `StateChecksumTests` 조건부 칸. PlayMode `AuthoredMainTests`·`FrontendFlowTests`·`VisualDirectionTests`의 단계 대기 도우미가 경기 시작 선택을 첫 후보로 넘기고, 섞인 후보 순서는 상태에서 카드 Id를 읽으며, 보유 수 기대값을 시작 카드 포함(2장)으로 바꿨다. `MapWorkbenchRehearsalTests` 리허설 보유 2장.
+  - 수행·통과: Unity 컴파일 오류 0. EditMode 1,324개 중 1,322개 통과(실패 2개는 위 현재 상태의 기존·시간 측정 항목, PropStack 단독 3개 통과). 마지막 수정 뒤 PlayMode 58개 중 32개 통과·8개 건너뜀. 실패 18개는 Dark Sci Fi 음원 경고 로그 15개와 맵 순환 없는 MatchRunner 예외 3개뿐이다.
+  - **후속(같은 날 사용자 요청): 무늬 밀도와 연습 모놀리스 치트.** 사선·점 격자의 칠해진 평균 면적을 고리(3.7%)에 맞췄다(사선 21.8% → 4.1%, 점 격자 6.9% → 4.4%, `MonolithView` 상수와 `Monolith.prefab`의 `stripeSpacing` 1.33·`stripeWidth` 0.1). 연습에서 내가 고르는 모놀리스 화면에서만 숫자키 1·2·3(그 비석 다시 뽑기)·4·5·6(등급)·7·8·9(무늬) 치트가 동작한다(에디터·개발 빌드, `DebugHotkeys`·`MatchRunner.TryPracticeReplaceOption`·`CardPickStage.ShowPracticeCheat`, 새 파일 없음). [치트 사용법](../../team/PLAYTEST.md#3-빠르게-화면을-확인하는-단축키)
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests`·`CardCollectionFlowTests`·`PresentationRulesTests`·`SimulationRulesTests` 107개 중 106개 통과(실패 1개는 기존 `SlimeBodyView.cs:633`). PlayMode 59개 중 32개 통과·8개 건너뜀, 새 치트 검사 통과. 실패 19개는 음원 경고 15개·맵 순환 예외 3개와 `FrontendFlowTests.BothLosers_…`의 실제 시간 파편 낙하 높이 1개였다. 그 검사는 단독 실행 2번 모두 통과했다(시간 측정에 따라 흔들림).
+    - 미확인: Play에서 숫자키 입력과 무늬 밀도 보기는 사용자 확인이 필요하다. 지금 카드가 모두 일반이라 희귀·전설은 화면 표시만 바뀐다.
+  - **후속 2(같은 날 사용자 보고·요청): 무늬 깨짐 원인 수정과 치트 0번 선택 시간 멈춤.** 원인은 `Monolith.prefab`의 `Stripe_1` GameObject가 꺼진 채 저장된 것(HEAD에도 같음)이다. `MonolithView.NextPart`가 렌더러만 켜서 매 프레임 무늬의 두 번째 조각이 빠졌다. 이제 꺼진 GameObject도 켠다. 숫자키 0은 연습의 내 선택 화면에서 남은 시간을 멈춘다(`DebugHotkeys.PracticePickTimerPaused`, `MatchRunner.PracticePickTimerHeld`·`HoldPracticePickTimer`, 로컬 월드만, 새 파일 없음). [자세히](../MONOLITH_CARD_PICK_PLAN.md#2026-12-05-모놀리스-개편)
+    - 수행·통과: 컴파일 오류 0. 실제 Main 연습 화면 확인 검사(임시, 삭제함)로 세 비석 모두 `Stripe_1`만 화면에 그려지지 않음을 확인했다. EditMode `CardPickStageTests`·`CardCollectionFlowTests`·`PresentationRulesTests`·`SimulationRulesTests` 110개 중 109개 통과(새 `SavedMonolithPrefab_DrawsEveryPatternPart` 3개 포함, 실패 1개는 기존 `SlimeBodyView.cs:633`). PlayMode 59개 중 32개 통과·8개 건너뜀, 0번 멈춤을 더한 치트 검사 통과. 실패 19개는 음원 경고 15개·맵 순환 예외 3개와 시간 측정에 따라 흔들리는 `FrontendFlowTests.BothLosers_…` 1개(앞선 단독 실행 2번 통과)로 이전과 같다.
+    - 미확인: Play에서 무늬가 더 이상 깨지지 않는지와 0번 키 입력은 사용자 확인이 필요하다.
+  - **후속 3(같은 날 사용자 요청): 순간 발동 고리를 사선 속도로.** 고리의 변이 사선과 같은 0.45유닛/초로 나아간다(한 고리 약 8.9초, 예전 1.6초). `MonolithView.RingPeriod`를 상수에서 그림 영역 크기로 계산하는 값으로 바꿨다(새 파일 없음). 조건 유지 점 무늬 대안과 등급색 조정은 사용자에게 후보를 보여 주고 결정을 기다린다.
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests` 37개 모두 통과(고리 주기/3 = 2.96초 = 사선 한 칸 2.96초 확인 포함).
+    - 미확인: Play에서 고리 속도 보기는 사용자 확인이 필요하다.
+  - **후속 4(같은 날 사용자 결정): 등급색 조정.** 일반 옥빛 #4F8C78, 희귀 강철 파랑 #4A78A8, 전설 벽돌 빨강 #A8483F(`PaletteAsset.MonolithDefaults.Rarity*`). 처음 값보다 채도를 낮추고 희귀는 에너지 청록, 전설은 피격 빨강과 구분했다. 색 기대값 검사(`CardPickStageTests`)는 사용자 확정에 맞춰 같은 변경에서 고쳤다. 조건 유지 무늬는 수비 느낌의 후보를 보여 주고 결정을 기다린다.
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests`·`PresentationRulesTests` 41개 중 40개 통과(실패 1개는 기존 `SlimeBodyView.cs:633`).
+    - 미확인: Play에서 새 등급색 보기는 사용자 확인이 필요하다.
+  - **후속 5(같은 날 사용자 결정): 조건 유지 무늬를 갈매기(∧) 줄로.** 사용자가 고른 그림대로 위를 향한 갈매기 줄이 사선과 같은 간격·굵기·속도로 위로 흐른다(`MonolithView.PlaceChevrons`, 점 격자 코드 삭제, 새 파일 없음).
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests` 37개 모두 통과(갈매기 밀도 4.1%, 고리 3.7%, 사선 4.1%). 에디터 렌더로 모양을 확인했다.
+    - 미확인: Play에서 움직임 보기는 사용자 확인이 필요하다.
+  - **후속 6(같은 날 사용자 요청): 사선·갈매기도 끝으로 갈수록 옅게.** 고리와 같은 거리·곡선으로 중심에서 멀수록 옅어진다(`MonolithView.EdgeFade`·`PlaceLine`, 선을 0.5유닛 조각으로 나눔, 새 파일 없음). 가장 진한 곳은 고리와 같은 불투명도로 올려 밀도를 맞췄다.
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests` 37개 모두 통과(사선 3.8%, 갈매기 3.8%, 고리 3.7%). 에디터 렌더로 끝 쪽이 옅어지는 모양을 확인했다.
+    - 미확인: Play에서 보기는 사용자 확인이 필요하다.
+  - **후속 7(2026-12-06 사용자 선택): 무늬 박자에 완급·비석별 차이·호버 힘주기·반짝임.** 비교 화면에서 고른 1·3·4·5번을 `MonolithView.PatternTime`·`Sparkle`과 `RhythmSlot`(`CardPickStage`가 자리 번호를 넣음)으로 넣었다. 새 파일 없음. [자세히](../MONOLITH_CARD_PICK_PLAN.md#2026-12-05-모놀리스-개편)
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests`·`PresentationRulesTests` 42개 중 41개 통과(새 박자 검사 포함, 실패 1개는 기존 `SlimeBodyView.cs:633`). PlayMode 연습 모놀리스 치트 검사 통과. 같이 돌린 `ActualMain_PracticeBotPick_…`은 기존 Dark Sci Fi 음원 경고로 실패했다(환경). 에디터 렌더로 모양을 확인했다.
+    - 미확인: Play에서 움직임의 느낌(완급 세기, 반짝임 빈도)은 사용자 확인이 필요하다.
+  - **후속 8(2026-12-06 사용자 요청): 힘주기 되풀이와 무늬 투명도.** 힘주기를 2박자마다 되풀이하고(평균 속도 유지, 호버 시작 때도 한 번), 무늬 불투명도를 절반(84 → 42)으로 낮춰 배경에 어우러지게 했다(`MonolithView.PatternTime`, `PaletteAsset.MonolithDefaults.RarityPattern`, 새 파일 없음).
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests`·`PresentationRulesTests` 42개 중 41개 통과(박자 검사를 되풀이 힘주기에 맞춰 고침, 실패 1개는 기존 `SlimeBodyView.cs:633`). 에디터 렌더로 모양을 확인했다.
+    - 미확인: Play에서 투명도와 힘주기 느낌은 사용자 확인이 필요하다. 플레이어 색 무늬는 적용하지 않았다.
+  - **후속 9(2026-12-06 사용자 요청): 꿈틀 흐름과 굵은 선.** 무늬가 반 박자마다 슉 나아갔다가 멈추지 않고 기어가기를 되풀이한다(`MonolithView.PatternTime`, 완급·되풀이 힘주기를 대체, 호버 힘주기는 유지). 선 굵기 0.1 → 0.16(`RingWidth`, `Monolith.prefab` `stripeWidth`), 색은 그대로. 새 파일 없음.
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests`·`PresentationRulesTests` 42개 중 41개 통과(박자 검사를 꿈틀 흐름에, 밀도 검사의 고리 기준 범위를 굵기에 맞춰 고침, 실패 1개는 기존 `SlimeBodyView.cs:633`). 에디터 렌더로 굵기를 확인했다.
+    - 미확인: Play에서 움직임과 굵기 느낌은 사용자 확인이 필요하다.
+  - **후속 10(2026-12-06 사용자 요청): 띠 색·굵기·주기.** 무늬 색을 흰색에서 등급색과 같은 색상의 옅은 파스텔로 바꾸고(일반 #7BD4B7, 희귀 #73ABE6, 전설 #EB7F75, 불투명도 92/255), 굵기 0.16 → 0.2, 꿈틀 주기 약 1.5초 → 약 1초. 새 파일 없음.
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests`·`PresentationRulesTests` 42개 중 41개 통과(무늬 색 검사 추가, 박자 검사 주기 갱신, 실패 1개는 기존 `SlimeBodyView.cs:633`). 에디터 렌더로 세 등급의 띠 색을 확인했다.
+    - 미확인: Play에서 띠 색이 바탕과 어울리는지와 주기 느낌은 사용자 확인이 필요하다.
+  - **후속 11(2026-12-06 사용자 요청): 한 띠·테두리 밑 자르기·큰 힘주기.** 띠를 조각으로 나누지 않고 한 띠로, 고리 모서리는 겹치지 않게(바람개비 배치) 그린다. 그림 영역 모양 마스크 `Fill_mask`(실행 중에 `Icon_fill` 자식으로 생성)로 무늬가 바깥 테두리 밑으로 들어간 것처럼 잘리고, 발광 마스크 범위는 무늬 아래 순서로 줄였다. 꿈틀 흐름은 1.2박자마다 거리의 80%를 슉 나아간다. 새 파일 없음(`MonolithView`만, 마스크는 실행 중 생성).
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests`·`PresentationRulesTests` 42개 중 41개 통과(마스크 확인 추가, 박자·밀도 검사 갱신, 실패 1개는 기존 `SlimeBodyView.cs:633`). PlayMode 연습 모놀리스 치트 검사 통과. 확대 에디터 렌더로 띠가 테두리 선에서 잘리고 모서리가 겹치지 않는 것을 확인했다.
+    - 발견(기존): '멀리 던지기' 아이콘은 고리의 아래 절반을 면 색 사각형으로 덮어 반원을 만들어, 그 사각형 자리에서는 무늬가 가려진다. 후속 12에서 고쳤다.
+    - 미확인: Play에서 보기는 사용자 확인이 필요하다.
+  - **후속 12(2026-12-06 사용자 요청): 덮는 조각 없는 아이콘.** '멀리 던지기'(고리 아래 절반)와 '맷집'(가운데 홈)은 면 색 도형을 덮어 깎았기 때문에 그 자리의 등급색·무늬가 가려졌다. 이제 덮는 조각 없이 깎인 모양을 직접 그린다. 멀리 던지기는 고리·끝 점 스프라이트의 위 절반(실행 중에 같은 텍스처로 `Sprite.Create`, 새 에셋 없음), 맷집은 홈(폭 0.26)을 사이에 둔 두 사각형과 삼각형이다. 덮는 조각용 색 분기(`iconTinted`)는 쓰는 곳이 없어 지웠다. 새 파일 없음(`MonolithView`만).
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests`·`PresentationRulesTests` 44개 중 43개 통과(`IconCutouts_DrawnWithoutCover_SoBackgroundAndPatternShowThrough` 추가, 실패 1개는 기존 `SlimeBodyView.cs:633`). 확대 에디터 렌더로 두 아이콘의 모양과 사이로 보이는 무늬를 확인했다.
+    - 시도 후 버림: 깎는 조각을 스프라이트 마스크로 바꾸는 방법은 검사는 통과했지만, 에디터 렌더에서 마스크와 함께 그린 아이콘 조각이 다른 도형(삼각형이 원·타원)으로 그려져 쓰지 않았다. 원인은 확인하지 못했다.
+    - 달라진 점: 맷집 홈은 예전에 삼각형 안으로 0.45 더 내려갔으나 이제 삼각형 밑변에서 멈춘다(조각 4개 안에서 덮개 없이 그리기 위해서다).
+    - 미확인: Play에서 보기는 사용자 확인이 필요하다.
+  - **후속 13(2026-12-06 사용자 요청): 1초마다 슉.** 무늬가 느리고 정적이라는 확인으로 꿈틀 흐름을 1.2박자(약 3.6초)마다에서 1초마다로 바꿨다. 한 번에 줄 간격의 0.6배(약 0.8유닛)를 나아가며 그중 80%를 0.14초 안에 슉 나아간다. 평균 속도는 사선 기준(0.45유닛/초)의 약 1.8배가 되고, 세 무늬가 함께 빨라진다. 호버 힘주기와 비석별 박자는 그대로다. 새 파일 없음(`MonolithView`만).
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests`·`PresentationRulesTests` 44개 중 43개 통과(박자 검사를 1초·0.6배 기준으로 갱신, 실패 1개는 기존 `SlimeBodyView.cs:633`).
+    - 미확인: Play에서 속도감은 사용자 확인이 필요하다.
+  - **후속 14(2026-12-06 사용자 요청): 갈매기 한 조각, 그림 영역 그늘.** 갈매기 줄이 상자 두 개가 겹친 것처럼 보이던 원인은 두 팔을 따로 그려 꼭짓점이 겹치고 비던 것이다. 이제 꼭짓점을 맞붙인 ∧ 한 줄을 메시 스프라이트 한 조각으로 그린다. 그림 영역 가장자리로 갈수록 살짝 어두워지는 그늘(`Icon_shade`, 실행 중 생성)을 더했다. 새 파일 없음(`MonolithView`만, 스프라이트·텍스처는 실행 중 생성하고 저장하지 않음).
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests`·`PresentationRulesTests` 44개 중 43개 통과(실패 1개는 기존 `SlimeBodyView.cs:633`). 확대·전체 에디터 렌더로 꼭짓점과 그늘을 확인했다.
+    - 검사 변경: 밀도 검사는 그림 영역 안의 고른 점마다 덮은 조각을 세어 보이는 칠만 잰다(조각이 마스크 밖으로 늘어나기 때문). 같은 기준(고리 3~8%, 비율 0.8~1.35)을 유지했다. 무늬 위치 검사는 조각 가운데 대신 조각이 그림 영역과 겹치는지를 보고, 바깥 자르기는 기존 마스크 검사가 맡는다.
+    - 미확인: Play에서 보기와 그늘의 진하기는 사용자 확인이 필요하다.
+  - **후속 15(2026-12-06 사용자 요청): 등장·선택 때 그림 영역 숨김.** 진입 기운이 찬 동안(등장, 고른 비석이 덮이는 선택 연출)에는 그림 영역 바탕·그늘·무늬를 그리지 않는다. 쓰지 않게 된 `PaletteAsset.MonolithDefaults.EnergyStripe`를 지웠다. 새 파일 없음.
+    - 수행·통과: 컴파일 오류 0. EditMode `CardPickStageTests`·`PresentationRulesTests` 44개 중 43개 통과(`MonolithView_EntranceEnergyUsesPlayerColor_AndHidesContentUntilRevealed`에 숨김·다시 보임 확인 추가, 실패 1개는 기존 `SlimeBodyView.cs:633`). 기운이 찬 상태 에디터 렌더로 그림 영역이 보이지 않는 것을 확인했다.
+    - 미확인: Play의 등장·선택 연출에서 기운이 빠지는 순간 그림 영역이 바로 나타나는 느낌은 사용자 확인이 필요하다.
+  - 미확인: 변경 전 기준 검사를 따로 돌리지 않았다(위 환경 실패가 이번 변경 전에도 있었는지는 관련 파일·음원 상태로만 판단). Unity Play로 본 흐름(로비 → 경기 시작 선택 → 1라운드, 결과 공간 재대결, 연습 봇의 고민 연출), 등급색·무늬의 보기와 속도, 두 PC 온라인은 사용자 확인이 필요하다. Main.unity에 남은 예전 저장값 `useMonoliths: 1`은 다음 씬 저장 때 빠진다(동작 영향 없음).
 
 - **2026-12-03 박힘 피해 규칙과 무기 코드 삭제(사용자 지시: "상자·구조물도 0으로 하고 추천값대로 구현해 주세요 / 무기관련 코드 다 없애주세요").** [현행 명세의 피해 규칙](../CURRENT_DEV_SPEC.md#현재-입력과-전투) · [삭제 범위](../INACTIVE_FEATURES.md)
   - 피해: 던진 힘으로 벽·바닥(법선 속도 12 이상)·천장·구조물·장외에 박힐 때만 거리와 상관없이 12를 한 번. 던지기·착지·튕김·두 번째 충돌·상자·구조물·떨어진 파편은 0, 던지기가 아닌 장외 5와 박치기·손으로 던진 파편 직격은 그대로. 점프·대시를 회피로 따로 판정하지 않는다. 규칙 플래그 `RuleSet.ThrowSlamOnly`(규칙 문자열 ` throw-slam`, 켤 때만 설정 체크섬에 들어감)를 Main(`LandThrowsAtTopBoundary`와 같은 조건)에서 켠다. 새 상태 `FighterState.SlamDirection`(0이 아닐 때만 해시).

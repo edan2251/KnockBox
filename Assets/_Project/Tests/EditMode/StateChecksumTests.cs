@@ -81,10 +81,15 @@ namespace Knockbox.Tests.EditMode
             if (path == "Fighter0.LungeStage" || path == "Fighter1.LungeStage") return false;
             // 박힘 피해 방향(2026-12-03)도 0이 아닐 때만 해시한다.
             if (IsSlamDirection(path)) return false;
+            // 모놀리스 개편(2026-12-05)의 다섯째 카드 칸·경기 시작 선택도 0이 아닐 때만 해시한다.
+            if (IsDraftLeaf(path)) return false;
             // 리워크 3단계 지형 상태는 파괴 칸 맵에서만 해시한다. 켜진 경우는 TerrainState_EveryLeafIsHashedWhenEnabled가 본다.
             if (path.StartsWith("Terrain.", StringComparison.Ordinal)) return false;
             return true;
         }
+
+        static bool IsDraftLeaf(string path) =>
+            path == "Fighter0.Augments.Slot4" || path == "Fighter1.Augments.Slot4" || path == "Match.OpeningLeft" || path == "Match.OpeningNext";
 
         static bool IsSlamDirection(string path) =>
             path.StartsWith("Fighter0.SlamDirection.", StringComparison.Ordinal) || path.StartsWith("Fighter1.SlamDirection.", StringComparison.Ordinal);
@@ -112,7 +117,7 @@ namespace Knockbox.Tests.EditMode
                 // 참(0 아님)일 때만 해시하는 필드도 거짓→참 변경은 해시를 바꿔야 한다.
                 bool arriving = path == "Fighter0.Arriving" || path == "Fighter1.Arriving"
                     || path == "Fighter0.PendingThrowDamage" || path == "Fighter1.PendingThrowDamage"
-                    || path == "Fighter0.LungeStage" || path == "Fighter1.LungeStage" || IsSlamDirection(path);
+                    || path == "Fighter0.LungeStage" || path == "Fighter1.LungeStage" || IsSlamDirection(path) || IsDraftLeaf(path);
                 if (!arriving && !StateLeafIsActive(path, graphEnabled))
                     continue;
                 count++;
@@ -204,6 +209,19 @@ namespace Knockbox.Tests.EditMode
                         "결과 공간을 끈 설정은 기존 해시를 유지해야 함: " + path);
                     var active = MatchParams.Default;
                     active.ResultsSpace = true;
+                    uint activeBase = new SimConfig(MovementParams.Default, active).ComputeChecksum();
+                    if (new SimConfig(MovementParams.Default, (MatchParams)mutate(active)).ComputeChecksum() == activeBase)
+                        missing.AppendLine(path);
+                    continue;
+                }
+                // 카드 뽑기 등급 가중치(2026-12-05)는 카드 뽑기를 켤 때만 해시한다. 끈 설정은 기존 해시를 유지하고, 켠 설정은 모두 담아야 한다.
+                if (path == "Match.CommonWeight" || path == "Match.RareWeight" || path == "Match.LegendaryWeight")
+                {
+                    var inactive = (MatchParams)mutate(MatchParams.Default);
+                    Assert.AreEqual(baseChecksum, new SimConfig(MovementParams.Default, inactive).ComputeChecksum(),
+                        "카드 뽑기를 끈 설정은 기존 해시를 유지해야 함: " + path);
+                    var active = MatchParams.Default;
+                    active.DrawCards = true;
                     uint activeBase = new SimConfig(MovementParams.Default, active).ComputeChecksum();
                     if (new SimConfig(MovementParams.Default, (MatchParams)mutate(active)).ComputeChecksum() == activeBase)
                         missing.AppendLine(path);
