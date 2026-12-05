@@ -35,6 +35,50 @@ namespace Knockbox.Simulation
         SecondWins,
     }
 
+    /// <summary>같은 기준 잡기(2026-12-06, Grip.SharedReach)의 대상 등급. 높을수록 먼저 잡는다.</summary>
+    public enum ReachClass : byte
+    {
+        None = 0,
+        /// <summary>조준선에서 조금 벗어났지만 보정 범위 안.</summary>
+        Assist = 1,
+        /// <summary>조준선이 몸에 닿음.</summary>
+        Direct = 2,
+    }
+
+    /// <summary>잡기 판정 구간의 대상 후보 하나: 등급, 손에 닿는 거리, 파편 자리(상대면 −1), 중심.</summary>
+    public struct ReachCandidate
+    {
+        public ReachClass Class;
+        public float Distance;
+        public int Slot;
+        public Vec2 Center;
+
+        public static ReachCandidate None => new ReachCandidate { Slot = -1 };
+
+        /// <summary>a가 b보다 먼저 잡히는지: 등급이 높은 쪽, 같은 등급이면 손에 먼저 닿는 쪽. 완전히 같으면 거짓(먼저 있던 쪽 유지).</summary>
+        public static bool Beats(in ReachCandidate a, in ReachCandidate b) =>
+            a.Class > b.Class || (a.Class == b.Class && a.Class != ReachClass.None && a.Distance < b.Distance);
+    }
+
+    /// <summary>
+    /// 한 틱의 같은 기준 잡기에서 두 선수의 파편 후보(TerrainDestruction.FindReach가 채움)와 판정 결과(집을 자리, 없으면 −1, 그리고 잡기 방향).
+    /// 시뮬레이션 한 틱 안에서만 쓰는 값이라 상태·체크섬에 들어가지 않는다.
+    /// </summary>
+    public struct FragmentReach
+    {
+        public ReachCandidate Fragment0, Fragment1;
+        public int Picked0, Picked1;
+        public Vec2 Aim0, Aim1;
+
+        public static FragmentReach None => new FragmentReach
+        {
+            Fragment0 = ReachCandidate.None,
+            Fragment1 = ReachCandidate.None,
+            Picked0 = -1,
+            Picked1 = -1,
+        };
+    }
+
     /// <summary>
     /// 전투 공통 규칙(03-combat.md 3절)과 모드 A 돌진(4절).
     /// BeginTick: 각 파이터가 자기 상태와 입력만 보고 행동을 바꾼다(경직 진행, 공격 종료, 가드·패링, 공격·충전 시작, 돌진 발사).
@@ -74,6 +118,9 @@ namespace Knockbox.Simulation
                 f.AttackBuffer--;
             if (f.GrabProtectTicks > 0)
                 f.GrabProtectTicks--;
+            // 헛잡기 후 손을 거두는 시간(Grip.WhiffMove). 히트스탑 중에는 다른 타이머처럼 멈춘다(Freeze).
+            if (f.GrabLockTicks > 0)
+                f.GrabLockTicks--;
             // 기록 호환(2026-11-11 폼 전투 제거): 가드 기능은 없지만 가드 비트를 누른 뒤 지난 틱은 체크섬에 들어가므로 계속 센다.
             // 현재 키보드의 E(가드 비트)가 이 값을 바꾼다. 2단계(기록 v10)에서 필드와 함께 제거한다.
             f.TicksSinceGuardPress = (pressed & InputButtons.Guard) != 0 ? 0 : SimMath.Min(f.TicksSinceGuardPress + 1, FighterState.TimerCap);
@@ -118,9 +165,14 @@ namespace Knockbox.Simulation
                     }
                     break;
                 case ActionState.Charge:
-                    // 준비·충전 중 우클릭: 취소하고 잡기로 전환(비용 없음, 5.2 받아내기 최우선).
-                    if ((pressed & InputButtons.Grab) != 0 && config.GrabEnabled)
+                    // 헛잡기 후 손을 거두는 동안(Grip.WhiffMove)은 충전 중 좌클릭도 잡기 자세로 바꾸지 않고 잠깐 기억만 한다.
+                    // 다 거둔 뒤에도 그 좌클릭을 누르고 있으면 그때 잡기 자세로 바꾼다(후딜 중 누른 좌클릭과 같은 규칙).
+                    if (f.GrabLockTicks > 0 && config.GrabEnabled)
+                        BufferSlimeGrab(ref f, input, pressed);
+                    else if (config.GrabEnabled && ((pressed & InputButtons.Grab) != 0
+                        || (c.Grip.WhiffMove && f.AttackBuffer > 0 && input.Held(InputButtons.Grab))))
                     {
+                        // 준비·충전 중 우클릭: 취소하고 잡기로 전환(비용 없음, 5.2 받아내기 최우선).
                         if (c.Grip.Enabled)
                             StartGripReady(ref f, input, index, tick, events);
                         else
@@ -133,6 +185,15 @@ namespace Knockbox.Simulation
                     BodyCharge(ref f, input, config, index, tick, events);
                     return pressed;
                 case ActionState.Grab:
+                    // 헛잡기 후 이동(Grip.WhiffMove): 판정 구간이 끝나면 바로 이동 상태로 돌아간다. 손을 거두는 후딜 틱 동안은 잡기만 막는다.
+                    // 끝나는 틱은 예전 후딜이 끝나는 틱과 같다(판정 끝 + WhiffRecoveryTicks).
+                    if (c.Grip.WhiffMove && f.ActionTick >= c.Grab.StartupTicks + c.Grab.ActiveTicks)
+                    {
+                        f.AttackDir = Vec2.Zero;
+                        f.GrabLockTicks = (byte)SimMath.Clamp(c.Grab.WhiffRecoveryTicks, 0, byte.MaxValue);
+                        f.RestartAction(ActionState.Airborne);
+                        break;
+                    }
                     // 시작 → 활성 → 헛잡기 후딜. 잡으면 상호작용 판정이 Holding으로 바꾼다.
                     if (f.ActionTick < c.Grab.TotalWhiffTicks)
                     {
@@ -180,14 +241,20 @@ namespace Knockbox.Simulation
             if (f.Action == ActionState.Dash && f.DashTicksLeft > 0)
                 return pressed;
 
+            if (f.GrabLockTicks > 0)
+            {
+                // 헛잡기 후 손을 거두는 동안(Grip.WhiffMove): 잡기 자세·잡기는 막고 좌클릭만 기억한다(예전 후딜 중 기억과 같은 규칙).
+                // 이동·점프·박치기 충전은 그대로 아래로 이어진다.
+                if (config.GrabEnabled)
+                    BufferSlimeGrab(ref f, input, pressed);
+            }
             // 슬라임 조작: 잡기 후딜·박치기 중에 누른 좌클릭을 이어 준다. 아직 누르고 있으면 자세로, 이미 뗐으면 다음 틱에 바로 잡는다.
-            if (c.Grip.SlimeHandling && f.AttackBuffer > 0 && (pressed & InputButtons.Grab) == 0 && config.GrabEnabled)
+            else if (c.Grip.SlimeHandling && f.AttackBuffer > 0 && (pressed & InputButtons.Grab) == 0 && config.GrabEnabled)
             {
                 StartGripReady(ref f, input, index, tick, events);
                 return pressed;
             }
-
-            if ((pressed & InputButtons.Grab) != 0 && (pressed & InputButtons.Attack) == 0 && config.GrabEnabled)
+            else if ((pressed & InputButtons.Grab) != 0 && (pressed & InputButtons.Attack) == 0 && config.GrabEnabled)
             {
                 if (c.Grip.Enabled)
                 {
@@ -299,7 +366,10 @@ namespace Knockbox.Simulation
             {
                 // 한 걸음: 조준의 좌우 쪽으로 짧게 들어간다(잡기 중 땅 감속이 곧 멈춘다). 이미 그쪽으로 더 빠르면 그대로 둔다.
                 float side = dir.X > SimMath.Epsilon ? 1f : dir.X < -SimMath.Epsilon ? -1f : f.Facing;
-                if (f.Velocity.X * side < grip.StepSpeed)
+                // 헛잡기 후 이동(Grip.WhiffMove, 2026-12-06): 이동키를 조준 반대쪽으로 누르고 있으면 한 걸음이 달리기를 뒤집지 않는다
+                // (걷다가 등 뒤를 짧게 잡아도 멈칫하지 않게). 이동키가 없거나 조준 쪽이면 예전처럼 한 걸음 들어간다.
+                bool keepRun = grip.WhiffMove && input.MoveX != 0 && input.MoveX != (int)side;
+                if (!keepRun && f.Velocity.X * side < grip.StepSpeed)
                     f.Velocity.X = side * grip.StepSpeed;
             }
         }
@@ -592,6 +662,17 @@ namespace Knockbox.Simulation
         /// </remarks>
         public static void ResolveInteractions(ref FighterState a, ref FighterState b, bool frozenA, bool frozenB, in BodyContact contact, SimConfig config, ArenaDef arena, int tick, SimEventBuffer events)
         {
+            var reach = FragmentReach.None;
+            ResolveInteractions(ref a, ref b, frozenA, frozenB, contact, config, arena, tick, events, ref reach);
+        }
+
+        /// <param name="reach">
+        /// 같은 기준 잡기(Grip.SharedReach): 이번 틱 두 선수의 파편 후보(TerrainDestruction.FindReach). 잡기 단계에서 상대 대신 파편을 고르면
+        /// Picked0·Picked1에 그 자리를 남기고(줍기는 TerrainDestruction.PickUpReached), 앞 단계에서 결과가 나 잡기 단계를 건너뛰면 파편도 줍지 않는다.
+        /// </param>
+        public static void ResolveInteractions(ref FighterState a, ref FighterState b, bool frozenA, bool frozenB, in BodyContact contact, SimConfig config, ArenaDef arena, int tick, SimEventBuffer events,
+            ref FragmentReach reach)
+        {
             if (a.ThrowPending)
             {
                 Throw(ref a, ref b, 1, config, arena, tick, events);
@@ -619,7 +700,110 @@ namespace Knockbox.Simulation
                 return;
             if (!frozenA && !frozenB && contact.Touching && ResolveBodies(ref a, ref b, snapA, snapB, contact, config, tick, events))
                 return;
-            ResolveGrabs(ref a, ref b, snapA, snapB, frozenA, frozenB, config, arena, tick, events);
+            if (config.Combat.Grip.SharedReach)
+                ResolveSharedReach(ref a, ref b, snapA, snapB, frozenA, frozenB, true, config, arena, tick, events, ref reach);
+            else
+                ResolveGrabs(ref a, ref b, snapA, snapB, frozenA, frozenB, config, arena, tick, events);
+        }
+
+        /// <summary>
+        /// 두 선수 사이 판정을 하지 않는 틱(결과 공간의 재등장 낙하 등)의 같은 기준 잡기: 상대는 후보에서 빼고 파편만 고른다.
+        /// </summary>
+        public static void ResolveFragmentReach(ref FighterState a, ref FighterState b, bool frozenA, bool frozenB, SimConfig config, int tick, ref FragmentReach reach)
+        {
+            if (!config.Combat.Grip.SharedReach)
+                return;
+            var snapA = a;
+            var snapB = b;
+            ResolveSharedReach(ref a, ref b, snapA, snapB, frozenA, frozenB, false, config, null, tick, null, ref reach);
+        }
+
+        /// <summary>
+        /// 같은 기준 잡기(2026-12-06, Grip.SharedReach): 잡기 판정 구간인 선수는 상대와 파편 후보 중 먼저 잡히는 쪽(ReachCandidate.Beats, 같으면 상대)을 고른다.
+        /// 상대를 고른 경우는 예전 잡기 규칙 그대로(서로 잡거나 잡기 중인 상대를 잡으면 잡기 풀기, 그때는 파편도 줍지 않음).
+        /// 둘이 같은 조각을 고르면 예전 줍기 규칙처럼 가까운 쪽, 같으면 틱 홀짝. 진 쪽은 이번 틱에 아무것도 잡지 않고 판정 구간을 이어 간다.
+        /// 파편을 고른 선수는 잡기를 끝내고 이동 상태로 돌아간다(헛잡기 아님).
+        /// </summary>
+        static void ResolveSharedReach(ref FighterState a, ref FighterState b, in FighterState snapA, in FighterState snapB, bool frozenA, bool frozenB, bool opponents,
+            SimConfig config, ArenaDef arena, int tick, SimEventBuffer events, ref FragmentReach reach)
+        {
+            bool activeA = !frozenA && IsGrabActive(snapA, config);
+            bool activeB = !frozenB && IsGrabActive(snapB, config);
+            if (!activeA && !activeB)
+                return;
+            var opponentA = activeA && opponents && CanBeGrabbed(snapB) ? OpponentReach(snapA, snapB, config) : ReachCandidate.None;
+            var opponentB = activeB && opponents && CanBeGrabbed(snapA) ? OpponentReach(snapB, snapA, config) : ReachCandidate.None;
+            var fragmentA = activeA ? reach.Fragment0 : ReachCandidate.None;
+            var fragmentB = activeB ? reach.Fragment1 : ReachCandidate.None;
+            bool takeA = ReachCandidate.Beats(fragmentA, opponentA);
+            bool takeB = ReachCandidate.Beats(fragmentB, opponentB);
+            bool aGrabs = !takeA && opponentA.Class != ReachClass.None;
+            bool bGrabs = !takeB && opponentB.Class != ReachClass.None;
+            if (aGrabs || bGrabs)
+            {
+                if ((aGrabs && bGrabs) || (aGrabs && IsGrabbing(snapB, config)) || (bGrabs && IsGrabbing(snapA, config)))
+                {
+                    GrabBreak(ref a, ref b, snapA, snapB, config, tick, events);
+                    return;
+                }
+                if (aGrabs)
+                    Hold(ref a, ref b, 1, config, arena, tick, events);
+                else
+                    Hold(ref b, ref a, 0, config, arena, tick, events);
+                return;
+            }
+            if (takeA && takeB && fragmentA.Slot == fragmentB.Slot)
+            {
+                float dA = (snapA.Position - fragmentA.Center).LengthSquared, dB = (snapB.Position - fragmentB.Center).LengthSquared;
+                bool first = dA < dB || (dA == dB && (tick & 1) == 0);
+                if (first) takeB = false; else takeA = false;
+            }
+            if (takeA)
+                TakeFragment(ref a, fragmentA.Slot, ref reach.Picked0, ref reach.Aim0);
+            if (takeB)
+                TakeFragment(ref b, fragmentB.Slot, ref reach.Picked1, ref reach.Aim1);
+        }
+
+        static void TakeFragment(ref FighterState f, int slot, ref int picked, ref Vec2 aim)
+        {
+            aim = GrabAim(f);
+            picked = slot;
+            f.AttackDir = Vec2.Zero;
+            f.RestartAction(ActionState.Airborne);
+        }
+
+        static ReachCandidate OpponentReach(in FighterState grabber, in FighterState target, SimConfig config)
+        {
+            var reachClass = ClassifyReach(grabber, target.Position, config.HalfBody, config, out float distance);
+            return new ReachCandidate { Class = reachClass, Distance = distance, Slot = -1, Center = target.Position };
+        }
+
+        /// <summary>잡기 방향: 잡기를 시작한 틱의 조준(AttackDir), 없으면 바라보는 쪽.</summary>
+        static Vec2 GrabAim(in FighterState f) =>
+            f.AttackDir.X != 0f || f.AttackDir.Y != 0f ? f.AttackDir : new Vec2(f.Facing, 0f);
+
+        /// <summary>
+        /// 같은 기준 잡기의 대상 등급(2026-12-06). 대상(중심 center, 반폭 radius)이 잡기 상자에 닿고, 몸 중심에서 잡기 방향으로 그은 조준선이
+        /// 대상에 닿으면 Direct, 조준선에서 떨어진 거리가 radius + 조준선 위 거리 × Grip.AssistSlope 안이면 Assist, 그 밖은 None.
+        /// distance는 손에 닿는 거리(조준선 위 거리 − radius)이고 작을수록 먼저 닿는다. 등 뒤(조준선 위 거리 0 이하)는 None.
+        /// </summary>
+        public static ReachClass ClassifyReach(in FighterState grabber, Vec2 center, float radius, SimConfig config, out float distance)
+        {
+            distance = 0f;
+            ref readonly var g = ref config.Combat.Grab;
+            var box = GrabBoxCenter(grabber, config);
+            if (SimMath.Abs(center.X - box.X) >= g.BoxWidth * 0.5f + radius || SimMath.Abs(center.Y - box.Y) >= g.BoxHeight * 0.5f + radius)
+                return ReachClass.None;
+            var aim = GrabAim(grabber);
+            var offset = center - grabber.Position;
+            float along = Vec2.Dot(offset, aim);
+            if (along <= 0f)
+                return ReachClass.None;
+            float across = SimMath.Abs(offset.X * aim.Y - offset.Y * aim.X);
+            distance = along - radius;
+            if (across <= radius)
+                return ReachClass.Direct;
+            return across <= radius + along * config.Combat.Grip.AssistSlope ? ReachClass.Assist : ReachClass.None;
         }
 
         public static void ResolveInteractions(ref FighterState a, ref FighterState b, bool frozenA, bool frozenB, SimConfig config, int tick, SimEventBuffer events)

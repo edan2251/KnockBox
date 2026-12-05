@@ -166,6 +166,20 @@ namespace Knockbox.Simulation
         /// 땅에서 S + A/D는 최고 속도의 75%로 걷는다. 꺼져 있으면(기본) 설정 체크섬에 들어가지 않아 지금까지의 Grip 설정·기록이 그대로다.
         /// </summary>
         public bool SlimeHandling;
+        /// <summary>
+        /// 헛잡기 후 이동(2026-12-06 사용자 결정, 슬라임 조작 위에서만 켠다). 잡기 판정 구간이 끝나면 바로 이동 상태로 돌아가 달리기·점프·방향 전환·박치기 충전이 된다.
+        /// 손을 거두는 Grab.WhiffRecoveryTicks 동안(FighterState.GrabLockTicks)은 잡기 자세·잡기·받아내기·파편 줍기만 막고, 그동안 누른 좌클릭은 지금처럼 잠깐 기억했다 이어 준다.
+        /// 꺼져 있으면(기본) 설정 체크섬에 들어가지 않아 예전 기록은 예전 후딜 규칙(미끄러지며 멈춤)으로 재생된다.
+        /// </summary>
+        public bool WhiffMove;
+        /// <summary>
+        /// 상대·파편 같은 기준 잡기(2026-12-06 사용자 결정, 슬라임 조작 위에서만 켠다). 파편도 누르는 순간이 아니라 잡기 판정 구간에 상대와 같은 기준으로 고른다.
+        /// 잡기 상자 안에서 조준선이 몸에 닿는 대상(직접)이 먼저, 둘 다면 손에 먼저 닿는(조준선 위로 가까운) 쪽. 직접이 없으면 조준선에서 AssistSlope 기울기만큼 벌린 범위(보정),
+        /// 그 범위에도 없으면 잡지 못한다. 꺼져 있으면(기본) 설정 체크섬에 들어가지 않는다.
+        /// </summary>
+        public bool SharedReach;
+        /// <summary>보정 범위: 조준선에서 떨어진 거리 ÷ 조준선 위 거리의 한도(0.2 ≈ 좌우 11°, 조준 2칸).</summary>
+        public float AssistSlope;
 
         public static GripParams Default => new GripParams
         {
@@ -201,6 +215,14 @@ namespace Knockbox.Simulation
             // 켜졌을 때만 해시한다(꺼진 슬라임 조작은 지금까지의 Grip 설정 체크섬 그대로). 다른 조건부 값과 겹치지 않는 표지값.
             if (SlimeHandling)
                 v.Value(nameof(SlimeHandling), 0x5113);
+            // 2026-12-06 잡기 수정: 켜졌을 때만 해시한다(그 전 기록·설정 체크섬 그대로). 다른 조건부 값과 겹치지 않는 표지값.
+            if (WhiffMove)
+                v.Value(nameof(WhiffMove), 0x3A51);
+            if (SharedReach)
+                v.Value(nameof(SharedReach), 0x3A52);
+            // 보정 기울기는 켜졌거나 0이 아니면 넣는다(설정에 다른 값이 있으면 체크섬도 달라야 한다. 예전 설정은 0이라 그대로).
+            if (SharedReach || AssistSlope != 0f)
+                v.Value(nameof(AssistSlope), AssistSlope);
         }
     }
 

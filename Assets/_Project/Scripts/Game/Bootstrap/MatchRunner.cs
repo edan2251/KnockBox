@@ -380,10 +380,13 @@ namespace Knockbox.Game
                                 // 2026-11-26부터 정사각 슬라임 조작 기록(리워크 조작과 함께만 켠다).
                                 for (int slime = 0; slime < (grip == 1 ? 2 : 1); slime++)
                                 for (int cursorCarry = 0; cursorCarry < (slime == 1 && destruct == 1 ? 2 : 1); cursorCarry++)
+                                // 2026-12-06부터 잡기 수정(헛잡기 후 이동·상대·파편 같은 기준) 기록(슬라임 조작과 함께만 켠다).
+                                for (int grabRevision = 0; grabRevision < (slime == 1 ? 2 : 1); grabRevision++)
                                 {
                                     var config = CreateConfig(tuning, candidate, online == 1,
                                         controls != 2, controls == 0, controls == 0 && balance == 0, smoothBoxes: boxResponse == 0, stableConnectors: connectorResponse == 0,
-                                        grip: grip == 1, destruct: destruct == 1, cells: cells == 1, slime: slime == 1, cursorCarry: cursorCarry == 1);
+                                        grip: grip == 1, destruct: destruct == 1, cells: cells == 1, slime: slime == 1, cursorCarry: cursorCarry == 1,
+                                        grabRevision: grabRevision == 1);
                                     if (config.ComputeChecksum() == recording.ConfigChecksum)
                                         return config;
                                     if (!candidate.LegacyMatch)
@@ -775,7 +778,9 @@ namespace Knockbox.Game
             var config = CreateConfig(combatTuning, matchRules, OnlineRematch,
                 smoothBoxes: combatTuning == null || combatTuning.SmoothBoxRelease,
                 stableConnectors: combatTuning == null || combatTuning.StableConnectorContacts,
-                grip: grip, destruct: destruct, cells: voronoiCells, slime: slimeCharacter && grip, cursorCarry: true);
+                grip: grip, destruct: destruct, cells: voronoiCells, slime: slimeCharacter && grip, cursorCarry: true,
+                // 2026-12-06 잡기 수정(헛잡기 후 이동·상대·파편 같은 기준). 슬라임 조작 경기에만 적용된다.
+                grabRevision: true);
             return includeFrontend && brawlExperiment
                 ? CardCollectionRules.Apply(config, resultsSpace: resultsMap != null, lobbySpace: lobbyMap != null, vsIntro: false, lobbyExit: true,
                     resultsCeremonyTicks: ResultsCeremonyTicksFor(resultsMap), resultsPropReleaseTick: ResultsPropReleaseTickFor(resultsMap), cardDraft: true) : config;
@@ -806,7 +811,7 @@ namespace Knockbox.Game
         SimConfig CreateConfig(CombatTuning combat, in RuleSet ruleSet, bool onlineRematch = false,
             bool separateChargeInput = true, bool combinedAttackInput = true,
             bool revisedBalance = true, bool smoothBoxes = false, bool stableConnectors = false, bool grip = false,
-            bool destruct = false, bool cells = false, bool slime = false, bool cursorCarry = false)
+            bool destruct = false, bool cells = false, bool slime = false, bool cursorCarry = false, bool grabRevision = false)
         {
             var match = movementTuning != null ? movementTuning.Match : MatchParams.Default;
             var movement = movementTuning != null ? movementTuning.Movement : MovementParams.Default;
@@ -818,7 +823,8 @@ namespace Knockbox.Game
             combatParams.Props.StableConnectorContacts = stableConnectors && brawlExperiment && bothBody;
             combatParams.Props.ReleasedBoxFrictionScale = Mathf.Clamp(combat != null ? combat.ReleasedBoxFrictionScale : 0.15f, 0.02f, 1f);
             var brawlCombat = BrawlParams.Combat(combatParams, surfaceMode, separateChargeInput,
-                combinedAttackInput && bothBody, revisedBalance && bothBody, grip && bothBody, slime && grip && bothBody);
+                combinedAttackInput && bothBody, revisedBalance && bothBody, grip && bothBody, slime && grip && bothBody,
+                grabRevision && slime && grip && bothBody);
             // 리워크 3단계 경기장 부분 파괴(꺼져 있으면 설정 체크섬에 들어가지 않는다).
             if (destruct && bothBody)
             {

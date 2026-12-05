@@ -171,6 +171,7 @@ namespace Knockbox.Presentation
         [Tooltip("피격 파편, 체력 감소분, 가시, 돌진 위험 외곽선. 다른 용도로 쓰지 않는다")] public Color hit = Hex(0xFF0A14);
         [Tooltip("메인 색: 충전 단계, 패링 고리, 클래시 빛, 승리 표시")] public Color energy = Hex(0x14F0DB);
         [Tooltip("충전 1단계, UI 강조")] public Color energySoft = Hex(0x3DE0CF);
+        [Tooltip("잡기 자세 입력 확인: 들어가는 순간 바깥 외곽선이 한 번 번쩍이는 색(2026-12-06)")] public Color gripReady = Hex(0x73F05C);
         [Tooltip("빛줄기 속 먼지 입자")] public Color mote = Hex(0x5CC2D6);
         [Tooltip("보조 글자, 먼지")] public Color uiSub = Hex(0x8C949E);
         [Tooltip("빈 점수 점, 체력 바 바탕")] public Color uiEmpty = Hex(0x667885);

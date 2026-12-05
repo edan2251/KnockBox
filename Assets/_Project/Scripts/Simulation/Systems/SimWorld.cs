@@ -295,8 +295,14 @@ namespace Knockbox.Simulation
             if (!frozen1 || (releasedAtBoundary && scratch1.Contacts.HitBoundary))
                 FighterMovement.ResolveContacts(ref s.Fighter1, s.Fighter0, scratch1, Config, Arena, 1, s.Tick, Events);
 
+            // 같은 기준 잡기(2026-12-06, Grip.SharedReach): 잡기 판정 구간의 파편 후보를 찾아 상대 후보와 함께 상호작용 판정에서 고르고, 고른 파편을 줍는다.
+            var reach = FragmentReach.None;
+            TerrainDestruction.FindReach(s, frozen0, frozen1, Config, Arena, ref reach);
             if (interact && !releasedAtBoundary)
-                FighterCombat.ResolveInteractions(ref s.Fighter0, ref s.Fighter1, frozen0, frozen1, contact, Config, Arena, s.Tick, Events);
+                FighterCombat.ResolveInteractions(ref s.Fighter0, ref s.Fighter1, frozen0, frozen1, contact, Config, Arena, s.Tick, Events, ref reach);
+            else
+                FighterCombat.ResolveFragmentReach(ref s.Fighter0, ref s.Fighter1, frozen0, frozen1, Config, s.Tick, ref reach);
+            TerrainDestruction.PickUpReached(ref s, reach, Config, Arena, Events);
             TerrainDestruction.AfterFighters(ref s, prev0, prev1, Config, Arena, Events);
             FighterCombat.ReleaseOrphanHold(ref s.Fighter0, s.Fighter1, 0, s.Tick, Events);
             FighterCombat.ReleaseOrphanHold(ref s.Fighter1, s.Fighter0, 1, s.Tick, Events);

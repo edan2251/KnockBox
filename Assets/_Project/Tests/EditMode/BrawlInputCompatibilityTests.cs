@@ -209,6 +209,28 @@ namespace Knockbox.Tests.EditMode
             }
         }
 
+        /// <summary>2026-12-06 잡기 수정(헛잡기 후 이동·상대·파편 같은 기준): 현재 경기는 켜져 있고, 그 전 슬라임 기록의 설정도 그대로 찾는다.</summary>
+        [Test]
+        public void ConfigLookup_SelectsTheRecordedGrabRules()
+        {
+            runner.GripControls = runner.DestructibleTerrain = runner.VoronoiCells = true;
+            var current = runner.CreateConfig();
+            Assert.IsTrue(current.Combat.Grip.SlimeHandling);
+            Assert.IsTrue(current.Combat.Grip.WhiffMove && current.Combat.Grip.SharedReach, "현재 경기는 잡기 수정 규칙");
+            var combat = current.Combat;
+            combat.Grip.WhiffMove = combat.Grip.SharedReach = false;
+            combat.Grip.AssistSlope = 0f;
+            var before = new SimConfig(current.Movement, current.Match, combat, current.Rules, current.Augments);
+            Assert.AreNotEqual(before.ComputeChecksum(), current.ComputeChecksum());
+            foreach (var config in new[] { before, current })
+            {
+                var found = runner.FindRecordedConfig(InputRecording.FromBytes(Recording(config).ToBytes()));
+                Assert.IsNotNull(found);
+                Assert.AreEqual(config.Combat.Grip.WhiffMove, found.Combat.Grip.WhiffMove);
+                Assert.AreEqual(config.ComputeChecksum(), found.ComputeChecksum());
+            }
+        }
+
         static Knockbox.Game.Maps.MapDefinition Map() => AssetDatabase.LoadAssetAtPath<Knockbox.Game.Maps.MapDefinition>("Assets/_Project/Data/Maps/Results/Results_Stage.asset");
 
         [Test]

@@ -176,6 +176,11 @@ namespace Knockbox.Simulation
         /// </summary>
         public byte LungeStage;
         /// <summary>
+        /// 헛잡기 후 손을 거두는 남은 틱(2026-12-06, Combat.Grip.WhiffMove). 0보다 크면 잡기 자세·잡기·받아내기·파편 줍기를 할 수 없다(이동·점프·충전은 된다).
+        /// LungeStage 뒤 정렬 빈자리에 두어 상태 크기(온라인 스냅숏)가 그대로다. 0이 아닐 때만 체크섬에 넣는다(기존 기록 유지).
+        /// </summary>
+        public byte GrabLockTicks;
+        /// <summary>
         /// 박힘 피해 규칙(2026-12-03, RuleSet.ThrowSlamOnly): 던진 힘이 남은 방향(단위 벡터, 0이면 없음).
         /// 던질 때 정하고, 박혀 피해를 받거나 이 방향 속도가 박힘 기준 아래로 떨어지거나 다른 공격에 맞거나 잡히면 지운다.
         /// 점프·대시 입력은 따로 보지 않는다(속도만 본다). 0이 아닐 때만 체크섬에 넣는다(기존 기록 유지).
@@ -299,6 +304,8 @@ namespace Knockbox.Simulation
                 v.Value(nameof(PendingThrowDamage), (int)PendingThrowDamage);
             if (LungeStage != 0)
                 v.Value(nameof(LungeStage), (int)LungeStage);
+            if (GrabLockTicks != 0)
+                v.Value(nameof(GrabLockTicks), (int)GrabLockTicks);
             if (SlamDirection.X != 0f || SlamDirection.Y != 0f)
             {
                 v.Value("SlamDirection.X", SlamDirection.X);

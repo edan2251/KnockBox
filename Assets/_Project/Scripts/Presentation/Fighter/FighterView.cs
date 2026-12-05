@@ -131,6 +131,23 @@ namespace Knockbox.Presentation
         bool slimeEyeHurt;
         float slimeEyeHide;
         float shownGlowBoost;
+        /// <summary>
+        /// 잡힌 표시(2026-12-06 사용자 결정): 0 = 평소, 1 = 잡힘. 잡혀 있는 동안 몸 채도가 살짝 빠지고, 검은 외곽선이 잡은 선수 색으로 바뀐다
+        /// (따로 띠를 더 그리지 않는다). 잡힐 때·던져지거나 놓일 때 모두 부드럽게 바뀐다(표시 전용, 시뮬레이션은 읽기만 한다).
+        /// </summary>
+        float heldMark;
+        Color heldMarkColor;
+        /// <summary>잡힌 표시가 다 나타나는 시간과 사라지는 시간(초).</summary>
+        const float HeldMarkIn = .12f, HeldMarkOut = .22f;
+        /// <summary>잡혀 있을 때 몸 색에서 빼는 채도 비율(밝기는 그대로).</summary>
+        const float HeldDesaturation = .4f;
+        /// <summary>
+        /// 잡기 자세 입력 확인(2026-12-06 사용자 결정): 잡기 자세에 들어가는 순간(GrabStart, Strength 1) 바깥 외곽선만 palette.gripReady로
+        /// 한 번 번쩍인다. GripFlashHold 동안 연두 그대로, 이어서 GripFlashFade 동안 원래 색으로 부드럽게 돌아온다
+        /// (처음 0.12초 동안 곧바로 줄어들던 판은 거의 보이지 않아 같은 날 사용자 요청으로 늘였다). P1·P2 공통, 잡기 성공 여부와 관계없다.
+        /// </summary>
+        float gripFlashLeft;
+        public const float GripFlashHold = .12f, GripFlashFade = .2f, GripFlashSeconds = GripFlashHold + GripFlashFade;
 
         /// <summary>
         /// 눈을 보이는 정도(표시 전용, 2026-12-02 연습 상대). 0이면 눈 없음(맞아도 찡그린 눈을 그리지 않는다), 1이면 평소,
@@ -372,6 +389,8 @@ namespace Knockbox.Presentation
             raise = raiseVelocity = 0f;
             gripReach = gripReachVelocity = 0f;
             gripAim = Vector2.right;
+            heldMark = 0f;
+            gripFlashLeft = 0f;
             SetShattered(false);
             for (int i = 0; i < GhostCount; i++)
             {
@@ -419,6 +438,10 @@ namespace Knockbox.Presentation
                     Flash(4f / 60f);
                     shake = Mathf.Max(shake, Mathf.Min(0.035f + e.Strength * 0.004f, 0.12f));
                     Impulse(e.Direction, 0.25f);
+                    break;
+                case SimEventType.GrabStart when e.Strength >= 1f:
+                    // 잡기 자세에 들어감(리워크 조작): 입력이 받아들여졌음을 바깥 외곽선 연두 번쩍임으로 보인다.
+                    gripFlashLeft = GripFlashSeconds;
                     break;
                 case SimEventType.ConnectorBreak:
                     // 연결 상자를 깬 쪽이 충격 방향으로 짧게 눌렸다 복귀한다. 위치·공격 틱은 그대로다.
@@ -634,11 +657,40 @@ namespace Knockbox.Presentation
             if (slimeActive) slime.SetFill(color);
         }
 
+        /// <summary>잡힌 표시의 보이는 정도(0~1, 부드럽게 들어가고 나오는 곡선). 검사용으로도 읽는다.</summary>
+        public float HeldShade => heldMark * heldMark * (3f - 2f * heldMark);
+
+        /// <summary>잡기 자세 입력 확인 번쩍임의 세기(처음 GripFlashHold 동안 1, 그 뒤 부드럽게 0으로). 검사용으로도 읽는다.</summary>
+        public float GripFlashShade
+        {
+            get
+            {
+                float t = Mathf.Clamp01(gripFlashLeft / GripFlashFade);
+                return t * t * (3f - 2f * t);
+            }
+        }
+
+        /// <summary>밝기(HSV 명도)는 두고 채도만 amount 비율만큼 뺀다. 알파는 그대로.</summary>
+        public static Color Desaturate(Color color, float amount)
+        {
+            if (amount <= 0f) return color;
+            Color.RGBToHSV(color, out float h, out float s, out float v);
+            var result = Color.HSVToRGB(h, s * (1f - Mathf.Clamp01(amount)), v);
+            result.a = color.a;
+            return result;
+        }
+
         void UpdateColors(in FighterState f, float dt, SimConfig config)
         {
             // 물드는 동안 슬라임 몸은 바탕색 위에 아래부터 새 색을 그리고, 스프라이트 몸(슬라임이 아닌 경기)은 색을 섞는다.
             float rise = Mathf.Clamp01(Rise);
-            var bodyColor = palette.FighterBody(index);
+            // 잡힌 표시: 잡혀 있으면 잡은 선수 색을 기억하고(풀린 뒤 사라지는 동안에도 같은 색), 표시 정도를 부드럽게 옮긴다.
+            bool heldNow = f.Action == ActionState.Held;
+            if (heldNow)
+                heldMarkColor = palette.FighterBody(1 - index);
+            if (dt > 0f)
+                heldMark = Mathf.MoveTowards(heldMark, heldNow ? 1f : 0f, dt / (heldNow ? HeldMarkIn : HeldMarkOut));
+            var bodyColor = Desaturate(palette.FighterBody(index), HeldDesaturation * HeldShade);
             var risen = rise > 0f ? Color.Lerp(bodyColor, RiseColor, rise) : bodyColor;
             body.color = flashLeft > 0f ? palette.flash : f.Action == ActionState.KO ? palette.FighterShade(index) : slimeActive ? bodyColor : risen;
             // 우선순위: 번쩍임 > 위험(위력 6 이상) > 충전 단계 > 기본.
@@ -656,6 +708,12 @@ namespace Knockbox.Presentation
             }
             else
                 line = palette.ink;
+            // 흰 번쩍임이 아니면: 잡힌 동안 외곽선을 잡은 선수 색으로 옮기고, 그 위에 잡기 자세 입력 확인(연두)을 겹친다.
+            if (outlineFlashLeft <= 0f)
+            {
+                line = Color.Lerp(line, heldMarkColor, HeldShade);
+                line = Color.Lerp(line, palette.gripReady, GripFlashShade);
+            }
             outline.color = line;
             // 글로: 평소 몸 색, 번쩍일 때 흰색, 충전 2·3단계는 에너지 색으로 조금 더 밝게.
             if (flashLeft > 0f)
@@ -673,6 +731,7 @@ namespace Knockbox.Presentation
             }
             flashLeft = Mathf.Max(0f, flashLeft - dt);
             outlineFlashLeft = Mathf.Max(0f, outlineFlashLeft - dt);
+            gripFlashLeft = Mathf.Max(0f, gripFlashLeft - dt);
         }
 
         /// <summary>

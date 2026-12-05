@@ -491,6 +491,22 @@
 
 ## 현재 승인 범위
 
+- **2026-12-06 잡기 수정(사용자 승인 "이대로 진행": 헛잡기 후 이동·상대와 파편 같은 기준·잡힌 쪽 채도 빠짐과 잡은 선수 색 안쪽 띠, 색 변화는 부드럽게, 나머지는 추천안).** [규칙](../CHARACTER_REWORK.md#잡기-수정2026-12-06-사용자-승인-이대로-진행--위-헛잡기-후딜파편-줍기-설명보다-우선)
+  - 시뮬레이션: `GripParams.WhiffMove`·`SharedReach`·`AssistSlope`(켜졌을 때만 체크섬), `FighterState.GrabLockTicks`(0이 아닐 때만 체크섬, 정렬 빈자리라 스냅숏 9900 그대로), `FighterCombat.ResolveSharedReach`·`ClassifyReach`·`ResolveFragmentReach`, `TerrainDestruction.FindReach`·`PickUpReached`(누를 때 줍기는 꺼진 설정에서만), `SimWorld.StepFighters` 순서(이동 뒤 상호작용 단계에서 파편 고르기). 슬라임 조작 Main 설정에서만 켜고 `FindRecordedConfig`가 켜기 전·후 기록을 모두 찾는다. 접속 버전 `-grab2`.
+  - 화면: `FighterView` 잡힌 정도(`HeldShade`, 0.12초 나타남·0.22초 사라짐)·채도 40% 빠짐(`Desaturate`), `SlimeBodyView` 안쪽 띠 고리 3개(띠 바깥·안쪽·흐림)와 손 거두는 동안 달릴 때 잡기 끝 모양.
+  - 새 형식·파일: `ReachClass`·`ReachCandidate`·`FragmentReach`(`FighterCombat.cs`) — 상대와 파편 후보를 한 기준으로 비교하고 상호작용 단계에 넘길 자리가 기존 잡기 판정(닿음 여부만)에 없었다. `GrabRevisionTests.cs` — 세 수정의 검사를 기존 `SlimeHandlingTests`(꺼진 설정 규칙 보존)와 나눠 모았다.
+  - 검사 수정: `StateChecksumTests` 조건부 칸(`GrabLockTicks`), `FusionConnectionTests` 기대 문자열 `-grab2`, `BrawlInputCompatibilityTests.ConfigLookup_SelectsTheRecordedGrabRules` 추가. 예전 기록의 기대 체크섬은 바꾸지 않았다.
+  - 미실행: Unity 컴파일과 EditMode 검사는 아직 돌리지 못했다(열린 에디터가 수정 뒤 다시 컴파일하지 않았고 이 세션에서 에디터를 제어할 도구가 없었다, 배치 모드는 쓰지 않음). 돌릴 검사: `GrabRevisionTests`·`SlimeHandlingTests`·`TerrainDestructionTests`·`BrawlGrabTests`·`GripControlsTests`·`StateChecksumTests`·`SimulationRulesTests`·`SyncTestTests`·`DeterminismTests`·`BrawlInputCompatibilityTests`·`RopeGraphReplayTests`·`FusionConnectionTests`·`FusionPredictionTests`·`PresentationRulesTests`·`PaletteTests`(기존 실패 `SlimeBodyView.cs:633` 1개).
+  - 미확인(Play): 헛잡기 뒤 계속 달리기·점프, 약 0.37초 동안 다시 잡히지 않음, 조준 쪽 파편·상대 고르기, 잡힌 쪽 색 변화. 두 PC 온라인 확인 없음.
+  - **후속(같은 날 사용자 요청): 잡힌 표시를 외곽선 색으로, 걷다가 짧게 잡기 멈칫 수정, 잡기 자세 연두 번쩍임.** [규칙](../CHARACTER_REWORK.md#잡기-수정2026-12-06-사용자-승인-이대로-진행--위-헛잡기-후딜파편-줍기-설명보다-우선)
+    - 잡힌 표시: 안쪽 띠(슬라임 메시 고리 3개)를 지우고 검은 외곽선을 잡은 선수 색으로 부드럽게 바꾼다(`FighterView.UpdateColors`). 채도 빠짐은 그대로.
+    - 멈칫 원인: 떼는 순간 한 걸음(조준 좌우로 속도 9)이 등 뒤 조준이면 달리기를 −6.3으로 뒤집었다(약 8틱). `FighterCombat.GripReady`에서 이동키가 조준 반대쪽이면 한 걸음을 하지 않는다(`WhiffMove` 켜진 설정만, 꺼진 설정·기록은 그대로).
+    - 연두 번쩍임: `GrabStart`(세기 1) 때 바깥 외곽선만 `PaletteAsset.gripReady`(#73F05C, 새 직렬화 칸, 저장된 팔레트 에셋은 초기값을 읽음)로 번쩍인다. 사용자 피드백("거의 아무것도 안 보임")으로 0.12초 동안 연두 그대로 머문 뒤 0.2초에 걸쳐 돌아오게 늘였다(모두 약 0.32초, `FighterView.GripFlashHold`·`GripFlashFade`). 잡힌 표시와 같은 외곽선에 겹친다(잡힌 표시 위에 연두).
+    - `GripParams.AssistSlope`를 `SharedReach`와 별도로 0이 아니면 해시한다(`StateChecksumTests.GripParams_EveryLeafIsHashedWhenEnabled`가 잡아낸 빠짐, 예전 설정은 0이라 그대로).
+    - 수행·통과: 시뮬레이션 어셈블리(엔진 참조 없음)를 임시 폴더에서 dotnet으로 따로 빌드하고 NUnit 대신 작은 실행기로 `GrabRevisionTests`의 시뮬레이션 검사 18개(새 걷다가 짧게 잡기 6개 포함)·`StateChecksumTests`·`SyncTestTests` 37개 모두 통과(Unity Test Runner 결과가 아님). 앞선 수정 뒤 열린 에디터 로그에서 컴파일 오류 0을 확인했다(이번 후속 뒤의 컴파일은 미확인).
+    - 미실행: Unity Test Runner의 EditMode 전체(표시 검사 `GrabRevisionTests` 잡힌 외곽선·연두 번쩍임 포함, Game 어셈블리를 쓰는 `SlimeHandlingTests`·`TerrainDestructionTests`·`BrawlGrabTests`·`GripControlsTests`·`RopeGraphReplayTests` 등).
+    - 미확인(Play): 외곽선 색 느낌, 걷다가 등 뒤를 짧게 잡을 때 멈칫이 없는지, 연두 번쩍임이 보이는지.
+
 - **2026-12-05 모놀리스 개편(사용자 결정: 경기 시작 선택·후보 3장·보유 5장·등급색·발동 방식 무늬, "이전 카드 화면 … 다 삭제해주세요", 중복 가능/불가 두 속성, 등급별 확률, 나머지는 추천안).** [개편 내용](../MONOLITH_CARD_PICK_PLAN.md#2026-12-05-모놀리스-개편) · [현행 명세](../CURRENT_DEV_SPEC.md#경기와-카드)
   - 시뮬레이션: `CardCollectionRules.Apply(cardDraft: true)`가 `MatchParams.DrawCards`·등급 가중치(70/25/5)·`OpeningPick`·`MaxPicks` 5를 켠다. `MatchFlow.BuildOptions`가 선수별 가중 비복원 추첨(후보 한 장마다 `rng.Range` 한 번)을 하고, `BeginOpening`·`AfterPick`이 P1→P2 경기 시작 선택을 연다. `SimState.StartNewMatch`(로비 퇴장·연습 대결·재대결)에서만 열고 처음부터 1라운드로 만든 상태(메뉴 배경·맵 제작기 시험·기록 재생 시작)에는 열지 않는다. `AugmentState` 5칸, `AugmentDef.Unique`.
   - 호환: 새 설정·상태 칸은 켜졌거나 0이 아닐 때만 체크섬에 넣는다. 그 전 기록의 기대 체크섬은 바꾸지 않았다(`RopeGraphReplayTests` CP5는 기록 당시 설정으로 개편 칸을 되돌려 기존 0E77E55F 유지). `FindRecordedConfig`에 개편 설정 후보를 더했다. 온라인 스냅숏 9884 → 9900, 접속 버전 `-draft1`, `FusionConnectionTests` 기대 문자열 갱신.

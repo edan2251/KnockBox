@@ -79,6 +79,8 @@ namespace Knockbox.Tests.EditMode
             // 미룬 던지기 피해(2026-11-26)도 0이 아닐 때만 해시한다.
             if (path == "Fighter0.PendingThrowDamage" || path == "Fighter1.PendingThrowDamage") return false;
             if (path == "Fighter0.LungeStage" || path == "Fighter1.LungeStage") return false;
+            // 헛잡기 후 손을 거두는 남은 틱(2026-12-06)도 0이 아닐 때만 해시한다.
+            if (path == "Fighter0.GrabLockTicks" || path == "Fighter1.GrabLockTicks") return false;
             // 박힘 피해 방향(2026-12-03)도 0이 아닐 때만 해시한다.
             if (IsSlamDirection(path)) return false;
             // 모놀리스 개편(2026-12-05)의 다섯째 카드 칸·경기 시작 선택도 0이 아닐 때만 해시한다.
@@ -117,7 +119,8 @@ namespace Knockbox.Tests.EditMode
                 // 참(0 아님)일 때만 해시하는 필드도 거짓→참 변경은 해시를 바꿔야 한다.
                 bool arriving = path == "Fighter0.Arriving" || path == "Fighter1.Arriving"
                     || path == "Fighter0.PendingThrowDamage" || path == "Fighter1.PendingThrowDamage"
-                    || path == "Fighter0.LungeStage" || path == "Fighter1.LungeStage" || IsSlamDirection(path) || IsDraftLeaf(path);
+                    || path == "Fighter0.LungeStage" || path == "Fighter1.LungeStage" || IsSlamDirection(path) || IsDraftLeaf(path)
+                    || path == "Fighter0.GrabLockTicks" || path == "Fighter1.GrabLockTicks";
                 if (!arriving && !StateLeafIsActive(path, graphEnabled))
                     continue;
                 count++;

@@ -31,7 +31,7 @@ namespace Knockbox.Simulation
         /// </summary>
         /// <param name="surfaceMode">표면 이동(7절): 0 끔, 1 D, 2 E.</param>
         public static CombatParams Combat(CombatParams combat, int surfaceMode = 0, bool separateChargeInput = true,
-            bool combinedAttackInput = false, bool revisedBalance = false, bool grip = false, bool slime = false)
+            bool combinedAttackInput = false, bool revisedBalance = false, bool grip = false, bool slime = false, bool grabRevision = false)
         {
             combat.Charge.FullChargeTicks = 24;
             combat.Charge.LungeMinSpeed = 24f;
@@ -79,6 +79,13 @@ namespace Knockbox.Simulation
                 combat.Grip = GripParams.Default;
                 // 2026-11-26 정사각 슬라임 조작(잡기 조작 위에서만 켠다).
                 combat.Grip.SlimeHandling = slime;
+                // 2026-12-06 잡기 수정(사용자 결정, 슬라임 조작 위에서만 켠다): 헛잡기 후 이동, 상대·파편 같은 기준 잡기(보정 좌우 약 11°).
+                if (slime && grabRevision)
+                {
+                    combat.Grip.WhiffMove = true;
+                    combat.Grip.SharedReach = true;
+                    combat.Grip.AssistSlope = 0.2f;
+                }
             }
             return combat;
         }

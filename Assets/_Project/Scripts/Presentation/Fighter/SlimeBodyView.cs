@@ -358,6 +358,9 @@ namespace Knockbox.Presentation
             if (aim.sqrMagnitude < .0001f) aim = new Vector2(f.Facing < 0 ? -1f : 1f, 0f);
             aim.Normalize();
             bool carrying = !coupled && style.Carry.sqrMagnitude > .0001f;
+            // 헛잡기 후 이동(2026-12-06, Grip.WhiffMove): 달리는 동안에도 손을 거두는 후딜 틱만큼 잡기 후딜과 같은 어깨 모양으로 늘인 몸을 거둔다
+            // (손 방향 reachDirection은 잡기 때 값 그대로, 늘어남은 0으로 줄어든다).
+            bool retracting = f.GrabLockTicks > 0 && locomotion && !carrying;
             float targetStretch = 0f;
             if (f.Action == ActionState.Grab)
             {
@@ -419,7 +422,7 @@ namespace Knockbox.Presentation
             float baseTop = float.MinValue;
             float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
             Vector2 across = new Vector2(-reachDirection.y, reachDirection.x);
-            bool shoulders = holding || ready || carrying || f.Action == ActionState.Grab;
+            bool shoulders = holding || ready || carrying || f.Action == ActionState.Grab || retracting;
             for (int i = 0; i < Count; i++)
             {
                 var s = square[i];
@@ -433,7 +436,7 @@ namespace Knockbox.Presentation
                 // 잡기 자세는 두 어깨를 크게 벌린 컵 모양(가운데는 덜 나옴), 잡기는 어깨를 모으는 집게 모양.
                 float tip = ready ? .22f + 1.7f * Mathf.Abs(flank) : shoulders ? .48f + 1.15f * Mathf.Abs(flank) : .92f;
                 v += reachDirection * (half * stretch * tip * lobe)
-                    + across * (half * stretch * (ready ? 1.1f : f.Action == ActionState.Grab ? .35f : shoulders ? .61f : .22f) * lobe * flank);
+                    + across * (half * stretch * (ready ? 1.1f : f.Action == ActionState.Grab || retracting ? .35f : shoulders ? .61f : .22f) * lobe * flank);
                 contour[i] = v;
                 minX = Mathf.Min(minX, v.x); maxX = Mathf.Max(maxX, v.x);
                 minY = Mathf.Min(minY, v.y); maxY = Mathf.Max(maxY, v.y);

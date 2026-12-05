@@ -428,8 +428,11 @@ namespace Knockbox.Simulation
             if (held0 >= 0) ThrowOrKeep(ref s, ref s.Fighter0, ref p0, held0, config, arena, events);
             if (held1 >= 0) ThrowOrKeep(ref s, ref s.Fighter1, ref p1, held1, config, arena, events);
 
-            int c0 = held0 < 0 && RequestsGrab(s.Fighter0, p0) ? Nearest(s, arena, s.Fighter0.Position, d) : -1;
-            int c1 = held1 < 0 && RequestsGrab(s.Fighter1, p1) ? Nearest(s, arena, s.Fighter1.Position, d) : -1;
+            // 같은 기준 잡기(Grip.SharedReach)는 누르는 순간 줍지 않는다: 잡기 판정 구간에 상대와 같은 기준으로 고른다(FindReach).
+            // 헛잡기 후 손을 거두는 동안(GrabLockTicks)도 줍지 않는다.
+            bool pressPickup = !config.Combat.Grip.SharedReach;
+            int c0 = pressPickup && held0 < 0 && s.Fighter0.GrabLockTicks == 0 && RequestsGrab(s.Fighter0, p0) ? Nearest(s, arena, s.Fighter0.Position, d) : -1;
+            int c1 = pressPickup && held1 < 0 && s.Fighter1.GrabLockTicks == 0 && RequestsGrab(s.Fighter1, p1) ? Nearest(s, arena, s.Fighter1.Position, d) : -1;
             if (c0 < 0 && c1 < 0)
                 return;
             if (c0 >= 0 && c0 == c1)
@@ -440,8 +443,62 @@ namespace Knockbox.Simulation
                 bool first = d0 < d1 || (d0 == d1 && (s.Tick & 1) == 0);
                 if (first) c1 = -1; else c0 = -1;
             }
-            if (c0 >= 0) PickUp(ref s, ref s.Fighter0, ref p0, 0, c0, config, arena, events);
-            if (c1 >= 0) PickUp(ref s, ref s.Fighter1, ref p1, 1, c1, config, arena, events);
+            if (c0 >= 0)
+            {
+                PickUp(ref s, ref s.Fighter0, 0, c0, FighterCombat.AimOrMove(s.Fighter0, p0), config, arena, events);
+                Consume(ref s.Fighter0, ref p0);
+            }
+            if (c1 >= 0)
+            {
+                PickUp(ref s, ref s.Fighter1, 1, c1, FighterCombat.AimOrMove(s.Fighter1, p1), config, arena, events);
+                Consume(ref s.Fighter1, ref p1);
+            }
+        }
+
+        /// <summary>
+        /// 같은 기준 잡기(2026-12-06, Grip.SharedReach): 잡기 판정 구간인 선수마다 먼저 잡힐 파편 후보를 찾는다(FighterCombat.ClassifyReach, 상대와 같은 기준).
+        /// 이동·밀어내기가 끝난 뒤, 상호작용 판정 직전에 부른다. 이미 파편을 든 선수와 히트스탑 중인 선수는 찾지 않는다.
+        /// </summary>
+        public static void FindReach(in SimState s, bool frozen0, bool frozen1, SimConfig config, ArenaDef arena, ref FragmentReach reach)
+        {
+            if (!config.Combat.Grip.SharedReach || !Active(s, arena) || arena.FragmentBodyCount == 0)
+                return;
+            if (!frozen0 && FighterCombat.IsGrabActive(s.Fighter0, config) && HeldBy(s.Terrain, 0) < 0)
+                reach.Fragment0 = BestReach(s, s.Fighter0, config, arena);
+            if (!frozen1 && FighterCombat.IsGrabActive(s.Fighter1, config) && HeldBy(s.Terrain, 1) < 0)
+                reach.Fragment1 = BestReach(s, s.Fighter1, config, arena);
+        }
+
+        /// <summary>상호작용 판정이 고른 파편을 줍는다(같은 기준 잡기). 손에 드는 방법은 누르는 순간 줍던 때와 같다.</summary>
+        public static void PickUpReached(ref SimState s, in FragmentReach reach, SimConfig config, ArenaDef arena, SimEventBuffer events)
+        {
+            if (!Active(s, arena))
+                return;
+            if (reach.Picked0 >= 0)
+                PickUp(ref s, ref s.Fighter0, 0, reach.Picked0, reach.Aim0, config, arena, events);
+            if (reach.Picked1 >= 0)
+                PickUp(ref s, ref s.Fighter1, 1, reach.Picked1, reach.Aim1, config, arena, events);
+        }
+
+        /// <summary>줍기 조건(Nearest와 같음: 놓인 조각, 거의 멈춤) 안에서 먼저 잡히는 조각. 같으면 앞 자리.</summary>
+        static ReachCandidate BestReach(in SimState s, in FighterState f, SimConfig config, ArenaDef arena)
+        {
+            ref readonly var d = ref config.Combat.Destruct;
+            var best = ReachCandidate.None;
+            for (int i = 0; i < TerrainState.FragmentCapacity && i < arena.FragmentBodyCount; i++)
+            {
+                var frag = s.Terrain.GetFragment(i);
+                if (frag.Mode != FragmentMode.Loose)
+                    continue;
+                ref readonly var body = ref PropState.At(s.Props, arena.FragmentBody(i));
+                if (SimMath.Length(body.Velocity) >= d.SettleSpeed * 1.5f)
+                    continue;
+                var reachClass = FighterCombat.ClassifyReach(f, body.Position, FragmentRadius(frag), config, out float distance);
+                var candidate = new ReachCandidate { Class = reachClass, Distance = distance, Slot = i, Center = body.Position };
+                if (ReachCandidate.Beats(candidate, best))
+                    best = candidate;
+            }
+            return best;
         }
 
         /// <summary>손에 든 파편의 실제 위치. 예전 기록은 몸 앞의 고정 위치를 사용한다.</summary>
@@ -539,7 +596,8 @@ namespace Knockbox.Simulation
             body.HitCooldown1 = 2;
         }
 
-        static void PickUp(ref SimState s, ref FighterState f, ref InputFrame input, int index, int slot, SimConfig config, ArenaDef arena, SimEventBuffer events)
+        /// <param name="aim">손에 들 방향(누르는 순간 줍기는 그 틱의 조준, 같은 기준 잡기는 잡기 방향).</param>
+        static void PickUp(ref SimState s, ref FighterState f, int index, int slot, Vec2 aim, SimConfig config, ArenaDef arena, SimEventBuffer events)
         {
             var frag = s.Terrain.GetFragment(slot);
             var at = PropState.At(s.Props, arena.FragmentBody(slot)).Position;
@@ -549,12 +607,11 @@ namespace Knockbox.Simulation
             if (config.Combat.Destruct.CursorCarry)
             {
                 frag.CarryPosition = at;
-                int bearing = FighterCombat.SeatCarry(f, ref frag.CarryPosition, FighterCombat.AimOrMove(f, input), ShotRadius(frag), config, arena);
+                int bearing = FighterCombat.SeatCarry(f, ref frag.CarryPosition, aim, ShotRadius(frag), config, arena);
                 frag.CarryAim = frag.TargetAim = AimDirections.Encode(bearing);
             }
             s.Terrain.SetFragment(slot, frag);
             Park(ref s, slot, config, arena);
-            Consume(ref f, ref input);
             events.Add(new SimEvent(s.Tick, SimEventType.FragmentPickup, index, at, Vec2.Zero, slot));
         }
 
