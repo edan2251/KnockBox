@@ -1,0 +1,231 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2c402aa8ef1cbe048a3fc3c608dfafa5, type: 3}
+  m_Name: Map_Test_1
+  m_EditorClassIdentifier: Knockbox.Game::Knockbox.Game.Maps.MapDefinition
+  stableId: 2ccbbcd74b8d413ca3d0b34a1657d65b
+  displayName: Test_1
+  preservedBaseline: 0
+  revision: 10
+  columns: 36
+  rows: 20
+  boundary: 0
+  spawn0: {x: -13.5, y: -9}
+  spawn1: {x: 13.5, y: -9}
+  boxes:
+  - id: box-000
+    kind: 0
+    minX: -18
+    minY: 9
+    maxX: 18
+    maxY: 10
+    vertices: []
+  - id: box-001
+    kind: 0
+    minX: -10.875
+    minY: -7.5
+    maxX: -5.75
+    maxY: -6.5
+    vertices: []
+  - id: box-004
+    kind: 0
+    minX: 2
+    minY: -9.25
+    maxX: 3
+    maxY: -5.25
+    vertices: []
+  - id: box-006
+    kind: 0
+    minX: -4
+    minY: -4.75
+    maxX: -1
+    maxY: -3.75
+    vertices: []
+  - id: box-007
+    kind: 0
+    minX: -18
+    minY: -9
+    maxX: -17
+    maxY: 9
+    vertices: []
+  - id: box-008
+    kind: 0
+    minX: 17
+    minY: -9
+    maxX: 18
+    maxY: 9
+    vertices: []
+  - id: box-009
+    kind: 0
+    minX: -18
+    minY: -10
+    maxX: 18
+    maxY: -9
+    vertices: []
+  - id: box_fcd863535d7c4db09772401d56cc8307
+    kind: 0
+    minX: -11.75
+    minY: -2.25
+    maxX: -7.75
+    maxY: -1.25
+    vertices: []
+  - id: box_d2b359ecec3041fbb6345cf0559731fc
+    kind: 0
+    minX: 7
+    minY: -7.5
+    maxX: 11
+    maxY: -6.5
+    vertices: []
+  - id: box_a68076a9922041b5a2816219f34e18f5
+    kind: 0
+    minX: 11.375
+    minY: -3.5
+    maxX: 17.125
+    maxY: -2.5
+    vertices: []
+  physicalBoxes:
+  - id: prop_02d10fdae0114d8ebc42da3a3417c20c
+    center: {x: -4.5, y: 1.25}
+    size: {x: 1.5, y: 1.5}
+    mass: 2.25
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: prop_caf42508e25a4dc29be3107fd3885263
+    center: {x: 2.25, y: 3.75}
+    size: {x: 1.5, y: 1.5}
+    mass: 2.25
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  - id: prop_1e3d13f299f44475b0810e27a92a090a
+    center: {x: 7, y: 0.75}
+    size: {x: 1.5, y: 1.5}
+    mass: 2.25
+    playerPassThrough: 0
+    connector: 0
+    connectorSpeedLoss: 0.15
+    glyph: 
+    scoreSlot: 0
+    scoreDigit: 0
+    releaseSpeed: 0
+  ropes:
+  - id: rope_4bdc0f3ee766406c8017dac3ec6c7bef
+    boxId: prop_02d10fdae0114d8ebc42da3a3417c20c
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: -4.5, y: 10}
+    localAnchor: {x: 0, y: 0}
+    length: 8.75
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: rope_22b88804d1f44b29b1558e4432d08f94
+    boxId: prop_caf42508e25a4dc29be3107fd3885263
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: 2.25, y: 10}
+    localAnchor: {x: 0, y: 0}
+    length: 6.25
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  - id: rope_2f376339c75b48dcb730ebd516de3fee
+    boxId: prop_1e3d13f299f44475b0810e27a92a090a
+    graph: 1
+    sourceBoxId: 
+    sourceLocalAnchor: {x: 0, y: 0}
+    anchor: {x: 7, y: 10}
+    localAnchor: {x: 0, y: 0.75}
+    length: 8.5
+    breakable: 0
+    breakForce: 0
+    mode: 1
+    connectorPosition: 0
+    connectorSize: 0
+    connectorSpeedLoss: 0
+  theme: 2
+  mapTheme:
+    mode: 2
+    preset: 3
+    gradientTop: {r: 0.27667996, g: 0.34542868, b: 0.6226082, a: 1}
+    gradientBottom: {r: 0.8278697, g: 0.9062316, b: 0.94547164, a: 1}
+    terrain: {r: 0.63402736, g: 0.7831339, b: 0.88089913, a: 1}
+    prop: {r: 0.88089913, g: 0.79884005, b: 0.59283674, a: 1}
+    highlight: {r: 0.5997689, g: 0.94547164, b: 0.08121467, a: 1}
+    separateMote: 1
+    mote: {r: 1, g: 1, b: 1, a: 1}
+    gradientCurve: 1
+  light: {x: 0, y: 25}
+  ceiling: 1
+  shadow: 0.65
+  rewardMap: 0
+  steles: []
+  loserStand: {x: -13.5, y: -9}
+  reward:
+    lightHeight: 29
+    lightOffsetX: 0
+    depthDarken: 0.3
+    litRiseSeconds: 0.38
+    litFallSeconds: 0.2
+    silhouetteSeconds: 0.25
+    leanDegrees: 5
+    breath: 0.025
+    riseOrder: 0
+    loserDropAt: 0.32
+    loserDropSeconds: 0.34
+    riseAt: 0.76
+    riseStagger: 0.15
+    rumbleSeconds: 0.12
+    riseSeconds: 0.45
+    grindJitter: 0.08
+    grindShake: 0.05
+    impactShake: 0.35
+    energyRecedeSeconds: 0.3
+    lightOnDelay: 0.12
+  usage: 0
+  podiumBoxId: 
+  resultsStage:
+    podiumRumbleTick: 60
+    winnerDropTick: 110
+    loserDropTick: 115
+    fighterFallTicks: 22
+    fighterDropHeight: 19
+    signDropTick: 146
+    unlockTick: 192
+    signCenterX: 0
+    scoreBaselineY: -1.4
+    scoreHeight: 5.2
+    colonSpacing: 0.7
+    ropeTopY: 12.5
+    signDropHeight: 15
+    signDropSpeed: 30
+    digitMass: 6
+    dotMass: 0.05
+    dotRopeSlack: 1.25
+  resultGlyphs: {fileID: 0}
