@@ -81,7 +81,7 @@ MonoBehaviour:
     - text: "\uB354 \uBE68\uB9AC \uCEE4\uC9C4\uB2E4"
       polarity: 1
     icon: 2
-    activation: 0
+    activation: 1
     iconSprite: {fileID: 0}
     placeholder: 0
   - cardId: 1005
@@ -120,7 +120,7 @@ MonoBehaviour:
     - text: "\uB6AB\uB9AC\uB294 \uD3ED \uC99D\uAC00"
       polarity: 1
     icon: 2
-    activation: 0
+    activation: 1
     iconSprite: {fileID: 0}
     placeholder: 0
   - cardId: 1008
@@ -169,6 +169,6 @@ MonoBehaviour:
     - text: "\uB354 \uBE60\uB974\uACE0 \uBA40\uB9AC"
       polarity: 1
     icon: 1
-    activation: 0
+    activation: 1
     iconSprite: {fileID: 0}
     placeholder: 0
