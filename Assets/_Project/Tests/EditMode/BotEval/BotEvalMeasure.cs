@@ -51,6 +51,8 @@ namespace Knockbox.Tests.EditMode.BotEval
         static (IList<string> maps, uint seed, Style[] styles) Set(string which) =>
             which == "dev" ? (BotEvalHarness.DevMaps(), 1u, BotEvalHarness.DevStyles) : (BotEvalHarness.HeldOutMaps(), 1000u, BotEvalHarness.HeldOutStyles);
 
+        static string ShortName(string name) => name.StartsWith("gen:", StringComparison.Ordinal) ? name : Path.GetFileNameWithoutExtension(name);
+
         static Style[] StylesArg(string[] a, int index, Style[] fallback) =>
             a.Length > index ? a[index].Split(',').Select(x => (Style)Enum.Parse(typeof(Style), x)).ToArray() : fallback;
 
@@ -99,9 +101,106 @@ namespace Knockbox.Tests.EditMode.BotEval
                     sb.AppendLine($"{x} vs {y} ({a[7]}): {r}");
                     break;
                 }
+                case "reach":
+                {
+                    // 도달: 가만히 선 상대에게 닿는지(맵 × 난이도 × 양쪽 시작). reach on|off 틱 — off는 조합 동작 간선을 끈다(SkillMask 0).
+                    bool on = a[1] == "on";
+                    int ticks = int.Parse(a[2]);
+                    var maps = BotEvalHarness.DevMaps().Concat(BotEvalHarness.HeldOutMaps()).Concat(BotEvalHarness.NewMaps()).ToList();
+                    var misses = new List<string>();
+                    foreach (var difficulty in new[] { BotDifficulty.Easy, BotDifficulty.Normal, BotDifficulty.Hard })
+                    {
+                        int ok = 0, total = 0, skills = 0, fails = 0, aborts = 0;
+                        long sumTicks = 0;
+                        foreach (var name in maps)
+                            for (int side = 0; side < 2; side++)
+                            {
+                                Knockbox.Simulation.SimWorld world = null;
+                                var bot = new PracticeBot(() => world, side, 31u + (uint)total) { Difficulty = difficulty };
+                                if (!on)
+                                {
+                                    var pr = bot.Profile;
+                                    pr.SkillMask = 0;
+                                    bot.Profile = pr;
+                                }
+                                bot.Reset();
+                                world = TestWorlds.Create(Knockbox.Simulation.MatchPhase.Fighting, 5u, BotEvalHarness.Config, BotEvalHarness.Fresh(name));
+                                int reached = -1;
+                                for (int t = 0; t < ticks && reached < 0; t++)
+                                {
+                                    var input = bot.Poll(world.State.Tick);
+                                    if (side == 0) world.Step(input, default);
+                                    else world.Step(default, input);
+                                    var d = world.State.Fighter1.Position - world.State.Fighter0.Position;
+                                    if (Math.Abs(d.X) < 2.5f && Math.Abs(d.Y) < 1.2f) reached = t;
+                                }
+                                total++;
+                                skills += bot.Stats.Skills;
+                                fails += bot.Stats.SkillFails;
+                                aborts += bot.Stats.SkillAborts;
+                                if (reached >= 0) { ok++; sumTicks += reached; }
+                                else misses.Add($"{difficulty}/{ShortName(name)}/side{side}");
+                            }
+                        sb.AppendLine($"{difficulty}: reached {ok}/{total}, mean tick {(ok > 0 ? sumTicks / ok : -1)}, skills {skills} fails {fails} aborts {aborts}");
+                    }
+                    sb.AppendLine("misses: " + string.Join(", ", misses));
+                    break;
+                }
+                case "tee":
+                {
+                    // 색 맵 2의 T자 발판(2026-12-08 사용자 보고): 봇은 아래 발판, 상대는 T 위에 가만히. tee on|off 틱
+                    bool on = a[1] == "on";
+                    int ticks = int.Parse(a[2]);
+                    var cfg = BotEvalHarness.Config;
+                    float half = cfg.HalfBody;
+                    foreach (var difficulty in new[] { BotDifficulty.Easy, BotDifficulty.Normal, BotDifficulty.Hard })
+                        foreach (float botX in new[] { -6f, -8.5f, 6f, 8.5f })
+                        {
+                            var arena = BotEvalHarness.Fresh("Assets/_Project/Data/Maps/Map_Color_2.asset");
+                            var world = TestWorlds.CreateAt(new Knockbox.Simulation.Vec2(botX > 0f ? -2f : 2f, 4f + half), new Knockbox.Simulation.Vec2(botX, -5f + half), cfg, arena);
+                            var w = world;
+                            var bot = new PracticeBot(() => w, 1, 9u) { Difficulty = difficulty };
+                            if (!on)
+                            {
+                                var pr = bot.Profile;
+                                pr.SkillMask = 0;
+                                bot.Profile = pr;
+                            }
+                            bot.Reset();
+                            int reached = -1;
+                            for (int t = 0; t < ticks && reached < 0; t++)
+                            {
+                                world.Step(default, bot.Poll(world.State.Tick));
+                                var me = world.State.Fighter1;
+                                if (me.Position.Y > 4f && me.Grounded) reached = t;
+                            }
+                            var st = bot.Stats;
+                            sb.AppendLine($"{difficulty} bot x {botX}: on top at tick {reached}, skills {st.Skills} fails {st.SkillFails} aborts {st.SkillAborts}, end ({world.State.Fighter1.Position.X:0.0},{world.State.Fighter1.Position.Y:0.0})");
+                        }
+                    break;
+                }
+                case "skilltime":
+                {
+                    // 맵마다 조합 동작 찾기를 다 하는 데 드는 몸 시뮬레이션 틱·시간·간선 수.
+                    foreach (var name in BotEvalHarness.DevMaps().Concat(BotEvalHarness.HeldOutMaps()).Concat(BotEvalHarness.NewMaps()))
+                    {
+                        var arena = BotEvalHarness.Fresh(name);
+                        var world = TestWorlds.Create(Knockbox.Simulation.MatchPhase.Fighting, 5u, BotEvalHarness.Config, arena);
+                        var nav = new BotNavGrid();
+                        nav.Bind(arena, BotEvalHarness.Config, true);
+                        while (!nav.Ready) nav.Step(1000);
+                        nav.SetTemplate(world.State.Fighter0);
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        int polls = 0;
+                        while (nav.SkillQueued > 0 && polls < 100000) { nav.StepSkills(250f); polls++; }
+                        sw.Stop();
+                        sb.AppendLine($"{ShortName(name),-16} boxes {arena.BoxCount} sims {nav.SkillSims} ticks {nav.SkillSimTicks} edges {nav.SkillEdges} polls {polls} total {sw.Elapsed.TotalMilliseconds:0} ms, {sw.Elapsed.TotalMilliseconds * 1000 / Math.Max(1, nav.SkillSimTicks):0.0} us/tick");
+                    }
+                    break;
+                }
                 case "cost":
                 {
-                    var bot = C(a[1], a[2], "None");
+                    var bot = C(a[1], a[2], a.Length > 5 ? a[5] : "None");
                     var (maps, seed, _) = Set(a[3]);
                     int ticks = int.Parse(a[4]);
                     var ms = new List<double>();
@@ -137,7 +236,7 @@ namespace Knockbox.Tests.EditMode.BotEval
                 case "spikes":
                 {
                     // 가장 느린 Poll 30개와 그 틱에 돌린 사본 틱·던지기/파편 앞 수 읽기·묶음 수.
-                    var bot = C(a[1], a[2], "None");
+                    var bot = C(a[1], a[2], a.Length > 5 ? a[5] : "None");
                     var (maps, seed, _) = Set(a[3]);
                     int ticks = int.Parse(a[4]);
                     var rows = new List<(double ms, string what)>();

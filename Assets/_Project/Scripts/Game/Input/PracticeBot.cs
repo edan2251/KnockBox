@@ -78,6 +78,8 @@ namespace Knockbox.Game
         public float Memory;
         /// <summary>결과 기억이 새 결과로 바뀌는 비율.</summary>
         public float MemoryRate;
+        /// <summary>길찾기에 쓰는 조합 동작 묶음(BotMoveSkills.HopMask·WallMask·LungeMask). 쉬움은 점프·벽 오르기만, 보통·어려움은 공중 박치기까지.</summary>
+        public int SkillMask;
 
         public static BotProfile For(BotDifficulty difficulty)
         {
@@ -90,7 +92,7 @@ namespace Knockbox.Game
                         Temperature = 4f, Risk = .8f, AimError = 4, Lead = 0f, MaxStage = 2, Catch = .15f, Switch = .1f, Aggression = .35f, Punish = .2f, PriorWeight = 20f,
                         AimThrows = false, ThrowWaitMin = 24, ThrowWaitMax = 42, Navigate = false, StanceTicks = 30,
                         Fragments = .3f, ShotWaitMin = 30, ShotWaitMax = 60, Dodge = .1f, BreakWalls = false, LookaheadThrows = 0, LookaheadShots = 0,
-                        Adapt = .3f, LearnRate = .05f, Memory = .3f, MemoryRate = .05f,
+                        Adapt = .3f, LearnRate = .05f, Memory = .3f, MemoryRate = .05f, SkillMask = BotMoveSkills.HopMask | BotMoveSkills.WallMask,
                     };
                 case BotDifficulty.Hard:
                     return new BotProfile
@@ -99,7 +101,7 @@ namespace Knockbox.Game
                         Temperature = .5f, Risk = 1.1f, AimError = 1, Lead = 1f, MaxStage = 3, Catch = .85f, Switch = .85f, Aggression = .8f, Punish = .9f, PriorWeight = 20f,
                         AimThrows = true, ThrowWaitMin = 6, ThrowWaitMax = 14, Navigate = true, StanceTicks = 70,
                         Fragments = .8f, ShotWaitMin = 6, ShotWaitMax = 16, Dodge = .8f, BreakWalls = true, LookaheadThrows = 5, LookaheadShots = 7,
-                        Adapt = 1f, LearnRate = .15f, Memory = 1f, MemoryRate = .2f,
+                        Adapt = 1f, LearnRate = .15f, Memory = 1f, MemoryRate = .2f, SkillMask = BotMoveSkills.AllMasks,
                     };
                 default:
                     return new BotProfile
@@ -108,7 +110,7 @@ namespace Knockbox.Game
                         Temperature = 1.6f, Risk = 1f, AimError = 2, Lead = .5f, MaxStage = 3, Catch = .5f, Switch = .45f, Aggression = .6f, Punish = .55f, PriorWeight = 20f,
                         AimThrows = true, ThrowWaitMin = 12, ThrowWaitMax = 26, Navigate = true, StanceTicks = 50,
                         Fragments = .55f, ShotWaitMin = 14, ShotWaitMax = 32, Dodge = .45f, BreakWalls = true, LookaheadThrows = 2, LookaheadShots = 3,
-                        Adapt = .7f, LearnRate = .1f, Memory = .7f, MemoryRate = .12f,
+                        Adapt = .7f, LearnRate = .1f, Memory = .7f, MemoryRate = .12f, SkillMask = BotMoveSkills.AllMasks,
                     };
             }
         }
@@ -137,6 +139,8 @@ namespace Knockbox.Game
         public int NavTicks;
         /// <summary>길이 줄지 않아 금지한 길찾기 간선 묶음 수.</summary>
         public int NavBans;
+        /// <summary>조합 동작 간선을 실행한 횟수, 출발 자리에서 확인이 되지 않아 금지한 횟수, 실행 중 끊긴 횟수.</summary>
+        public int Skills, SkillFails, SkillAborts;
     }
 
     /// <summary>
@@ -149,7 +153,7 @@ namespace Knockbox.Game
     /// 상대가 하던 충전·자세를 이어 할 때는 배운 떼는·푸는 틱과 그 흩어짐으로 몇 갈래(앞·뒤로 어긋난 시점)를 함께 본다.
     /// 사본 틱 예산을 틱마다 나눠 써 프레임 튐을 막고, 다 못 보면 본 만큼으로 고른다.
     /// 결과 기억(<see cref="BotOutcomeMemory"/>): 한 행동의 실제 결과와 예측의 차이를 행동 × 상황에 쌓아 다음 판단을 고친다. 던지기·파편 피해와 명중률도 배운다.
-    /// 실행: 고른 행동을 사본에서 쓴 것과 같은 입력 규칙으로 푼다. 길찾기 격자(<see cref="BotNavGrid"/>)로 발판·구덩이·부서진 지형을 돌아간다.
+    /// 실행: 고른 행동을 사본에서 쓴 것과 같은 입력 규칙으로 푼다. 길찾기 격자(<see cref="BotNavGrid"/>)로 발판·구덩이·부서진 지형을 돌아가고, 걷기·점프로 안 되는 곳은 미리 돌려 본 조합 동작(<see cref="BotMoveSkills"/>: 대각선 이단 점프, 벽 오르기 → 벽 점프, 공중 박치기 → 이단 점프)으로 오른다.
     /// 반사: 미리 못 본 박치기 받기, 날아오는 파편 피하기, 충전 중 상대 자세 보고 바꾸기, 막히면 벽 뚫기. 잡으면 던질 방향을 사본으로 돌려 본다.
     /// 난이도(<see cref="BotDifficulty"/>)는 <see cref="BotProfile"/>의 숫자만 바꾼다. 같은 시드·같은 상황이면 같은 입력을 낸다.
     /// 상대 모델·결과 기억은 연습 세션 동안 Reset·맵 바꾸기·재대전을 넘어 이어지고, 새 세션에서 지운다(<see cref="ForgetHabits"/>).
@@ -172,6 +176,11 @@ namespace Knockbox.Game
         }
 
         const int History = 64;
+        /// <summary>
+        /// 한 틱에 조합 동작 찾기에 쓰는 시간 추정(µs, BotNavGrid.SkillTickCost로 몸 시뮬레이션 틱 수로 바꾼다, 2026-12-08).
+        /// 길을 못 찾은 목표가 있으면 많이(그 목표 쪽 출발 칸부터), 아니면 조금씩만 돌려 평소 프레임 비용을 지킨다.
+        /// </summary>
+        const float SkillMicrosDemand = 250f, SkillMicrosIdle = 40f;
 
         readonly Func<SimWorld> world;
         readonly int fighter;
@@ -290,12 +299,15 @@ namespace Knockbox.Game
             var me = w.State.GetFighter(fighter);
             Record(now, w.State.GetFighter(1 - fighter), me);
             nav.Bind(w.Arena, w.Config, true);
+            nav.SkillMask = profile.SkillMask;
+            nav.SetTemplate(me);
             NoteEvents(w);
             ObserveOpponent();
             TrackOutcomes(w, me);
             Search(w);
             last = Decide(w, me);
             nav.Step(3);
+            nav.StepSkills(nav.SkillDemand ? SkillMicrosDemand : SkillMicrosIdle);
             return last;
         }
 

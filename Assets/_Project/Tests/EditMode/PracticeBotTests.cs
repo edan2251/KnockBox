@@ -422,6 +422,60 @@ namespace Knockbox.Tests.EditMode
             Assert.Less(reached, 360, report);
         }
 
+        /// <summary>
+        /// 처마가 있는 T자 발판 위에 가만히 선 상대와 아래 발판의 봇(2026-12-08 사용자 보고, 색 맵 2와 같은 높이: 발판 위 9칸, T 기둥이 처마 밑을 막음).
+        /// 곧게 오르는 점프·이단 점프로는 처마 밑에 머리를 박거나 기둥 위에 멈춘다(이전 봇은 기둥 위에서 영영 대치).
+        /// 봇은 조합 동작(기둥 위에서 대각선 점프 + 이단 점프, 공중 박치기 + 이단 점프 등)을 길찾기 간선으로 찾아 T 위에 오른다. 양쪽 시작을 본다.
+        /// </summary>
+        [TestCase(BotDifficulty.Easy, false)]
+        [TestCase(BotDifficulty.Normal, false)]
+        [TestCase(BotDifficulty.Hard, false)]
+        [TestCase(BotDifficulty.Hard, true)]
+        public void TeePlatform_BotCombinesMovesToReachOpponentOnTop(BotDifficulty difficulty, bool mirrored)
+        {
+            var config = MainConfig();
+            var arena = TestWorlds.Grid("Tee", @"
+                ################################
+                #..............................#
+                #..............................#
+                #..............................#
+                #..........##########..........#
+                #..............##..............#
+                #..............##..............#
+                #..............##..............#
+                #..............##..............#
+                #...#......................#...#
+                #...#......................#...#
+                #...#......................#...#
+                #...#......................#...#
+                #...#######..........#######...#
+                #..............................#
+                #..............................#
+                #..1........................2..#
+                ################################");
+            arena = TerrainDestruction.PrepareArena(arena, config);
+            float half = config.HalfBody, side = mirrored ? -1f : 1f;
+            var opponent = new Vec2(side * 2.5f, 5f + half);
+            var start = new Vec2(-side * 6.5f, -3f + half);
+            var world = TestWorlds.CreateAt(opponent, start, config, arena);
+            var w = world;
+            var bot = Bot(() => w, 1, 5u, difficulty);
+            int reached = -1;
+            for (int t = 0; t < 600 && reached < 0; t++)
+            {
+                world.Step(default, bot.Poll(world.State.Tick));
+                var me = world.State.Fighter1;
+                if (me.Grounded && me.Position.Y > 5f) reached = t;
+            }
+            var stats = bot.Stats;
+            var end = world.State.Fighter1.Position;
+            string report = $"[Knockbox][PracticeBot] T자 발판({difficulty}, {(mirrored ? "오른쪽" : "왼쪽")} 시작): T 위에 선 틱 {reached}, 조합 동작 {stats.Skills}회(확인 실패 {stats.SkillFails}, 끊김 {stats.SkillAborts}), 끝 위치 ({end.X:0.0},{end.Y:0.0})";
+            TestContext.WriteLine(report);
+            UnityEngine.Debug.Log(report);
+            Assert.GreaterOrEqual(reached, 0, report);
+            Assert.Greater(stats.Skills, 0, report);
+        }
+
         // 상대 모델·결과 기억 ------------------------------------------------------
 
         /// <summary>

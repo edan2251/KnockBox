@@ -59,6 +59,15 @@ namespace Knockbox.Game
         float progressX;
         // 지금 실행 중인 행동의 입력 규칙(탐색 사본과 같은 규칙).
         Drive drive;
+        // 조합 동작 간선 실행: 출발 칸에서 확인한 뒤 끝날(내려설) 때까지 그 동작의 입력을 낸다.
+        bool skillActive;
+        byte skillProg = BotMoveSkills.None;
+        BotMoveSkills.Run skillRun;
+        int skillWait, skillFrom = -1, skillTo = -1;
+        FighterState skillFar;
+        readonly SimEventBuffer skillEvents = new SimEventBuffer(64);
+        /// <summary>출발 칸에서 확인이 되지 않으면 이만큼 기다린 뒤 그 간선을 금지한다.</summary>
+        const int SkillWaitTicks = 40;
 
         void ResetAct()
         {
@@ -75,6 +84,10 @@ namespace Knockbox.Game
             candidateCount = candidateNext = 0;
             ResetFragments();
             progressTick = noProgress = 0;
+            skillActive = false;
+            skillProg = BotMoveSkills.None;
+            skillWait = 0;
+            skillFrom = skillTo = -1;
         }
 
         void ResetFragments()
@@ -104,6 +117,8 @@ namespace Knockbox.Game
 
             if (!Controllable(me) || me.HitstopTicks > 0 && me.Action != ActionState.Holding)
             {
+                if (skillActive)
+                    AbortSkill();
                 if (!Controllable(me))
                     EndPlan();
                 jumpHold = 0;
@@ -151,6 +166,13 @@ namespace Knockbox.Game
             {
                 jumpHold = 10;
                 stats.Dodges++;
+            }
+            // 조합 동작 실행 중: 반사로 다른 행동(자세·피하기 등)을 시작했거나 몸이 끊겼으면 그만두고, 아니면 동작이 끝날 때까지 그 입력을 낸다.
+            if (skillActive)
+            {
+                var skillInput = StepSkill(w, me);
+                if (skillActive)
+                    return Out(skillInput);
             }
             // 길이 막혀 한동안 나아가지 못했고 앞이 경기장 끝이 아닌 벽이면 3단 박치기로 뚫는다.
             // 앞을 막은 것이 상자(움직이는 구조물)면 난이도와 상관없이 낼 수 있는 가장 센 박치기로 밀어낸다(상자 요새에 갇히지 않게).
@@ -737,13 +759,14 @@ namespace Knockbox.Game
         public bool UseSearch = true;
 
         /// <summary>조정·검사용 상태 한 줄(계획, 길찾기 경유 칸).</summary>
-        public string DebugState => $"plan {plan} nav {navHas} wp ({navWaypoint.X:0.0},{navWaypoint.Y:0.0}) ready {nav.Ready}";
+        public string DebugState => $"plan {plan} nav {navHas} wp ({navWaypoint.X:0.0},{navWaypoint.Y:0.0}) ready {nav.Ready} skill {nav.LastSkill}/{skillActive}/{skillWait} edges {nav.SkillEdges} q {nav.SkillQueued}";
 
         Vector2 Steer(SimWorld w, in FighterState me, Vec2 target, Vector2 delta, out bool detour)
         {
             detour = false;
             var arena = w.Arena;
-            if (Mathf.Abs(delta.y) < 1.5f && LineClear(arena, me.Position, target))
+            // 곧장 가기: 높이가 비슷하고 가는 길이 트였으며 사이에 바닥이 이어진다(구덩이 너머의 상대는 길찾기로, 2026-12-08 섬 맵).
+            if (Mathf.Abs(delta.y) < 1.5f && LineClear(arena, me.Position, target) && nav.FloorBetween(me.Position, target))
             {
                 navHas = false;
                 detourX = float.NaN;
@@ -775,6 +798,9 @@ namespace Knockbox.Game
                 {
                     detour = true;
                     stats.NavTicks++;
+                    if (nav.LastSkill != BotMoveSkills.None)
+                        return LaunchSkill(w, me);
+                    skillWait = 0;
                     float dx = navWaypoint.X - me.Position.X, dy = navWaypoint.Y - me.Position.Y;
                     // 뛰어오르는 간선(격자는 출발 칸 기둥으로 곧게 오른 뒤 옆으로 간다고 본다): 머리 위가 막혔으면 출발 칸 기둥으로 먼저 걷고,
                     // 트였지만 경유 칸까지 곧은 길이 막혔으면 곧게 오른다(천장 모서리 밑에서 옆으로 뛰어 머리를 박지 않게, 2026-12-07 우물).
@@ -797,9 +823,91 @@ namespace Knockbox.Game
         }
 
 
+        /// <summary>
+        /// 첫 간선이 조합 동작인 길: 출발 칸 가운데로 걸어가 멈추고, 지금 몸 그대로 그 동작을 돌려 봐서 도착 칸(같은 줄 ±1칸)에 내려서면 시작한다.
+        /// 확인이 SkillWaitTicks 동안 되지 않으면(밀림·남은 속도·버튼) 그 간선을 금지하고 다시 찾는다.
+        /// </summary>
+        Vector2 LaunchSkill(SimWorld w, in FighterState me)
+        {
+            int from = nav.LastStart, to = nav.LastNext;
+            byte prog = nav.LastSkill;
+            if (from != skillFrom || to != skillTo || prog != skillProg)
+            {
+                skillFrom = from;
+                skillTo = to;
+                skillProg = prog;
+                skillWait = 0;
+            }
+            var launch = nav.Center(from % nav.Columns, from / nav.Columns);
+            float dx = launch.X - me.Position.X;
+            if (Mathf.Abs(dx) > .4f || !me.Grounded || !me.InMovementState)
+                return new Vector2(dx, 0f);
+            if (++skillWait > SkillWaitTicks)
+            {
+                nav.Ban(from, to, newestTick + NavBanTicks);
+                stats.SkillFails++;
+                skillWait = 0;
+                navStart = -1;
+                return new Vector2(0f, 0f);
+            }
+            if ((prevButtons & (InputButtons.Jump | InputButtons.Charge | InputButtons.Grab)) != 0 || skillWait % 3 != 1)
+                return new Vector2(Mathf.Abs(dx) < .1f ? 0f : dx, 0f);
+            // 지금 몸으로 돌려 본다(상대는 멀리 둔다: 동작 시뮬레이션과 같은 조건).
+            skillFar = me;
+            skillFar.Position = new Vec2(1e4f, 1e4f);
+            var start = me;
+            start.PrevButtons = prevButtons;
+            var min = me.Position;
+            var max = me.Position;
+            int expected = nav.SkillTicks(from, to);
+            if (BotMoveSkills.Simulate(prog, start, skillFar, w.Config, w.Arena, skillEvents, out var landed, out _, ref min, ref max,
+                    expected < 0 ? BotMoveSkills.MaxTicks : Math.Min(BotMoveSkills.MaxTicks, expected + 20)))
+            {
+                int at = nav.StandBelow(landed.Position);
+                if (at >= 0 && at / nav.Columns == to / nav.Columns && Math.Abs(at % nav.Columns - to % nav.Columns) <= 1)
+                {
+                    skillActive = true;
+                    skillRun = default;
+                    skillWait = 0;
+                    stats.Skills++;
+                    return new Vector2(0f, 0f);
+                }
+            }
+            return new Vector2(Mathf.Abs(dx) < .1f ? 0f : dx, 0f);
+        }
+
+        /// <summary>실행 중인 조합 동작의 이번 틱 입력. 내려섰거나 끊겼으면 skillActive를 끈다(그때 돌려준 입력은 쓰지 않는다).</summary>
+        InputFrame StepSkill(SimWorld w, in FighterState me)
+        {
+            bool moving = me.InMovementState || me.Action == ActionState.Charge || me.Action == ActionState.Lunge;
+            bool reflex = plan == Plan.Charge || plan == Plan.Stance || plan == Plan.Grab || plan == Plan.Dodge;
+            if (!moving || reflex || skillRun.Tick >= BotMoveSkills.MaxTicks)
+            {
+                AbortSkill();
+                return default;
+            }
+            if (BotMoveSkills.Landed(skillRun, me))
+            {
+                skillActive = false;
+                navStart = -1;
+                return default;
+            }
+            return BotMoveSkills.Input(skillProg, ref skillRun, me, w.Config);
+        }
+
+        void AbortSkill()
+        {
+            skillActive = false;
+            navStart = -1;
+            stats.SkillAborts++;
+        }
+
         /// <summary>길찾기: moveX 쪽으로 걷고, 목표가 높거나 막히면 점프(이단 점프)·벽 오르기(벽 쪽 + W, 끝에서 모서리 오르기).</summary>
         InputFrame Move(SimWorld w, in FighterState me, Vector2 delta, int moveX, float rise)
         {
+            // 이번 틱에 확인한 조합 동작: 확인한 몸 그대로 첫 입력을 낸다(다음 틱부터는 Decide가 잇는다).
+            if (skillActive && skillRun.Tick == 0)
+                return BotMoveSkills.Input(skillProg, ref skillRun, me, w.Config);
             byte aim = Aim(delta, 0);
             if (!me.InMovementState)
                 return new InputFrame(0, 0, InputButtons.None, aim);

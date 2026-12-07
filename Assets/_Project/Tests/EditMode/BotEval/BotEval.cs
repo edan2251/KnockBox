@@ -26,6 +26,8 @@ namespace Knockbox.Tests.EditMode.BotEval
         NoFragments = 4,
         /// <summary>새 봇: 사본 값을 쓰지 않는다(상황 판단 점수 + 결과 기억만).</summary>
         NoSearch = 8,
+        /// <summary>새 봇: 조합 동작 간선을 쓰지 않는다(SkillMask 0).</summary>
+        NoSkills = 16,
     }
 
     public struct Contestant
@@ -108,6 +110,14 @@ namespace Knockbox.Tests.EditMode.BotEval
             return list;
         }
 
+        /// <summary>2026-12-06에 새로 들어온 맵 3개(경기 목록 밖, 봇 조정에 쓰지 않은 맵: 도달 측정용).</summary>
+        public static List<string> NewMaps() => new List<string>
+        {
+            "Assets/_Project/Data/Maps/Map_Color_2.asset",
+            "Assets/_Project/Data/Maps/Map_Color_3.asset",
+            "Assets/_Project/Data/Maps/Map_Test_1.asset",
+        };
+
         /// <summary>맵 이름(경로 또는 gen:시드)으로 새 맵 정의를 만든다.</summary>
         public static ArenaDef Fresh(string name) =>
             name.StartsWith("gen:", StringComparison.Ordinal) ? TerrainDestruction.PrepareArena(Generate(uint.Parse(name.Substring(4))), Config) : Load(name);
@@ -168,6 +178,7 @@ namespace Knockbox.Tests.EditMode.BotEval
             if ((off & Ablation.NoAdapt) != 0) p.Adapt = 0f;
             if ((off & Ablation.NoFragments) != 0) p.Fragments = 0f;
             if ((off & Ablation.NoMemory) != 0) p.Memory = 0f;
+            if ((off & Ablation.NoSkills) != 0) p.SkillMask = 0;
             if (PriorOverride >= 0f) p.PriorWeight = PriorOverride;
             return p;
         };
