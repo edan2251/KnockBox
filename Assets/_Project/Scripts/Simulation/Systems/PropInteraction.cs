@@ -242,7 +242,8 @@ namespace Knockbox.Simulation
                     continue;
                 // 파괴 조각(2026-11-26): 막 떼어 낸·손에서 던진 조각은 그 몸과 잠깐(맞기 대기 동안) 닿지 않는다.
                 // 뚫은 구멍 안에서 자기 잔해에 걸려 멈추지 않게. 파괴 조각 몸은 파괴 설정 맵에만 있어 기존 구조물·기록에는 영향이 없다.
-                if (arena.IsFragmentBody(i) && b.GetHitCooldown(index) > 0)
+                // 파편 채굴 카드를 가진 선수의 박치기는 조각을 통과한다(2026-12-08, TerrainDestruction.MinerLunge).
+                if (arena.IsFragmentBody(i) && (b.GetHitCooldown(index) > 0 || TerrainDestruction.MinerLunge(f, config)))
                     continue;
                 // 결과 공간 숫자 발판(2026-11-20)은 깎은 조각마다 따로 닿는다(같은 몸에 돌진·맞기는 한 틱에 한 번). 모양 없는 몸은 상자 하나 그대로다.
                 // 조각은 모두 몸 상자 안에 있으므로 몸 상자와 겹치지 않으면 어느 조각과도 겹치지 않는다. 멀리 있을 때 조각마다의 분리축 검사를 건너뛴다
@@ -421,7 +422,8 @@ namespace Knockbox.Simulation
             float knockback = SimMath.Max(p.HitKnockbackMin, speed * p.HitKnockbackScale);
             int combo = f.IsLaunched ? f.ComboHits : 0;
             float scaled = knockback * SimMath.Pow(c.ComboKnockbackDecay, combo);
-            f.Velocity = n * scaled;
+            // 거대화(2026-12-08): 구조물·상자·떨어진 파편에 맞아 날아가는 속도만 줄인다(경직은 원래 넉백으로 정한다).
+            f.Velocity = n * (scaled * Augments.KnockbackScale(f.Augments, config));
             f.Health = SimMath.Max(0, f.Health - damage);
             f.StunTicks = FighterCombat.HitstunFor(scaled, combo, c);
             f.ComboHits = combo + 1;

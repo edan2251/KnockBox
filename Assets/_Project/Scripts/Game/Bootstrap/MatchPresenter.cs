@@ -683,7 +683,7 @@ namespace Knockbox.Game
             Vector2 body1 = fighter1.transform.localPosition;
             var frontend = GetComponent<UI.FrontendController>();
             hud.Render(current, body0 + new Vector2(0f, FighterView.VisualLift), body1 + new Vector2(0f, FighterView.VisualLift),
-                world.Config.Match, world.Config.Combat.MaxHealth, dt);
+                world.Config.Match, Augments.MaxHealth(current.Fighter0.Augments, world.Config), Augments.MaxHealth(current.Fighter1.Augments, world.Config), dt);
             hud.SetFlow = !world.Config.Rules.LegacyMatch;
             hud.RenderAugments(body0 + new Vector2(0f, FighterView.VisualLift), body1 + new Vector2(0f, FighterView.VisualLift));
             if (labels != null && labels.gameObject.activeSelf)
@@ -1033,7 +1033,7 @@ namespace Knockbox.Game
                 bool matchPoint = setPoint && (rules.SetsToWinMatch <= 1 || m.GetSetScore(k) >= rules.SetsToWinMatch - 1);
                 if (matchPoint) tension = Mathf.Max(tension, .6f);
                 else if (roundPoint) tension = Mathf.Max(tension, .35f);
-                if (s.GetFighter(k).Health <= config.Combat.MaxHealth * .3f) tension = Mathf.Max(tension, .4f);
+                if (s.GetFighter(k).Health <= Augments.MaxHealth(s.GetFighter(k).Augments, config) * .3f) tension = Mathf.Max(tension, .4f);
             }
             return tension;
         }
@@ -1239,12 +1239,19 @@ namespace Knockbox.Game
             switch (e.Type)
             {
                 case SimEventType.Land:
+                {
                     // 먼지 원 2~4개(세게 떨어질수록 많이).
-                    dust.Burst(feet, e.Strength > 20f ? 4 : e.Strength > 10f ? 3 : 2, 1.5f + e.Strength * 0.05f, 0f);
+                    // 거대화(2026-12-08 카드 2단계): 쿵 — 먼지를 더 넓게, 센 착지는 화면을 살짝 더 흔들고 소리를 크게(표시 전용).
+                    int giant = e.Fighter == 0 || e.Fighter == 1
+                        ? Augments.CardStacks(runner.World.State.GetFighter(e.Fighter).Augments, CardCollectionRules.Giant, runner.World.Config) : 0;
+                    dust.Burst(feet, (e.Strength > 20f ? 4 : e.Strength > 10f ? 3 : 2) + giant, (1.5f + e.Strength * 0.05f) * (1f + .25f * giant), 0f);
                     if (e.Strength > 24f && cameraRig != null)
-                        cameraRig.AddTrauma(0.18f);
-                    sfxPlayer.Play(Sfx.Land, Mathf.Clamp01(0.4f + e.Strength / 40f));
+                        cameraRig.AddTrauma(0.18f + .06f * giant);
+                    else if (giant > 0 && e.Strength > 12f && cameraRig != null)
+                        cameraRig.AddTrauma(0.05f * giant);
+                    sfxPlayer.Play(Sfx.Land, Mathf.Clamp01(0.4f + e.Strength / 40f + .15f * giant));
                     break;
+                }
                 case SimEventType.Jump:
                     dust.Burst(feet, 2, 1.2f, 0f);
                     sfxPlayer.Play(Sfx.Jump);

@@ -1,6 +1,6 @@
 namespace Knockbox.Simulation
 {
-    /// <summary>CR-005: 2라운드 선승/5세트 선승. 카드는 획득 목록에만 쌓이며 능력 수정자는 전혀 없다.</summary>
+    /// <summary>CR-005: 2라운드 선승/5세트 선승. 카드는 획득 목록에 쌓인다. 시험 카드에는 능력이 없고, 파워업 카드(2026-12-08~) 효과는 보유 장수로 매번 계산한다(Augments).</summary>
     public static class CardCollectionRules
     {
         public const int FirstCardId = 1000;
@@ -21,20 +21,56 @@ namespace Knockbox.Simulation
         {
             public readonly string Name;
             public readonly AugmentRarity Rarity;
-            /// <summary>참이면 중복 가능(상한 없음), 거짓이면 중복 불가(가진 뒤로 후보에서 빠짐).</summary>
+            /// <summary>참이면 중복 가능, 거짓이면 중복 불가(가진 뒤로 후보에서 빠짐). 시험 카드 목록은 상한 없이 이것만 본다.</summary>
             public readonly bool Stackable;
+            /// <summary>파워업 카드의 선수당 최대 장수(2026-12-08). 시험 카드 목록(<see cref="Cards"/>)은 쓰지 않는다(0).</summary>
+            public readonly int MaxStacks;
+            /// <summary>파워업 카드의 번호(시험 카드 목록은 FirstCardId + 순서라 0).</summary>
+            public readonly int Id;
 
             public CardSpec(string name, AugmentRarity rarity, bool stackable)
             {
                 Name = name;
                 Rarity = rarity;
                 Stackable = stackable;
+                MaxStacks = 0;
+                Id = 0;
+            }
+
+            public CardSpec(int id, string name, AugmentRarity rarity, int maxStacks)
+            {
+                Id = id;
+                Name = name;
+                Rarity = rarity;
+                Stackable = maxStacks > 1;
+                MaxStacks = maxStacks;
             }
         }
 
+        // 파워업 카드 번호(2026-12-08). 1000~1002는 시험 카드라 비워 두고 1003부터 붙인다. 번호는 기록·체크섬에 남으므로 바꾸지 않는다.
+        public const int ShardMining = 1003, SwellingShard = 1004, SweepGrab = 1005, Meteor = 1006,
+            PierceThrow = 1007, Giant = 1008, ThrowBlink = 1009, LungeGrab = 1010;
+
         /// <summary>
-        /// 카드 뽑기 설정의 카드 목록(2026-12-05~). 순서가 카드 번호다(FirstCardId + 순서). 새 카드는 끝에 붙이고,
-        /// CardFaceCatalog에 같은 번호의 표시 데이터를 함께 더한다. 지금 세 장은 능력이 없는 시험 카드다.
+        /// 파워업 카드 8종(2026-12-08 카드 개발 1단계, MatchParams.PowerCards 설정의 카드 목록). 시험 카드 3장은 이 설정의 뽑기에서 빠진다.
+        /// 상한은 첫 빌드 기준 2장, 투척 점멸만 중복 불가(1장). 등급은 아직 정하지 않아 모두 일반(같은 확률)이다 — 나중에 등급·확률을 정한다.
+        /// 효과는 단계별로 붙인다(1단계: 거대화의 최대 체력만). 새 카드는 끝에 붙이고 CardFaceCatalog에 같은 번호의 표시 데이터를 더한다.
+        /// </summary>
+        public static CardSpec[] PowerCards => new[]
+        {
+            new CardSpec(ShardMining, "파편 채굴", AugmentRarity.Common, 2),
+            new CardSpec(SwellingShard, "팽창 파편", AugmentRarity.Common, 2),
+            new CardSpec(SweepGrab, "싹쓸이 잡기", AugmentRarity.Common, 2),
+            new CardSpec(Meteor, "유성화", AugmentRarity.Common, 2),
+            new CardSpec(PierceThrow, "관통 투척", AugmentRarity.Common, 2),
+            new CardSpec(Giant, "거대화", AugmentRarity.Common, 2),
+            new CardSpec(ThrowBlink, "투척 점멸", AugmentRarity.Common, 1),
+            new CardSpec(LungeGrab, "돌진 잡기", AugmentRarity.Common, 2),
+        };
+
+        /// <summary>
+        /// 카드 뽑기 설정의 시험 카드 목록(2026-12-05~). 순서가 카드 번호다(FirstCardId + 순서). 세 장 모두 능력이 없는 시험 카드이며,
+        /// 파워업 카드 설정(2026-12-08, <see cref="PowerCards"/>)에서는 쓰지 않는다. 그 전 기록 재현용이라 바꾸지 않는다.
         /// (시뮬레이션은 정적 변경 가능 상태를 두지 않으므로 부를 때마다 새 배열을 만든다.)
         /// </summary>
         public static CardSpec[] Cards => new[]
@@ -88,11 +124,16 @@ namespace Knockbox.Simulation
         /// 2026-12-05 모놀리스 개편(Main 기본): 경기 시작 선택(두 선수 1장씩, 선공 교대), 선수별 무작위 후보 3장(등급 가중치·중복 속성),
         /// 보유·선택 상한 5장, 카드 목록은 <see cref="Cards"/>. 그 전 기록은 거짓으로 재현한다.
         /// </param>
+        /// <param name="powerCards">
+        /// 2026-12-08 파워업 카드 8종(Main 기본): 카드 목록 <see cref="PowerCards"/>, 카드별 최대 장수 검사, 카드 효과 수치. cardDraft와 함께만 켠다.
+        /// 그 전 기록(시험 카드 3장 뽑기)은 거짓으로 재현한다.
+        /// </param>
         public static SimConfig Apply(SimConfig source, bool motion = true, bool cinematic = true, bool extendedIntro = true, bool longPickHold = true,
             bool resultsSpace = false, bool lobbySpace = false, bool vsIntro = true, bool lobbyExit = false,
-            int resultsCeremonyTicks = 0, int resultsPropReleaseTick = 0, bool cardDraft = false)
+            int resultsCeremonyTicks = 0, int resultsPropReleaseTick = 0, bool cardDraft = false, bool powerCards = false)
         {
             var match = source.Match;
+            var combat = source.Combat;
             if (resultsSpace || lobbySpace)
             {
                 match.ResultsSpace = resultsSpace;
@@ -141,12 +182,35 @@ namespace Knockbox.Simulation
                 match.OpeningPick = true;
                 match.MaxPicks = DraftMaxPicks;
             }
+            // 파워업 카드(2026-12-08)는 카드 뽑기 위에서만 켠다.
+            bool power = cardDraft && powerCards;
+            if (power)
+            {
+                match.PowerCards = true;
+                combat.PowerCards = PowerCardParams.Default;
+            }
             var rules = source.Rules;
             rules.LegacyMatch = false;
-            return new SimConfig(source.Movement, match, source.Combat, rules, cardDraft ? DraftCards() : new[]
+            return new SimConfig(source.Movement, match, combat, rules, power ? PowerCardDefs() : cardDraft ? DraftCards() : new[]
             {
                 Card(0, "한 방"), Card(1, "맷집"), Card(2, "멀리 던지기")
             });
+        }
+
+        /// <summary>파워업 카드의 판정 데이터: 카드 번호는 CardSpec.Id, 최대 장수는 MaxStacks(1이면 중복 불가).</summary>
+        static AugmentDef[] PowerCardDefs()
+        {
+            var cards = PowerCards;
+            var defs = new AugmentDef[cards.Length];
+            for (int i = 0; i < cards.Length; i++)
+            {
+                defs[i] = new AugmentDef
+                {
+                    Id = cards[i].Id, Name = cards[i].Name, Target = AugmentTarget.Common, Rarity = cards[i].Rarity,
+                    MaxStacks = cards[i].MaxStacks, Unique = cards[i].MaxStacks <= 1,
+                };
+            }
+            return defs;
         }
 
         static AugmentDef Card(int index, string name) => new AugmentDef

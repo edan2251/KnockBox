@@ -452,6 +452,11 @@ namespace Knockbox.Simulation
             events.Add(new SimEvent(s.Tick, SimEventType.TerrainBreak, index, p, dir, removed));
             bool chunks = role == RoleThrow;
             int spawned = 0;
+            // 파편 채굴(2026-12-08 카드 2단계, 같은 날 피드백 "파괴된 만큼"): 3단이 떼어 낸 칸마다(큰 것부터, 최대 MinedShards) 부스러기 대신 그 칸 모양 조각으로 남긴다.
+            // 한 비행의 파괴 기회는 한 번(SpendLaunch)이라 한 돌진에 한 번만이다.
+            int mine = role == RoleOpen && (index == 0 || index == 1) ? Augments.MinedShards(s.GetFighter(index).Augments, config) : 0;
+            int mineStacks = mine > 0 ? Augments.CardStacks(s.GetFighter(index).Augments, CardCollectionRules.ShardMining, config) : 0;
+            int minedOut = 0;
             var apex = p - dir * d.ApexBack;
             // 떼어 낼 칸을 먼저 모두 없애고 맵에 반영한 뒤 조각을 만든다(조각이 막 떨어진 이웃 칸과 겹친다고 보지 않게).
             foreach (int c in take) s.Terrain.SetCell(c, TerrainState.CellRemoved);
@@ -485,12 +490,59 @@ namespace Knockbox.Simulation
                     }
                     spawned++;
                 }
+                else if (mine > 0 && pickArea >= d.FragmentMinArea)
+                {
+                    // 채굴 조각: 칸 모양 그대로(조금 줄임). 밀어내는 기준점을 지형 안쪽 깊이 두어 박치기한 쪽(구멍 밖) 위로 튀어나온다.
+                    // 칸 자리(뚫린 구멍 안)에 두면 구멍에 끼어 멈춘 뒤 "구멍 안에서 멈춘 조각" 규칙으로 곧 부서졌다(2026-12-08 피드백).
+                    // 그래서 맞은 면 바로 바깥(박치기한 쪽)으로 옮겨서 만든다.
+                    var c0 = Centroid(sc.H, n);
+                    for (int i = 0; i < n; i++) sc.H[i] = c0 + (sc.H[i] - c0) * 0.92f;
+                    // 떼어 낸 칸이 카드 장수보다 적으면(얇은 벽을 한 칸만 패는 경우) 이 칸을 맞은 면을 따라 반으로 갈라 두 조각으로 남긴다.
+                    int left = 0;
+                    foreach (int q in take)
+                        if (CellAreaOf(arena, q, sc) >= d.FragmentMinArea) left++;
+                    int na = 0, nb = 0;
+                    if (mine >= 2 && minedOut + 1 + left < mineStacks && pickArea >= 2f * d.FragmentMinArea)
+                    {
+                        float cut = Vec2.Dot(side, c0);
+                        na = Cleanup(sc.E, Clip(sc.H, n, side, cut, sc.E));
+                        nb = Cleanup(sc.F, Clip(sc.H, n, side * -1f, -cut, sc.F));
+                    }
+                    if (na >= 3 && nb >= 3)
+                    {
+                        MoveOutside(sc.E, na, p, into, minedOut++);
+                        SpawnFragment(ref s, sc.E, na, p + into * 2f, Vec2.Zero, index, 0, config, arena, events, sc);
+                        MoveOutside(sc.F, nb, p, into, minedOut++);
+                        SpawnFragment(ref s, sc.F, nb, p + into * 2f, Vec2.Zero, index, 0, config, arena, events, sc);
+                        mine -= 2;
+                    }
+                    else
+                    {
+                        MoveOutside(sc.H, n, p, into, minedOut++);
+                        SpawnFragment(ref s, sc.H, n, p + into * 2f, Vec2.Zero, index, 0, config, arena, events, sc);
+                        mine--;
+                    }
+                }
                 else
                     Debris(ref s, sc.H, n, velocity, events);
             }
             Apply(s.Terrain, arena);
             opened = !TerrainCollision.OverlapsSolid(p + into * 0.3f, 0.12f, arena) && !TerrainCollision.OverlapsSolid(p + into * 0.7f, 0.12f, arena);
             return true;
+        }
+
+        /// <summary>
+        /// 채굴 조각을 맞은 면 바로 바깥으로 옮긴다: 조각에서 지형 쪽(into)으로 가장 깊은 점이 맞은 점 hit보다 0.1 바깥에 오게.
+        /// 옆 위치(맞은 면을 따라)는 칸 그대로이고, 두 번째 조각부터는 조금씩 더 바깥이다.
+        /// </summary>
+        static void MoveOutside(Vec2[] pts, int n, Vec2 hit, Vec2 into, int order)
+        {
+            float deepest = float.MinValue;
+            for (int i = 0; i < n; i++)
+                deepest = SimMath.Max(deepest, Vec2.Dot(into, pts[i] - hit));
+            var shift = into * -(deepest + 0.1f + 0.15f * order);
+            for (int i = 0; i < n; i++)
+                pts[i] += shift;
         }
 
         /// <summary>

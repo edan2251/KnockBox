@@ -53,6 +53,34 @@ namespace Knockbox.Tests.EditMode
         }
 
         [Test]
+        public void PowerCardFaces_CoverEveryPowerCard_WithUpgradeLinesExceptUnique()
+        {
+            var catalog = Catalog;
+            var combat = BrawlParams.Combat(CombatParams.Default, combinedAttackInput: true, revisedBalance: true);
+            var power = CardCollectionRules.Apply(new SimConfig(BrawlParams.Movement(MovementParams.Default), BrawlParams.Match(MatchParams.Default), combat, RuleSet.Brawl),
+                cardDraft: true, powerCards: true);
+            Assert.AreEqual(8, power.Augments.Length);
+            foreach (var card in power.Augments)
+            {
+                Assert.IsTrue(catalog.TryGet(card.Id, out var face), "표시 목록에 없는 파워업 카드: " + card.Id);
+                Assert.AreEqual(card.Name, face.title, "모놀리스 이름은 카드 이름과 같아야 함");
+                Assert.That(CardFaceCatalog.Validate(face), Is.Empty);
+                Assert.Greater(face.effects.Length, 0, card.Name + " 효과 줄");
+                // 중복 불가 카드(투척 점멸)는 다시 나오지 않으므로 강화 줄이 없다.
+                Assert.AreEqual(!card.Unique, (face.upgradeEffects?.Length ?? 0) > 0, card.Name + " 강화 줄");
+                Assert.IsTrue(Localization.Has(card.Name), card.Name + " 번역");
+            }
+            var bad = new CardFace { cardId = 1, title = "이름", description = "설명",
+                effects = new[] { new CardEffectLine { text = "효과" } },
+                upgradeEffects = new[] { new CardEffectLine { text = new string('가', CardFaceCatalog.LineMaxChars + 1) } } };
+            Assert.That(CardFaceCatalog.Validate(bad), Is.Not.Empty, "강화 줄도 줄당 글자 수 규칙");
+            Assert.AreSame(bad.effects, CardFaceCatalog.ShownEffects(bad, false));
+            Assert.AreSame(bad.upgradeEffects, CardFaceCatalog.ShownEffects(bad, true));
+            bad.upgradeEffects = null;
+            Assert.AreSame(bad.effects, CardFaceCatalog.ShownEffects(bad, true), "강화 줄이 없으면 효과 줄");
+        }
+
+        [Test]
         public void CardFaceRules_RejectLongLines_TooManyLines_AndUnmarkedPlaceholder()
         {
             var ok = new CardFace { cardId = 1, title = "이름", description = "임시 설명", placeholder = true,
@@ -703,6 +731,18 @@ namespace Knockbox.Tests.EditMode
                     for (int i = 0; i < face.effects.Length; i++)
                         Assert.That(view.Effect(i).preferredWidth * view.Effect(i).rectTransform.localScale.x,
                             Is.LessThanOrEqualTo(view.Effect(i).rectTransform.rect.width + .5f), face.title + " 효과 줄이 패널 폭을 넘음");
+                    // 이미 가진 카드(2026-12-08): 이름 뒤 " Ⅱ"와 2장 강화 줄. 넘치는 이름은 줄여서 폭 안에 든다.
+                    view.Bind(face, shapes, AugmentRarity.Common, true);
+                    StringAssert.EndsWith(CardFaceCatalog.UpgradeSuffix, view.Title.text);
+                    Assert.That(view.Title.preferredWidth * view.Title.rectTransform.localScale.x,
+                        Is.LessThanOrEqualTo(view.Title.rectTransform.rect.width + .5f), face.title + " Ⅱ 이름이 패널 폭을 넘음");
+                    var shown = CardFaceCatalog.ShownEffects(face, true);
+                    for (int i = 0; i < shown.Length; i++)
+                    {
+                        Assert.AreEqual(shown[i].text, view.Effect(i).text);
+                        Assert.That(view.Effect(i).preferredWidth * view.Effect(i).rectTransform.localScale.x,
+                            Is.LessThanOrEqualTo(view.Effect(i).rectTransform.rect.width + .5f), face.title + " 강화 줄이 패널 폭을 넘음");
+                    }
                 }
                 // 규칙 최대 길이의 줄도 줄여서 넘치지 않는다.
                 var longest = new CardFace { cardId = 1, title = new string('가', CardFaceCatalog.TitleMaxChars), description = "임시",

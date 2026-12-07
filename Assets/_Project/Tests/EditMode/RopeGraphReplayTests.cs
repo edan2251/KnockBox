@@ -157,7 +157,10 @@ namespace Knockbox.Tests.EditMode
             recordedMatch.CommonWeight = recordedMatch.RareWeight = recordedMatch.LegendaryWeight = 0;
             recordedMatch.OpeningPick = false;
             recordedMatch.MaxPicks = 4;
-            var recordedConfig = new SimConfig(c.Movement, recordedMatch, c.Combat, recordedRules, c.Augments);
+            // 2026-12-08 파워업 카드(카드 목록 1003~·최대 장수·카드 수치)도 CP5 기록 뒤의 설정이라 끄고, 카드 배열은 그 전 시험 카드 세 장으로 되돌린다.
+            recordedMatch.PowerCards = false;
+            var recordedCards = CardCollectionRules.Apply(c, cardDraft: true).Augments;
+            var recordedConfig = new SimConfig(c.Movement, recordedMatch, c.Combat, recordedRules, recordedCards);
             uint recordedChecksum = recordedConfig.ComputeChecksum();
             string actual=$"config={recordedChecksum:X8} broken={broken} t299={first[299]:X8} t599={first[599]:X8}";
             // 2026-11-14: 사용자 승인(4b)으로 카드 선택 확정 대기 PickHoldTicks 84→144틱. 설정 해시만 B1E12A79→D99CF165로 바뀌고 아래 물리 기준값은 그대로다.

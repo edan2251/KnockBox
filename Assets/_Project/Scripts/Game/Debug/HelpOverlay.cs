@@ -52,6 +52,7 @@ namespace Knockbox.Game
             "Holding: aim swings the opponent around you   new LEFT CLICK: swing and throw\n" +
             "Near a fallen fragment: LEFT CLICK picks it up, new LEFT CLICK throws it\n" +
             "Result: O ready / X menu (online: both ready)\n" +
+            "PRACTICE card pick: 1/2/3 next card on that monolith (SHIFT+1/2/3 previous)   4-6 rarity   7-9 pattern   0 pause pick timer\n" +
             "\n" +
             "F1 practice bot level (easy / normal / hard)   F3 hitbox overlay   F5 reset round   F6 P2 input   [ ] dummy behavior\n" +
             "F7 reduce shake   F8 sync test   F9 start/stop input recording   F10 replay last recording\n" +

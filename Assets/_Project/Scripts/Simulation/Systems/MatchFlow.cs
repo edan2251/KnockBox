@@ -44,9 +44,23 @@ namespace Knockbox.Simulation
             return 0;
         }
 
-        /// <summary>그 선수에게 후보로 나올 수 있는 카드인지: 카드 번호, 등급 가중치가 0보다 큼, 중복 불가 카드는 아직 갖지 않음.</summary>
+        /// <summary>
+        /// 그 선수에게 후보로 나올 수 있는 카드인지: 카드 번호, 등급 가중치가 0보다 큼, 그 선수가 더 가질 수 있음(<see cref="CanHoldMore"/>).
+        /// 상대의 보유 장수는 보지 않는다.
+        /// </summary>
         public static bool CanOffer(in AugmentDef card, in AugmentState held, in MatchParams match) =>
-            CardCollectionRules.IsCard(card.Id) && match.RarityWeight(card.Rarity) > 0 && !(card.Unique && held.Stacks(card.Id) > 0);
+            CardCollectionRules.IsCard(card.Id) && match.RarityWeight(card.Rarity) > 0 && CanHoldMore(card, held, match);
+
+        /// <summary>
+        /// 그 선수가 이 카드를 한 장 더 가질 수 있는지: 중복 불가 카드는 아직 갖지 않음, 파워업 카드 설정(2026-12-08)은 카드별 최대 장수 미만.
+        /// 그 전 설정(시험 카드)은 최대 장수를 보지 않는다(기록 재현).
+        /// </summary>
+        public static bool CanHoldMore(in AugmentDef card, in AugmentState held, in MatchParams match)
+        {
+            int stacks = held.Stacks(card.Id);
+            if (card.Unique && stacks > 0) return false;
+            return !match.PowerCards || stacks < card.MaxStacks;
+        }
 
         /// <summary>
         /// 카드 뽑기(2026-12-05): 남은 후보의 등급 가중치 합에서 한 장씩 뽑아 빼기를 OfferCount번(후보가 모자라면 그만큼만).
@@ -129,6 +143,8 @@ namespace Knockbox.Simulation
             m.Picker = -1;
             m.PickedAt = -1;
             m.SetPhase(MatchPhase.Countdown);
+            // 경기 시작 선택은 선수를 새로 만들지 않고 바로 1라운드로 가므로, 고른 카드의 최대 체력(거대화)을 여기서 맞춘다(2026-12-08).
+            SimState.ResetCardHealth(ref s, config);
         }
 
         /// <summary>

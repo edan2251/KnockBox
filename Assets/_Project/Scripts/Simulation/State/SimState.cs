@@ -190,12 +190,25 @@ namespace Knockbox.Simulation
             state.Fighter1 = CreateFighter(config, arena, center1, center1.X < center0.X ? 1 : -1, 1);
             KeepMatchPart(ref state.Fighter0, keep0);
             KeepMatchPart(ref state.Fighter1, keep1);
+            ResetCardHealth(ref state, config);
             state.Match.Round++;
             state.Match.RoundWinner = -1;
             state.Match.SetPhase(MatchPhase.Countdown);
             state.Projectiles = default;
             PropPhysics.Init(ref state.Props, arena, config);
             state.Terrain = TerrainDestruction.Init(arena);
+        }
+
+        /// <summary>
+        /// 파워업 카드 설정(2026-12-08): 두 선수의 체력을 보유 카드로 정한 최대 체력(거대화)으로 맞춘다. 라운드 시작, 새 경기의 카드 초기화,
+        /// 경기 시작 선택이 끝날 때 부른다. 그 전 설정은 아무것도 바꾸지 않는다(기록 재현).
+        /// </summary>
+        public static void ResetCardHealth(ref SimState state, SimConfig config)
+        {
+            if (!config.Match.PowerCards)
+                return;
+            state.Fighter0.Health = Augments.MaxHealth(state.Fighter0.Augments, config);
+            state.Fighter1.Health = Augments.MaxHealth(state.Fighter1.Augments, config);
         }
 
         /// <summary>파이터 상태 중 경기 끝까지 유지하는 부분(증강·카드). 라운드 시작 초기화에서 되살린다.</summary>
@@ -232,6 +245,7 @@ namespace Knockbox.Simulation
             // 경기 부분을 시작 값으로(StartNextRound가 되살린 증강을 지운다).
             state.Fighter0.Augments = default;
             state.Fighter1.Augments = default;
+            ResetCardHealth(ref state, config);
             state.Match.OpeningLeft = 0;
             if (config.Match.OpeningPick)
                 MatchFlow.BeginOpening(ref state, config, state.Tick, null);

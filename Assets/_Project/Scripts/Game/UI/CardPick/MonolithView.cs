@@ -986,21 +986,25 @@ namespace Knockbox.Game.UI
             return t1 > t0;
         }
 
-        /// <summary>카드 데이터로 표면을 채운다. 줄 수·글자 수는 CardFaceCatalog 규칙이 보장하고, 폭을 넘는 줄은 줄여서 넘치지 않게 한다.</summary>
-        public void Bind(in CardFace card, ShapeLibrary shapes, AugmentRarity cardRarity = AugmentRarity.Common)
+        /// <summary>
+        /// 카드 데이터로 표면을 채운다. 줄 수·글자 수는 CardFaceCatalog 규칙이 보장하고, 폭을 넘는 줄은 줄여서 넘치지 않게 한다.
+        /// upgrade(고르는 선수가 이미 가진 카드, 2026-12-08)면 이름 뒤에 " Ⅱ"를 붙이고 효과 줄 대신 2장 강화 줄을 보여 준다.
+        /// </summary>
+        public void Bind(in CardFace card, ShapeLibrary shapes, AugmentRarity cardRarity = AugmentRarity.Common, bool upgrade = false)
         {
             rarity = cardRarity;
             activation = card.activation;
-            title.text = Knockbox.Game.UI.Localization.T(card.title);
+            title.text = Knockbox.Game.UI.Localization.T(card.title) + (upgrade ? CardFaceCatalog.UpgradeSuffix : "");
             description.text = card.description ?? "";
-            int count = card.effects?.Length ?? 0;
+            var lines = CardFaceCatalog.ShownEffects(card, upgrade);
+            int count = lines?.Length ?? 0;
             for (int i = 0; i < effects.Length; i++)
             {
                 bool used = i < count;
                 effects[i].gameObject.SetActive(used);
                 if (!used) continue;
-                effects[i].text = card.effects[i].text;
-                effectBase[i] = LineColor(card.effects[i].polarity);
+                effects[i].text = lines[i].text;
+                effectBase[i] = LineColor(lines[i].polarity);
                 effects[i].color = effectBase[i];
                 FitWidth(effects[i]);
             }

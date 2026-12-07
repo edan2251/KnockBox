@@ -220,12 +220,13 @@ namespace Knockbox.Game
             sub.transform.localPosition = new Vector3(0f, SubY, 0f);
         }
 
-        public void Render(in SimState state, Vector2 body0, Vector2 body1, in MatchParams match, float maxHealth, float dt)
+        /// <param name="maxHealth0">P1의 최대 체력. 파워업 카드(거대화, 2026-12-08)로 선수마다 다를 수 있어 따로 받는다.</param>
+        public void Render(in SimState state, Vector2 body0, Vector2 body1, in MatchParams match, float maxHealth0, float maxHealth1, float dt)
         {
             int roundsToWin = SetFlow ? match.RoundsToWinSet : match.RoundsToWin;
             RenderBanner(state, match, dt);
-            RenderBar(ref bars[0], body0, Health(state.Fighter0, maxHealth), dt);
-            RenderBar(ref bars[1], body1, Health(state.Fighter1, maxHealth), dt);
+            RenderBar(ref bars[0], body0, Health(state.Fighter0, maxHealth0), dt);
+            RenderBar(ref bars[1], body1, Health(state.Fighter1, maxHealth1), dt);
             for (int p = 0; p < 2; p++)
             {
                 var label = playerNames[p];

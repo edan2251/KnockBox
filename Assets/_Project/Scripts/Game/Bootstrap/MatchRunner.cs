@@ -398,8 +398,13 @@ namespace Knockbox.Game
                                         for (int space = 0; space < 4; space++)
                                         {
                                             // 2026-12-05부터 모놀리스 개편(경기 시작 선택·카드 뽑기·5장) 기록. 결과 공간·로비 맵이 없는 실행도 찾는다.
-                                            var draftFlow = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: (space & 2) != 0, vsIntro: vs == 0, cardDraft: true);
-                                            if (draftFlow.ComputeChecksum() == recording.ConfigChecksum) return draftFlow;
+                                            // 2026-12-08부터 파워업 카드 8종 기록(power 1).
+                                            for (int power = 0; power < 2; power++)
+                                            {
+                                                var draftFlow = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: (space & 2) != 0, vsIntro: vs == 0, cardDraft: true,
+                                                    powerCards: power == 1);
+                                                if (draftFlow.ComputeChecksum() == recording.ConfigChecksum) return draftFlow;
+                                            }
                                             if (vs == 0 && space == 0) continue; // 위의 기본 카드 설정과 같다.
                                             var flow = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: (space & 2) != 0, vsIntro: vs == 0);
                                             if (flow.ComputeChecksum() == recording.ConfigChecksum) return flow;
@@ -408,8 +413,12 @@ namespace Knockbox.Game
                                             {
                                                 var exit = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: true, vsIntro: vs == 0, lobbyExit: true);
                                                 if (exit.ComputeChecksum() == recording.ConfigChecksum) return exit;
-                                                var draftExit = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: true, vsIntro: vs == 0, lobbyExit: true, cardDraft: true);
-                                                if (draftExit.ComputeChecksum() == recording.ConfigChecksum) return draftExit;
+                                                for (int power = 0; power < 2; power++)
+                                                {
+                                                    var draftExit = CardCollectionRules.Apply(config, resultsSpace: (space & 1) != 0, lobbySpace: true, vsIntro: vs == 0, lobbyExit: true, cardDraft: true,
+                                                        powerCards: power == 1);
+                                                    if (draftExit.ComputeChecksum() == recording.ConfigChecksum) return draftExit;
+                                                }
                                             }
                                             // 2026-11-20부터 결과 발표(결과 공간 전용 잠금)와 결과 공간 물리 실험이 있는 기록.
                                             if ((space & 1) == 0) continue;
@@ -417,10 +426,12 @@ namespace Knockbox.Game
                                             foreach (int release in ResultsPropReleaseCandidates())
                                             for (int lobbyExit = 0; lobbyExit < ((space & 2) != 0 ? 2 : 1); lobbyExit++)
                                             // 2026-12-05부터 모놀리스 개편(경기 시작 선택·카드 뽑기·5장) 기록.
-                                            for (int draft = 0; draft < 2; draft++)
+                                            // 2026-12-08부터 파워업 카드 8종(draft 2: 카드 뽑기 + 파워업 카드).
+                                            for (int draft = 0; draft < 3; draft++)
                                             {
                                                 var stage = CardCollectionRules.Apply(config, resultsSpace: true, lobbySpace: (space & 2) != 0, vsIntro: vs == 0,
-                                                    lobbyExit: lobbyExit == 1, resultsCeremonyTicks: ceremony, resultsPropReleaseTick: release, cardDraft: draft == 1);
+                                                    lobbyExit: lobbyExit == 1, resultsCeremonyTicks: ceremony, resultsPropReleaseTick: release, cardDraft: draft >= 1,
+                                                    powerCards: draft == 2);
                                                 if (stage.ComputeChecksum() == recording.ConfigChecksum) return stage;
                                             }
                                         }
@@ -783,7 +794,9 @@ namespace Knockbox.Game
                 grabRevision: true);
             return includeFrontend && brawlExperiment
                 ? CardCollectionRules.Apply(config, resultsSpace: resultsMap != null, lobbySpace: lobbyMap != null, vsIntro: false, lobbyExit: true,
-                    resultsCeremonyTicks: ResultsCeremonyTicksFor(resultsMap), resultsPropReleaseTick: ResultsPropReleaseTickFor(resultsMap), cardDraft: true) : config;
+                    resultsCeremonyTicks: ResultsCeremonyTicksFor(resultsMap), resultsPropReleaseTick: ResultsPropReleaseTickFor(resultsMap), cardDraft: true,
+                    // 2026-12-08 파워업 카드 8종(시험 카드 대신, 카드별 최대 장수).
+                    powerCards: true) : config;
         }
 
         /// <summary>결과 발표 잠금 틱(2026-11-20): 결과 맵의 발표 값. 결과 맵이 없으면 0.</summary>

@@ -27,8 +27,9 @@ namespace Knockbox.Game.Online
             // results3: 숫자 발판이 낙하 시작 속도를 받고(PropDef.ReleaseSpeed) 줄이 실제 획에 붙는 빌드끼리만 접속한다(2026-11-20).
             // draft1: 경기 시작 선택·선수별 카드 뽑기(등급 가중치·중복 속성)·보유 5장이 있는 빌드끼리만 접속한다(2026-12-05, 설정 체크섬이 다름).
             // grab2: 헛잡기 후 이동·상대와 파편을 같은 기준으로 고르는 잡기가 있는 빌드끼리만 접속한다(2026-12-06, 설정 체크섬이 다름. 스냅숏 크기는 그대로).
+            // cards1: 파워업 카드 8종(카드 목록 1003~, 카드별 최대 장수, 거대화 최대 체력)이 있는 빌드끼리만 접속한다(2026-12-08, 설정 체크섬이 다름. 스냅숏 크기는 그대로).
             // name1: 닉네임을 표시 전용 RPC(Rpc_PlayerName)로 주고받는 빌드끼리만 접속한다(2026-11-21, 판정·기록과 무관).
-            return $"{version.Trim()}-prediction1-snapshot{FusionWorldSnapshot.ByteCount}-tick60-delay{DelayTicks}-hover1-hold{CardCollectionRules.LongPickHoldTicks}-carry2-exit{CardCollectionRules.LobbyExitTicks}-results3-name1-end1-rotation2-draft1-grab2";
+            return $"{version.Trim()}-prediction1-snapshot{FusionWorldSnapshot.ByteCount}-tick60-delay{DelayTicks}-hover1-hold{CardCollectionRules.LongPickHoldTicks}-carry2-exit{CardCollectionRules.LobbyExitTicks}-results3-name1-end1-rotation2-draft1-grab2-cards1";
         }
 
         public static NetworkProjectConfig CreateConfig(NetworkProjectConfig source)

@@ -127,7 +127,103 @@ namespace Knockbox.Simulation
         static bool Wins(int priority, int id, int bestPriority, int bestId) =>
             priority > bestPriority || (priority == bestPriority && id < bestId);
 
-        public static void Grant(ref FighterState f, int id, SimConfig config) => f.Augments.Add(id);
+        /// <summary>
+        /// 카드 한 장을 획득 목록에 더한다(5칸이 차면 더하지 않음). 파워업 카드 설정(2026-12-08)은 후보 뽑기와 같은 기준으로
+        /// 최대 장수·중복 불가를 한 번 더 검사해, 상한에 닿은 카드는 지급하지 않는다. 그 전 설정은 검사 없이 더한다(기록 재현).
+        /// </summary>
+        public static void Grant(ref FighterState f, int id, SimConfig config)
+        {
+            if (config.Match.PowerCards && (!TryGet(config, id, out var def) || !MatchFlow.CanHoldMore(def, f.Augments, config.Match)))
+                return;
+            f.Augments.Add(id);
+        }
+
+        /// <summary>
+        /// 보유 카드에 따른 최대 체력. 파워업 카드 설정의 거대화(2026-12-08)는 1장·2장마다 정한 최대 체력을 쓰고, 그 밖에는 기본 최대 체력이다.
+        /// 라운드 시작(SimState.StartNextRound)과 경기 시작 선택이 끝날 때(MatchFlow) 체력을 이 값으로 맞춘다. 표시(체력바)도 이 값을 읽는다.
+        /// </summary>
+        public static int MaxHealth(in AugmentState held, SimConfig config)
+        {
+            int health = config.Combat.MaxHealth;
+            if (!config.Match.PowerCards)
+                return health;
+            int giant = held.Stacks(CardCollectionRules.Giant);
+            ref readonly var p = ref config.Combat.PowerCards;
+            if (giant >= 2 && p.GiantMaxHealth2 > 0) return p.GiantMaxHealth2;
+            if (giant >= 1 && p.GiantMaxHealth1 > 0) return p.GiantMaxHealth1;
+            return health;
+        }
+
+        // 파워업 카드 효과(2026-12-08 카드 2단계) ---------------------------------------------------------------
+        // 모두 보유 장수와 설정에서 매번 계산한다(상태 없음). 파워업 카드 설정이 아니면 장수를 0으로 보아 효과가 없다.
+        // 수치가 0이면(설정에 값이 없음) 효과 없음으로 본다.
+
+        /// <summary>파워업 카드 설정에서 그 카드를 몇 장 가졌는지(그 밖의 설정은 0).</summary>
+        public static int CardStacks(in AugmentState held, int cardId, SimConfig config) =>
+            config.Match.PowerCards ? held.Stacks(cardId) : 0;
+
+        static float ByStacks(int stacks, float one, float two)
+        {
+            float value = stacks >= 2 ? two : stacks == 1 ? one : 0f;
+            return value > 0f ? value : 1f;
+        }
+
+        /// <summary>거대화: 받는 밀림(맞아 날아가는 속도) 배율. 던져질 때 날아가는 속도에는 쓰지 않는다.</summary>
+        public static float KnockbackScale(in AugmentState held, SimConfig config)
+        {
+            int giant = CardStacks(held, CardCollectionRules.Giant, config);
+            return giant == 0 ? 1f : ByStacks(giant, config.Combat.PowerCards.GiantKnockback1, config.Combat.PowerCards.GiantKnockback2);
+        }
+
+        /// <summary>
+        /// 거대화의 이동 수치: 땅 가속·감속, 최고 이동 속도, 떨어질 때 중력을 바꾼 사본을 scratch에 채워 그것을 돌려준다.
+        /// 거대화가 없으면 설정 값 그대로(복사 없음)를 돌려준다. 점프·대시·공중 가속·박치기는 그대로다.
+        /// </summary>
+        public static ref readonly MovementParams Movement(in AugmentState held, SimConfig config, ref MovementParams scratch)
+        {
+            int giant = CardStacks(held, CardCollectionRules.Giant, config);
+            if (giant == 0)
+                return ref config.Movement;
+            ref readonly var p = ref config.Combat.PowerCards;
+            scratch = config.Movement;
+            float accel = ByStacks(giant, p.GiantGroundAccel1, p.GiantGroundAccel2);
+            scratch.GroundAccel *= accel;
+            scratch.GroundDecel *= accel;
+            scratch.MaxRunSpeed *= ByStacks(giant, p.GiantRunSpeed1, p.GiantRunSpeed2);
+            scratch.FallGravityMultiplier *= ByStacks(giant, p.GiantFallGravity1, p.GiantFallGravity2);
+            return ref scratch;
+        }
+
+        /// <summary>파편 채굴: 3단 박치기가 떼어 낸 칸 중 부스러기 대신 조각으로 남길 최대 수(칸마다 하나).</summary>
+        public static int MinedShards(in AugmentState held, SimConfig config)
+        {
+            int mining = CardStacks(held, CardCollectionRules.ShardMining, config);
+            ref readonly var p = ref config.Combat.PowerCards;
+            return mining >= 2 ? p.MineShards2 : mining == 1 ? p.MineShards1 : 0;
+        }
+
+        /// <summary>팽창 파편: 던진 파편의 속도 배율(던진 사람이 카드를 가졌을 때).</summary>
+        public static float ShotSpeedScale(in AugmentState held, SimConfig config) =>
+            CardStacks(held, CardCollectionRules.SwellingShard, config) == 0 ? 1f : ByStacks(1, config.Combat.PowerCards.SwellSpeed, 0f);
+
+        /// <summary>
+        /// 팽창 파편: 날아간 틱 ticks에서의 단계(0부터). 1장은 SwellStepTicks1, 2장은 SwellStepTicks2마다 한 단계 커진다. 상한 없음.
+        /// </summary>
+        public static int ShotStage(in AugmentState held, int ticks, SimConfig config)
+        {
+            int swell = CardStacks(held, CardCollectionRules.SwellingShard, config);
+            ref readonly var p = ref config.Combat.PowerCards;
+            int step = swell >= 2 ? p.SwellStepTicks2 : swell == 1 ? p.SwellStepTicks1 : 0;
+            return step > 0 && ticks > 0 ? ticks / step : 0;
+        }
+
+        /// <summary>팽창 파편: 판정·표시 크기 배율 = 1 + 단계 × SwellStepScale(카드가 없으면 1).</summary>
+        public static float ShotScale(in AugmentState held, int ticks, SimConfig config) =>
+            1f + ShotStage(held, ticks, config) * config.Combat.PowerCards.SwellStepScale;
+
+        /// <summary>팽창 파편: 맞힌 상대에게 더하는 체력 피해 = 단계 × SwellStepDamage(카드가 없으면 0).</summary>
+        public static int ShotDamageBonus(in AugmentState held, int ticks, SimConfig config) =>
+            ShotStage(held, ticks, config) * config.Combat.PowerCards.SwellStepDamage;
 
         /// <summary>
         /// 사건에 반응하는 트리거(④): 고정 순서 Priority 높은 순 → Id 작은 순. 한 틱 안에서 트리거가 새 트리거를 일으키지 않는다(연쇄 깊이 상한 1).

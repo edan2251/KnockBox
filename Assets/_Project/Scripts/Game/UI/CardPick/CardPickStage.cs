@@ -727,7 +727,11 @@ namespace Knockbox.Game.UI
             var face = Face(option, config);
             var rarity = Rarity(option, config);
             if (cheatShown[optionIndex]) { face.activation = cheatActivation[optionIndex]; rarity = cheatRarity[optionIndex]; }
-            monoliths[index].Bind(face, presenter.Shapes, rarity);
+            // 고르는 선수가 이미 가진 카드는 2장 강화로 보인다(2026-12-08).
+            var world = runner.FrontendWorld;
+            bool upgrade = PickOption.IsAugment(option) && m.Picker >= 0 && world != null
+                && world.State.GetFighter(m.Picker).Augments.Stacks(PickOption.AugmentOf(option)) > 0;
+            monoliths[index].Bind(face, presenter.Shapes, rarity, upgrade);
         }
 
         /// <summary>

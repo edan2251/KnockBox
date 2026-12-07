@@ -516,6 +516,8 @@ namespace Knockbox.Presentation
             }
             Vector2 at;
             float angle;
+            // 팽창 파편(2026-12-08): 던진 조각은 판정과 같은 크기 배율로 그린다(카드가 없으면 1).
+            float swell = 1f;
             int body = arena.FragmentBody(i);
             var pf = previous.Terrain.Enabled ? previous.Terrain.GetFragment(i) : default;
             if (FragmentMode.InHand(f.Mode))
@@ -570,6 +572,8 @@ namespace Knockbox.Presentation
                     if (!config.Combat.Destruct.CursorCarry && f.Ticks == 1 && FragmentMode.InHand(pf.Mode))
                         at -= new Vector2(b.Velocity.X, b.Velocity.Y) * (SimConfig.Dt * (1f - alpha));
                     float ticks = Mathf.Lerp(pf.Mode == FragmentMode.Shot ? pf.Ticks : 0f, f.Ticks, alpha);
+                    swell = Mathf.Lerp(pf.Mode == FragmentMode.Shot ? TerrainDestruction.ShotScale(previous, i, config) : 1f,
+                        TerrainDestruction.ShotScale(current, i, config), alpha);
                     float spin = Mathf.Lerp(17f, 7f, Mathf.InverseLerp(.12f, 1.3f, TerrainDestruction.FragmentArea(f)));
                     angle = -(b.Rotation.X < 0f ? -1f : 1f) * spin * ticks;
                     if (config.Combat.Destruct.CursorCarry)
@@ -582,11 +586,11 @@ namespace Knockbox.Presentation
             }
             fragmentKey[i] = key;
             var rot = Quaternion.Euler(0f, 0f, angle);
-            var offset = rot * (Vector3)((min + max) * 0.5f);
+            var offset = rot * (Vector3)((min + max) * (0.5f * swell));
             var tr = fragmentFill[i].transform;
             fragmentBase[i] = new Vector3(at.x, at.y, 0f) + offset;
             tr.SetPositionAndRotation(fragmentBase[i], rot);
-            tr.localScale = new Vector3(size.x, size.y, 1f);
+            tr.localScale = new Vector3(size.x * swell, size.y * swell, 1f);
             // 외곽선 없이 지형 색 덩어리. 조각마다 아주 조금 다른 명암으로 서로 구분된다.
             // 결과 화면 점수 숫자 조각은 그 숫자 색(P1·P2·중립 글자), 지형 조각은 지형 색.
             var baseColor = f.Tint == 1 ? palette.FighterBody(0) : f.Tint == 2 ? palette.FighterBody(1) : f.Tint == 3 ? PaletteAsset.Scaled(PaletteAsset.Neutral, .86f) : terrain;

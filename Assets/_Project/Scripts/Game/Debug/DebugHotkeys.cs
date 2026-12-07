@@ -12,7 +12,8 @@ namespace Knockbox.Game
     /// F7 흔들림 줄이기, F8 SyncTest, F2 맵 순환, F9 입력 기록 시작·중지, F10 마지막 기록 재생,
     /// F11 전투 튜닝 프리셋(기본 ↔ 더 빠르게), `~` 도움말, O/P P1/P2 즉사, Ctrl+P 일시정지, Ctrl+O 한 틱 진행.
     /// F1 연습 봇 난이도 순환(쉬움 → 보통 → 어려움, 2026-12-07, 난이도 화면이 생기기 전 검수용).
-    /// 연습 모놀리스 치트(2026-12-05, 연습에서 내가 고르는 모놀리스 화면만): 1·2·3 화면 왼쪽부터 그 선택지 다시 뽑기,
+    /// 연습 모놀리스 치트(2026-12-05, 연습에서 내가 고르는 모놀리스 화면만): 1·2·3 화면 왼쪽부터 그 비석을 카드 목록의 다음 카드로 바꾸기
+    /// (2026-12-08부터, Shift+1·2·3은 이전 카드. 그 전에는 무작위 다시 뽑기),
     /// 4·5·6 다음 뽑기 등급 일반·희귀·전설(같은 키를 다시 누르면 무작위 등급), 7·8·9 다음 뽑기 무늬 상시 적용·조건 유지·순간 발동(다시 누르면 무작위 무늬),
     /// 0 선택 시간 멈춤 켜기·끄기(켜 두면 연습의 내 선택 화면마다 비석이 다 선 뒤 고를 때까지 남은 시간이 멈춘다).
     /// 에디터와 개발 빌드에서만 동작한다.
@@ -161,25 +162,31 @@ namespace Knockbox.Game
                 cheatPattern = cheatPattern == chosen ? (Knockbox.Game.Cards.CardActivation?)null : chosen;
                 Debug.Log("[Knockbox] 연습 치트: 다음 뽑기 무늬 " + (cheatPattern.HasValue ? cheatPattern.Value.ToString() : "무작위"));
             }
+            // 1·2·3: 그 비석을 카드 목록의 다음 카드로(Shift를 누르고 있으면 이전 카드). 원하는 카드가 나올 때까지 같은 키를 누른다.
+            bool back = k.leftShiftKey.isPressed || k.rightShiftKey.isPressed;
             var rerollKeys = new[] { k.digit1Key, k.digit2Key, k.digit3Key };
             for (int i = 0; i < rerollKeys.Length; i++)
             {
-                if (rerollKeys[i].wasPressedThisFrame) PracticeReroll(i);
+                if (rerollKeys[i].wasPressedThisFrame) PracticeReroll(i, back ? -1 : 1);
             }
         }
 
-        /// <summary>연습 모놀리스 치트: i번째(화면 왼쪽부터) 선택지를 다시 뽑아 상태와 비석 표시를 함께 바꾼다.</summary>
-        public bool PracticeReroll(int optionIndex)
+        /// <summary>
+        /// 연습 모놀리스 치트: i번째(화면 왼쪽부터) 비석을 카드 목록의 다음 카드(step -1이면 이전 카드)로 바꿔 상태와 비석 표시를 함께 바꾼다.
+        /// 2026-12-08 사용자 피드백("원하는 카드를 받고 싶다", 카드를 바로 주는 판은 시연에 어울리지 않음)으로 무작위 다시 뽑기에서 바꿨다.
+        /// </summary>
+        public bool PracticeReroll(int optionIndex, int step = 1)
         {
             if (!PracticeCheatOpen(out var stage)) return false;
             var world = runner.World;
             var m = world.State.Match;
-            int card = PracticeCheatCard(world.Config, m, world.State.GetFighter(m.Picker).Augments, optionIndex, cheatRarity, cheatRandom);
+            int card = PracticeCheatNextCard(world.Config, m, world.State.GetFighter(m.Picker).Augments, optionIndex, cheatRarity, step);
             if (card < 0 || !runner.TryPracticeReplaceOption(optionIndex, card)) return false;
-            var shownRarity = cheatRarity ?? (Augments.TryGet(world.Config, card, out var def) ? def.Rarity : AugmentRarity.Common);
+            bool known = Augments.TryGet(world.Config, card, out var def);
+            var shownRarity = cheatRarity ?? (known ? def.Rarity : AugmentRarity.Common);
             var pattern = cheatPattern ?? (Knockbox.Game.Cards.CardActivation)cheatRandom.Next(3);
             stage.ShowPracticeCheat(optionIndex, shownRarity, pattern);
-            Debug.Log("[Knockbox] 연습 치트: " + (optionIndex + 1) + "번 비석 → 카드 " + card + ", 등급 " + shownRarity + ", 무늬 " + pattern);
+            Debug.Log("[Knockbox] 연습 치트: " + (optionIndex + 1) + "번 비석 → " + (known ? def.Name : "카드") + "(" + card + "), 등급 " + shownRarity + ", 무늬 " + pattern);
             return true;
         }
 
@@ -212,42 +219,38 @@ namespace Knockbox.Game
         }
 
         /// <summary>
-        /// 연습 모놀리스 치트의 다시 뽑기 카드(2026-12-05). 가진 중복 불가 카드는 빼고, 다른 비석의 카드와 겹치지 않는 카드를 먼저 고른다
-        /// (지금 비석의 카드는 다시 나올 수 있다). rarity를 정하면 그 등급 카드 중에서 고르고, 그 등급 카드가 없으면 아무 카드나 고른다
-        /// (그때 등급은 화면에서만 바꿔 보인다). 정하지 않으면 경기 뽑기와 같은 등급 가중치로 고른다. 후보가 없으면 -1.
+        /// 연습 모놀리스 치트의 바꿀 카드(2026-12-08, 2026-12-05의 무작위 다시 뽑기를 바꿈): 이 비석의 지금 카드 다음(step -1이면 이전)부터
+        /// 카드 목록(설정의 카드 순서, 파워업 카드면 카드 번호 순)을 돌며 처음 맞는 카드. 더 가질 수 없는 카드(카드별 최대 장수)와
+        /// 다른 비석에 이미 있는 카드는 건너뛴다. rarity를 정하면 그 등급 카드만 돌고, 그 등급의 다른 카드가 없으면 아무 등급이나 돈다
+        /// (그때 등급은 화면에서만 바꿔 보인다). 바꿀 카드가 없으면 지금 카드(표시만 다시), 지금 카드도 가질 수 없으면 -1.
         /// </summary>
-        public static int PracticeCheatCard(SimConfig config, in MatchState m, in AugmentState held, int optionIndex, AugmentRarity? rarity, System.Random random)
+        public static int PracticeCheatNextCard(SimConfig config, in MatchState m, in AugmentState held, int optionIndex, AugmentRarity? rarity, int step = 1)
         {
             var cards = config.Augments;
             var match = config.Match;
-            var picked = new System.Collections.Generic.List<int>();
-            var weights = new System.Collections.Generic.List<int>();
-            // 단계: 0 = 정한 등급 + 겹치지 않음, 1 = 정한 등급(겹침 허용), 2 = 아무 등급 + 겹치지 않음, 3 = 아무 카드.
-            for (int pass = rarity.HasValue ? 0 : 2; pass < 4 && picked.Count == 0; pass++)
+            int n = cards.Length;
+            if (n == 0 || optionIndex < 0 || optionIndex >= m.OptionCount) return -1;
+            int current = PickOption.AugmentOf(m.GetOption(optionIndex));
+            int origin = -1;
+            for (int i = 0; i < n; i++)
+                if (cards[i].Id == current) origin = i;
+            int dir = step < 0 ? -1 : 1;
+            if (origin < 0) origin = dir > 0 ? -1 : n;
+            // 단계: 0 = 정한 등급, 1 = 아무 등급. 지금 카드는 마지막에만(바꿀 카드가 없을 때).
+            for (int pass = rarity.HasValue ? 0 : 1; pass < 2; pass++)
             {
-                for (int i = 0; i < cards.Length; i++)
+                for (int k = 1; k <= n; k++)
                 {
-                    var card = cards[i];
-                    if (!CardCollectionRules.IsCard(card.Id) || (card.Unique && held.Stacks(card.Id) > 0)) continue;
-                    if (pass < 2 && card.Rarity != rarity.Value) continue;
-                    if ((pass == 0 || pass == 2) && OfferedElsewhere(m, card.Id, optionIndex)) continue;
-                    // 등급을 정했거나 마지막 단계면 고르게, 아니면 경기 뽑기와 같은 등급 가중치.
-                    int weight = rarity.HasValue || pass == 3 ? 1 : match.RarityWeight(card.Rarity);
-                    if (weight <= 0) continue;
-                    picked.Add(card.Id);
-                    weights.Add(weight);
+                    var card = cards[((origin + dir * k) % n + n) % n];
+                    if (card.Id == current || !CardCollectionRules.IsCard(card.Id) || !MatchFlow.CanHoldMore(card, held, match)) continue;
+                    if (pass == 0 && card.Rarity != rarity.Value) continue;
+                    if (OfferedElsewhere(m, card.Id, optionIndex)) continue;
+                    return card.Id;
                 }
             }
-            if (picked.Count == 0) return -1;
-            int total = 0;
-            foreach (int w in weights) total += w;
-            int roll = random.Next(total);
-            for (int i = 0; i < picked.Count; i++)
-            {
-                if (roll < weights[i]) return picked[i];
-                roll -= weights[i];
-            }
-            return picked[picked.Count - 1];
+            for (int i = 0; i < n; i++)
+                if (cards[i].Id == current && CardCollectionRules.IsCard(current) && MatchFlow.CanHoldMore(cards[i], held, match)) return current;
+            return -1;
         }
 
         static bool OfferedElsewhere(in MatchState m, int id, int optionIndex)

@@ -34,7 +34,9 @@ namespace Knockbox.Simulation
 
         public static void IntegrateCore(ref FighterState f, in InputFrame input, InputButtons pressed, SimConfig config, ArenaDef arena, int index, int tick, SimEventBuffer events, out MovementScratch scratch)
         {
-            ref readonly var m = ref config.Movement;
+            // 거대화(2026-12-08 카드 2단계): 땅 가속·감속, 최고 속도, 떨어질 때 중력을 바꾼 이동 수치. 카드가 없으면 설정 값 그대로.
+            var weighted = default(MovementParams);
+            ref readonly var m = ref Augments.Movement(f.Augments, config, ref weighted);
             bool jumpHeld = input.Held(InputButtons.Jump);
             int moveX = input.MoveX;
             int moveY = input.MoveY;
@@ -256,7 +258,8 @@ namespace Knockbox.Simulation
         static void IntegrateCombatState(ref FighterState f, SimConfig config, int moveX, int moveY, bool jumpHeld, bool jumpPressed)
         {
             const float dt = SimConfig.Dt;
-            ref readonly var m = ref config.Movement;
+            var weighted = default(MovementParams);
+            ref readonly var m = ref Augments.Movement(f.Augments, config, ref weighted);
             ref readonly var c = ref config.Combat;
             // 표면에 붙은 채 공격·잡기 중이면 그 자리에 멈춘다(CR-004 7절: 행동이 끝나면 다시 이어간다).
             if (f.Surface != FighterState.SurfaceNone)

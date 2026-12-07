@@ -54,3 +54,121 @@ MonoBehaviour:
     activation: 1
     iconSprite: {fileID: 0}
     placeholder: 1
+  - cardId: 1003
+    title: "\uD30C\uD3B8 \uCC44\uAD74"
+    description: "\uAC15\uD55C \uBC15\uCE58\uAE30\uB85C\n\uBCBD\uC744 \uBD80\uC218\uBA74\n\uD30C\uD3B8\uC774 \uD280\uC5B4\uB098\uC628\uB2E4"
+    effects:
+    - text: "\uBD80\uC21C \uB9CC\uD07C \uD30C\uD3B8 \uC0DD\uC131"
+      polarity: 1
+    - text: "\uBC15\uCE58\uAE30\uAC00 \uD30C\uD3B8 \uD1B5\uACFC"
+      polarity: 1
+    upgradeEffects:
+    - text: "\uCD5C\uB300 \uD30C\uD3B8 \uC218 \uC99D\uAC00"
+      polarity: 1
+    icon: 0
+    activation: 2
+    iconSprite: {fileID: 0}
+    placeholder: 0
+  - cardId: 1004
+    title: "\uD33D\uCC3D \uD30C\uD3B8"
+    description: "\uB358\uC9C4 \uD30C\uD3B8\uC774\n\uB0A0\uC544\uAC00\uB294 \uB3D9\uC548\n\uACC4\uC18D \uBD80\uD480\uC5B4 \uC624\uB978\uB2E4"
+    effects:
+    - text: "\uCEE4\uC9C8\uC218\uB85D \uD53C\uD574 \uC99D\uAC00"
+      polarity: 1
+    - text: "\uB358\uC9C0\uB294 \uC18D\uB3C4 \uAC10\uC18C"
+      polarity: 2
+    upgradeEffects:
+    - text: "\uB354 \uBE68\uB9AC \uCEE4\uC9C4\uB2E4"
+      polarity: 1
+    icon: 2
+    activation: 0
+    iconSprite: {fileID: 0}
+    placeholder: 0
+  - cardId: 1005
+    title: "\uC2F9\uC4F8\uC774 \uC7A1\uAE30"
+    description: "\uC7A1\uB294 \uC21C\uAC04\n\uC8FC\uBCC0 \uC0C1\uB300\u00B7\uD30C\uD3B8\uC744\n\uBABD\uB545 \uB04C\uC5B4\uC628\uB2E4"
+    effects:
+    - text: "\uD55C\uAEBC\uBC88\uC5D0 \uB358\uC9C0\uAE30"
+      polarity: 1
+    upgradeEffects:
+    - text: "\uB04C\uC5B4\uC624\uB294 \uBC94\uC704 \uC99D\uAC00"
+      polarity: 1
+    icon: 1
+    activation: 2
+    iconSprite: {fileID: 0}
+    placeholder: 0
+  - cardId: 1006
+    title: "\uC720\uC131\uD654"
+    description: "\uB358\uC9C4 \uC0C1\uB300\u00B7\uD30C\uD3B8\uC774\n\uCC98\uC74C \uBD80\uB52A\uD78C \uACF3\uC5D0\uC11C\n\uCF85! \uD3ED\uBC1C\uD55C\uB2E4"
+    effects:
+    - text: "\uCC29\uD0C4 \uD3ED\uBC1C"
+      polarity: 1
+    upgradeEffects:
+    - text: "\uD3ED\uBC1C \uBC94\uC704 \uC99D\uAC00"
+      polarity: 1
+    icon: 0
+    activation: 2
+    iconSprite: {fileID: 0}
+    placeholder: 0
+  - cardId: 1007
+    title: "\uAD00\uD1B5 \uD22C\uCC99"
+    description: "\uB358\uC9C4 \uC0C1\uB300\u00B7\uD30C\uD3B8\uC774\n\uBCBD\uC744 \uC904\uC904\uC774\n\uB6AB\uACE0 \uB0A0\uC544\uAC04\uB2E4"
+    effects:
+    - text: "\uC9C0\uD615 \uC5F0\uC18D \uAD00\uD1B5"
+      polarity: 1
+    upgradeEffects:
+    - text: "\uB6AB\uB9AC\uB294 \uD3ED \uC99D\uAC00"
+      polarity: 1
+    icon: 2
+    activation: 0
+    iconSprite: {fileID: 0}
+    placeholder: 0
+  - cardId: 1008
+    title: "\uAC70\uB300\uD654"
+    description: "\uBB35\uC9C1\uD574\uC9C4\uB2E4\n\uC798 \uBC84\uD2F0\uACE0\n\uB35C \uBC00\uB824\uB09C\uB2E4"
+    effects:
+    - text: "\uCD5C\uB300 \uCCB4\uB825 \uC99D\uAC00"
+      polarity: 1
+    - text: "\uBC00\uB9BC \uAC10\uC18C"
+      polarity: 1
+    - text: "\uC774\uB3D9 \uC18D\uB3C4 \uAC10\uC18C"
+      polarity: 2
+    upgradeEffects:
+    - text: "\uCCB4\uB825 \uB354 \uC99D\uAC00"
+      polarity: 1
+    - text: "\uBC00\uB9BC \uB354 \uAC10\uC18C"
+      polarity: 1
+    - text: "\uC18D\uB3C4 \uB354 \uAC10\uC18C"
+      polarity: 2
+    icon: 1
+    activation: 0
+    iconSprite: {fileID: 0}
+    placeholder: 0
+  - cardId: 1009
+    title: "\uD22C\uCC99 \uC810\uBA78"
+    description: "\uB358\uC9C4 \uAC83\uC774\n\uCC98\uC74C \uBD80\uB52A\uD78C \uACF3\uC73C\uB85C\n\uB0B4\uAC00 \uC21C\uAC04\uC774\uB3D9!"
+    effects:
+    - text: "\uB3C4\uCC29 \uD53C\uD574 \uC5C6\uC74C"
+      polarity: 0
+    - text: "1\uC7A5\uB9CC \uBCF4\uC720"
+      polarity: 0
+    upgradeEffects: []
+    icon: 2
+    activation: 2
+    iconSprite: {fileID: 0}
+    placeholder: 0
+  - cardId: 1010
+    title: "\uB3CC\uC9C4 \uC7A1\uAE30"
+    description: "\uBC15\uCE58\uAE30\uAC00\n\uB09A\uC544\uCC44\uB294 \uB3CC\uC9C4\uC73C\uB85C\n\uBC14\uB010\uB2E4"
+    effects:
+    - text: "\uACBD\uB85C\uC758 \uB300\uC0C1 \uD3EC\uD68D"
+      polarity: 1
+    - text: "\uBC15\uCE58\uAE30 \uD53C\uD574 \uC5C6\uC74C"
+      polarity: 2
+    upgradeEffects:
+    - text: "\uB354 \uBE60\uB974\uACE0 \uBA40\uB9AC"
+      polarity: 1
+    icon: 1
+    activation: 0
+    iconSprite: {fileID: 0}
+    placeholder: 0

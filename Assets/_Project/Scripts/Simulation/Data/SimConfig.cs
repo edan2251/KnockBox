@@ -214,6 +214,12 @@ namespace Knockbox.Simulation
         /// 첫 선택자는 경기마다 번갈아 바뀐다(MatchState.OpeningFirst). 끈 설정은 바로 1라운드로 간다.
         /// </summary>
         public bool OpeningPick;
+        /// <summary>
+        /// 파워업 카드 8종(2026-12-08 카드 개발 1단계): 켜면 카드 목록이 <see cref="CardCollectionRules.PowerCards"/>(번호 1003~)이고,
+        /// 카드별 최대 장수(AugmentDef.MaxStacks)를 후보 뽑기와 지급 양쪽에서 검사하며, 카드 효과 수치(CombatParams.PowerCards)를 쓴다.
+        /// 끈 설정(그 전 기록)은 시험 카드 목록과 중복 속성만 본다. 카드 뽑기(DrawCards)와 함께만 켠다.
+        /// </summary>
+        public bool PowerCards;
 
         public readonly int RarityWeight(AugmentRarity rarity) =>
             rarity == AugmentRarity.Common ? CommonWeight : rarity == AugmentRarity.Rare ? RareWeight : rarity == AugmentRarity.Legendary ? LegendaryWeight : 0;
@@ -277,6 +283,8 @@ namespace Knockbox.Simulation
             }
             if (OpeningPick)
                 v.Value(nameof(OpeningPick), true);
+            if (PowerCards)
+                v.Value(nameof(PowerCards), true);
         }
     }
 
@@ -396,6 +404,13 @@ namespace Knockbox.Simulation
                 // 고정 피해(2026-12-03)는 박힘 규칙에서만 쓰므로 규칙이 켜졌을 때만 해시한다(규칙 없는 기록의 설정 체크섬 유지).
                 v.Begin(nameof(Combat.FixedDamage));
                 Combat.FixedDamage.Visit(ref v);
+                v.End();
+            }
+            if (Match.PowerCards)
+            {
+                // 파워업 카드 수치(2026-12-08)는 카드 설정에서만 쓰므로 그때만 해시한다(그 전 기록의 설정 체크섬 유지).
+                v.Begin(nameof(Combat.PowerCards));
+                Combat.PowerCards.Visit(ref v);
                 v.End();
             }
         }

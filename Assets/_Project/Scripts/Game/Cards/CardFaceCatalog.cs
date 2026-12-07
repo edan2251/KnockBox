@@ -40,6 +40,8 @@ namespace Knockbox.Game.Cards
         [Tooltip("줄바꿈(\\n)으로 나눈 설명. 자동 줄바꿈을 하지 않으므로 규칙 안에서 직접 나눈다.")]
         [TextArea(2, 4)] public string description;
         public CardEffectLine[] effects;
+        [Tooltip("이미 가진 카드가 다시 나올 때 효과 줄 대신 보여 줄 2장 강화 줄(2026-12-08). 비어 있으면 효과 줄을 그대로 보여 준다.")]
+        public CardEffectLine[] upgradeEffects;
         public CardIconShape icon;
         [Tooltip("발동 방식. 호버한 비석의 아이콘 뒤 무늬(상시 적용 사선 줄무늬, 조건 유지 갈매기 줄, 순간 발동 퍼지는 고리)를 정한다.")]
         public CardActivation activation;
@@ -65,6 +67,15 @@ namespace Knockbox.Game.Cards
         public const int DescriptionMaxLines = 3;
         public const int EffectMaxLines = 3;
         public const string PlaceholderMark = "임시";
+        /// <summary>
+        /// 이미 가진 카드가 다시 나올 때 이름 뒤에 붙이는 표시(2026-12-08). 화면에 그릴 때만 붙이므로 이름 글자 수 규칙(TitleMaxChars)에 넣지 않는다.
+        /// 넘치는 이름은 비석이 폭에 맞춰 줄인다(MonolithView.FitWidth).
+        /// </summary>
+        public const string UpgradeSuffix = " Ⅱ";
+
+        /// <summary>비석에 그릴 효과 줄: 이미 가진 카드(upgrade)면 2장 강화 줄, 강화 줄이 없거나 처음 보는 카드면 효과 줄.</summary>
+        public static CardEffectLine[] ShownEffects(in CardFace face, bool upgrade) =>
+            upgrade && face.upgradeEffects != null && face.upgradeEffects.Length > 0 ? face.upgradeEffects : face.effects;
 
         [SerializeField] CardFace[] faces = Array.Empty<CardFace>();
         public IReadOnlyList<CardFace> Faces => faces;
@@ -112,6 +123,14 @@ namespace Knockbox.Game.Cards
                 string text = face.effects[i].text;
                 if (string.IsNullOrWhiteSpace(text) || text.Contains("\n") || Length(text) > LineMaxChars)
                     errors.Add($"{who}: 효과 줄은 비지 않은 한 줄 {LineMaxChars}자 이하입니다: {text}");
+            }
+            int upgrades = face.upgradeEffects?.Length ?? 0;
+            if (upgrades > EffectMaxLines) errors.Add($"{who}: 강화 줄은 {EffectMaxLines}줄 이하입니다.");
+            for (int i = 0; i < upgrades; i++)
+            {
+                string text = face.upgradeEffects[i].text;
+                if (string.IsNullOrWhiteSpace(text) || text.Contains("\n") || Length(text) > LineMaxChars)
+                    errors.Add($"{who}: 강화 줄은 비지 않은 한 줄 {LineMaxChars}자 이하입니다: {text}");
             }
             if (face.placeholder && (face.description == null || !face.description.Contains(PlaceholderMark)))
                 errors.Add($"{who}: 시험용 문구는 설명에 '{PlaceholderMark}'을 표시합니다.");

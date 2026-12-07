@@ -581,12 +581,42 @@ namespace Knockbox.Simulation
             frag.CarryAim = frag.TargetAim = 0;
             frag.CarryPosition = default;
             ref var body = ref PropState.Get(ref s.Props, arena.FragmentBody(slot));
-            Wake(ref body, at, aim, aim * ShotSpeed(config), 0f, index);
+            Wake(ref body, at, aim, aim * ShotSpeed(s, frag, config), 0f, index);
             KeepShotOutOfPhysics(ref body, config);
             events.Add(new SimEvent(s.Tick, SimEventType.FragmentThrow, index, at, body.Velocity, slot));
         }
 
         static float ShotSpeed(SimConfig config) => config.Combat.Destruct.CursorCarry ? config.Combat.Grab.ThrowSpeed : config.Combat.Destruct.ShotSpeed;
+
+        /// <summary>던진 조각의 속도: 기본 속도 × 팽창 파편 배율(던진 사람이 카드를 가졌을 때, 2026-12-08).</summary>
+        static float ShotSpeed(in SimState s, in TerrainFragment f, SimConfig config)
+        {
+            float speed = ShotSpeed(config);
+            if (f.Holder == 0 || f.Holder == 1)
+                speed *= Augments.ShotSpeedScale(s.GetFighter(f.Holder).Augments, config);
+            return speed;
+        }
+
+        /// <summary>
+        /// 던진 조각의 판정·표시 크기 배율(팽창 파편, 2026-12-08): 던진 사람의 카드와 날아간 틱의 단계로 정한다. 던진 조각이 아니거나 카드가 없으면 1.
+        /// 표시(TerrainBreakView)도 이 값을 읽는다.
+        /// </summary>
+        public static float ShotScale(in SimState s, int slot, SimConfig config) => ShotScale(s, s.Terrain.GetFragment(slot), config);
+
+        static float ShotScale(in SimState s, in TerrainFragment f, SimConfig config)
+        {
+            if (f.Mode != FragmentMode.Shot || (f.Holder != 0 && f.Holder != 1))
+                return 1f;
+            return Augments.ShotScale(s.GetFighter(f.Holder).Augments, f.Ticks, config);
+        }
+
+        /// <summary>팽창 파편 단계만큼 더하는 체력 피해(2026-12-08 피드백). 던진 조각이 아니거나 카드가 없으면 0.</summary>
+        static int ShotDamageBonus(in SimState s, in TerrainFragment f, SimConfig config)
+        {
+            if (f.Mode != FragmentMode.Shot || (f.Holder != 0 && f.Holder != 1))
+                return 0;
+            return Augments.ShotDamageBonus(s.GetFighter(f.Holder).Augments, f.Ticks, config);
+        }
 
         /// <summary>던진 조각 몸을 구조물 물리 밖에 둔다: 잠든 몸(물리가 움직이지 않음), 선수 접촉도 건너뜀(맞기 쉼).</summary>
         static void KeepShotOutOfPhysics(ref PropBody body, SimConfig config)
@@ -1646,9 +1676,19 @@ namespace Knockbox.Simulation
         /// 판 구멍·틈에 쌓인 잔해가 다음 충격을 영영 막지 않게 한다. 방금 자기가 만든(또는 던진) 조각은 잠깐(맞기 쉼 동안) 부수지 않는다.
         /// 피해는 없고, 부순 몸은 SmashHitstop만큼 짧게 멈춘다(타격감, 2026-11-26). 한 번에 여러 조각을 부숴도 멈춤은 한 번.
         /// </summary>
+        /// <summary>
+        /// 파편 채굴(2026-12-08 피드백): 채굴 카드를 가진 선수의 박치기는 조각을 부수지 않고 통과한다(PropInteraction도 닿지 않음).
+        /// 같은 벽을 다시 파면 방금 캔 조각이 부서지거나, 구덩이에 쌓인 자기 조각에 막혀 다음 박치기가 지형에 닿지 못했다.
+        /// 던져지거나 맞아 날아가는 몸은 그대로 부순다. 파워업 설정이 아니면 0장이라 예전 그대로다.
+        /// </summary>
+        public static bool MinerLunge(in FighterState f, SimConfig config) =>
+            f.Action == ActionState.Lunge && Augments.CardStacks(f.Augments, CardCollectionRules.ShardMining, config) > 0;
+
         static void SmashFragments(ref SimState s, in FighterState before, Vec2 now, int index, SimConfig config, ArenaDef arena, SimEventBuffer events)
         {
             if (!Breaks(before) || arena.FragmentBodyCount == 0 || !Destroys(before, config))
+                return;
+            if (MinerLunge(before, config))
                 return;
             float half = config.HalfBody + 0.05f;
             bool smashed = false;
@@ -1799,7 +1839,11 @@ namespace Knockbox.Simulation
                     Park(ref s, i, config, arena);
                     continue;
                 }
-                if (f.Ticks > 8 && SimMath.Length(body.Velocity) < d.SettleSpeed && InsideOriginalTerrain(arena, body.Position))
+                // 파워업 카드 경기(2026-12-08 사용자 피드백): 느리게 지나가는 조각(구멍으로 떨어지는 중, 튀어 오른 꼭대기)이 공중에서 부서지지 않게
+                // 구조물 물리가 잠든(정말 멈춘) 조각만 부순다. 그 전 설정은 예전 기준(느리면) 그대로다(기록 재현).
+                // 같은 날 두 번째 피드백(곧 부서짐): 잠든 뒤에도 생긴 지 RestCrumbleTicks(5초)가 지나야 부순다. 그동안 주울 수 있다.
+                if (f.Ticks > 8 && SimMath.Length(body.Velocity) < d.SettleSpeed && InsideOriginalTerrain(arena, body.Position)
+                    && (!config.Match.PowerCards || (PropPhysics.Asleep(body, config.Combat.Props) && f.Ticks > config.Combat.PowerCards.RestCrumbleTicks)))
                 {
                     // 2026-11-26: 구멍(원래 지형 자리) 안에서 멈춘 조각은 부스러진다. 조각끼리·구멍 벽에 끼어 길을 막고 떠 있지 않게.
                     events.Add(new SimEvent(s.Tick, SimEventType.FragmentDebris, SimEvent.NoFighter, body.Position, Vec2.Zero, FragmentArea(f)));
@@ -1830,12 +1874,14 @@ namespace Knockbox.Simulation
             ref readonly var d = ref config.Combat.Destruct;
             int self = arena.FragmentBody(slot);
             var body = PropState.At(s.Props, self);
-            var velocity = body.Rotation * ShotSpeed(config);
+            var velocity = body.Rotation * ShotSpeed(s, f, config);
             if (d.CursorCarry)
                 velocity.Y = FighterMovement.ThrownVerticalSpeed(velocity.Y, SimConfig.Dt * f.Ticks, config);
             else
                 velocity -= new Vec2(0f, d.ShotGravity * SimConfig.Dt * f.Ticks);
-            float r = ShotRadius(f);
+            // 팽창 파편(2026-12-08): 날아가는 동안 판정이 상한 없이 커진다(이 카드만 반지름 상한 0.6을 넘는다). 카드가 없으면 1배.
+            float swell = ShotScale(s, f, config);
+            float r = ShotRadius(f) * swell;
             var from = body.Position;
             var step = velocity * SimConfig.Dt;
             int samples = 1 + (int)(SimMath.Length(step) / SimMath.Max(0.1f, r * 0.5f));
@@ -1873,14 +1919,16 @@ namespace Knockbox.Simulation
                 KeepShotOutOfPhysics(ref moving, config);
                 return;
             }
-            float area = FragmentArea(f);
+            // 커진 파편은 넓이도 커진다: 타격 세기(히트스탑·연출, 상한 ShotDamageMax)와 부서지는 연출 크기에 쓴다.
+            // 체력 피해는 고정값 + 팽창 단계마다 SwellStepDamage(2026-12-08 피드백).
+            float area = FragmentArea(f) * swell * swell;
             var direction = SimMath.Normalize(velocity);
             if (struck >= 0)
             {
                 ref var victim = ref struck == 0 ? ref s.Fighter0 : ref s.Fighter1;
                 int damage = SimMath.Clamp(SimMath.RoundToInt(area * d.ShotDamagePerArea), d.ShotDamageMin, d.ShotDamageMax);
                 // 박힘 규칙 경기(2026-12-03): 체력은 크기와 상관없이 고정값만 깎고, 크기로 계산한 값은 타격 세기(히트스탑·연출)로 쓴다.
-                int healthDamage = config.Rules.ThrowSlamOnly ? config.Combat.FixedDamage.Fragment : -1;
+                int healthDamage = config.Rules.ThrowSlamOnly ? config.Combat.FixedDamage.Fragment + ShotDamageBonus(s, f, config) : -1;
                 if (FighterCombat.CanBeHit(victim, config))
                     FighterCombat.ProjectileHit(ref victim, struck, damage, direction, d.ShotKnockback, at, config, s.Tick, events, healthDamage);
                 events.Add(new SimEvent(s.Tick, SimEventType.FragmentHit, struck, at, direction, area));

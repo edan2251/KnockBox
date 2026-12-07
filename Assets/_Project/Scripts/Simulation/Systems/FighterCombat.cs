@@ -1472,7 +1472,8 @@ namespace Knockbox.Simulation
             // 명중: 넉백은 속도를 대체한다. 경직이 풀리기 전에 다시 맞으면 넉백 × 0.85^n, 경직 × 0.8^n.
             int n = snapDefender.IsLaunched ? snapDefender.ComboHits : 0;
             float knockback = strike.Knockback * SimMath.Pow(c.ComboKnockbackDecay, n);
-            defender.Velocity = strike.Direction * knockback;
+            // 거대화(2026-12-08): 맞아 날아가는 속도만 줄인다(경직은 원래 넉백으로 정한다).
+            defender.Velocity = strike.Direction * (knockback * Augments.KnockbackScale(defender.Augments, config));
             defender.Health = SimMath.Max(0, defender.Health - strike.Damage);
             // 박힘 피해 규칙: 다른 공격에 맞으면 던진 힘이 끝난다(이후 박혀도 던지기 피해 없음).
             if (config.Rules.ThrowSlamOnly)
@@ -1499,7 +1500,8 @@ namespace Knockbox.Simulation
             bool lunging = defender.Action == ActionState.Lunge;
             int n = defender.IsLaunched ? defender.ComboHits : 0;
             float k = knockback * SimMath.Pow(c.ComboKnockbackDecay, n);
-            defender.Velocity = direction * k;
+            // 거대화(2026-12-08): 맞아 날아가는 속도만 줄인다(경직은 원래 넉백으로 정한다).
+            defender.Velocity = direction * (k * Augments.KnockbackScale(defender.Augments, config));
             defender.Health = SimMath.Max(0, defender.Health - (healthDamage >= 0 ? healthDamage : damage));
             if (config.Rules.ThrowSlamOnly)
                 EndThrowSlam(ref defender);

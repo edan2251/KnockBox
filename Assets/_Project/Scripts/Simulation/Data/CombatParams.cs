@@ -322,6 +322,99 @@ namespace Knockbox.Simulation
     }
 
     /// <summary>
+    /// 파워업 카드 8종의 효과 수치(2026-12-08 카드 개발 1단계, 플레이테스트로 조정할 시작값).
+    /// 카드 수치는 판정에 들어가므로 설정 체크섬에 묶어야 하는데, 기존 FixedDamageParams처럼 이 묶음도 CombatParams.Visit에는 넣지 않고
+    /// SimConfig.Visit이 파워업 카드 설정(<see cref="MatchParams.PowerCards"/>)이 켜졌을 때만 해시한다(그 전 기록의 설정 체크섬 유지).
+    /// 값은 CardCollectionRules.Apply(powerCards: true)가 채운다. 튜닝 에셋을 거치지 않으므로 기본값 0은 "카드 효과 없음"이다.
+    /// </summary>
+    [Serializable]
+    public struct PowerCardParams
+    {
+        /// <summary>거대화 1장·2장의 최대 체력(기본 최대 체력 대신). 몸 크기는 바꾸지 않는다(2026-12-08 사용자 결정).</summary>
+        public int GiantMaxHealth1;
+        public int GiantMaxHealth2;
+        /// <summary>
+        /// 거대화의 무게감(2026-12-08 카드 2단계). 받는 밀림 배율(박치기·파편·구조물에 맞아 날아가는 속도, 경직 시간은 그대로),
+        /// 땅에서 가속·감속 배율, 최고 이동 속도 배율, 떨어질 때 중력 배율. 던져질 때 날아가는 속도·점프 높이·박치기 속도는 그대로다. 0은 효과 없음.
+        /// </summary>
+        public float GiantKnockback1;
+        public float GiantKnockback2;
+        public float GiantGroundAccel1;
+        public float GiantGroundAccel2;
+        public float GiantRunSpeed1;
+        public float GiantRunSpeed2;
+        public float GiantFallGravity1;
+        public float GiantFallGravity2;
+        /// <summary>
+        /// 파편 채굴(2026-12-08 카드 2단계, 같은 날 피드백 "파괴된 만큼"): 3단 박치기가 떼어 낸 보로노이 칸마다 하나씩 부스러기 대신 주울 수 있는 조각으로 남긴다.
+        /// 한 번에 남기는 최대 수(1장·2장, 큰 칸부터). 조각 자리는 모두 8개라 넘치면 가장 오래 쉰 조각이 자리를 내준다.
+        /// </summary>
+        public int MineShards1;
+        public int MineShards2;
+        /// <summary>
+        /// 파워업 카드 경기에서 구멍(원래 지형 자리) 안에 멈춘 조각이 부서지기까지 생긴 뒤 지나야 하는 틱(2026-12-08 피드백: 곧 부서짐).
+        /// 그 전 설정은 이 값 없이 예전 기준이다.
+        /// </summary>
+        public int RestCrumbleTicks;
+        /// <summary>
+        /// 팽창 파편(2026-12-08 카드 2단계, 같은 날 피드백으로 단계별 확대·피해): 던지는 속도 배율(던진 사람이 카드를 가졌을 때),
+        /// 한 단계 커지는 비행 틱(1장·2장), 단계마다 더하는 크기 배율과 체력 피해. 크기 = 1 + 단계 × SwellStepScale,
+        /// 피해 = 파편 고정 피해 + 단계 × SwellStepDamage. 상한 없이 날아가는 동안 계속 커진다(비행은 ShotMaxTicks까지).
+        /// </summary>
+        public float SwellSpeed;
+        public int SwellStepTicks1;
+        public int SwellStepTicks2;
+        public float SwellStepScale;
+        public int SwellStepDamage;
+
+        public static PowerCardParams Default => new PowerCardParams
+        {
+            GiantMaxHealth1 = 125,
+            GiantMaxHealth2 = 150,
+            // 2026-12-08 사용자 피드백("조금 더 무거워도"): 0.85/0.75 → 0.75/0.6, 0.8/0.65 → 0.65/0.5, 0.92/0.85 → 0.88/0.8, 1.15/1.25 → 1.3/1.5.
+            GiantKnockback1 = .75f,
+            GiantKnockback2 = .6f,
+            GiantGroundAccel1 = .65f,
+            GiantGroundAccel2 = .5f,
+            GiantRunSpeed1 = .88f,
+            GiantRunSpeed2 = .8f,
+            GiantFallGravity1 = 1.3f,
+            GiantFallGravity2 = 1.5f,
+            MineShards1 = 3,
+            MineShards2 = 5,
+            RestCrumbleTicks = 300,
+            SwellSpeed = .75f,
+            // 2026-12-08 세 번째 피드백("더 빨리 커져도"): 18/12틱(0.3/0.2초) → 12/8틱(0.2/0.13초).
+            SwellStepTicks1 = 12,
+            SwellStepTicks2 = 8,
+            SwellStepScale = .5f,
+            SwellStepDamage = 2,
+        };
+
+        public readonly void Visit<T>(ref T v) where T : struct, IStateVisitor
+        {
+            v.Value(nameof(GiantMaxHealth1), GiantMaxHealth1);
+            v.Value(nameof(GiantMaxHealth2), GiantMaxHealth2);
+            v.Value(nameof(GiantKnockback1), GiantKnockback1);
+            v.Value(nameof(GiantKnockback2), GiantKnockback2);
+            v.Value(nameof(GiantGroundAccel1), GiantGroundAccel1);
+            v.Value(nameof(GiantGroundAccel2), GiantGroundAccel2);
+            v.Value(nameof(GiantRunSpeed1), GiantRunSpeed1);
+            v.Value(nameof(GiantRunSpeed2), GiantRunSpeed2);
+            v.Value(nameof(GiantFallGravity1), GiantFallGravity1);
+            v.Value(nameof(GiantFallGravity2), GiantFallGravity2);
+            v.Value(nameof(MineShards1), MineShards1);
+            v.Value(nameof(MineShards2), MineShards2);
+            v.Value(nameof(RestCrumbleTicks), RestCrumbleTicks);
+            v.Value(nameof(SwellSpeed), SwellSpeed);
+            v.Value(nameof(SwellStepTicks1), SwellStepTicks1);
+            v.Value(nameof(SwellStepTicks2), SwellStepTicks2);
+            v.Value(nameof(SwellStepScale), SwellStepScale);
+            v.Value(nameof(SwellStepDamage), SwellStepDamage);
+        }
+    }
+
+    /// <summary>
     /// 리워크 3단계 경기장 부분 파괴(2026-11-25 방사형 금·물리 조각으로 개편). 켜진 설정이면 경기 맵의 단단한 지형(바깥 테두리 제외)이
     /// 던져진 몸·박치기의 충격(벽을 미는 속도 성분의 제곱)만큼 맞은 점에서 금 여러 갈래가 부채꼴로 퍼진다. 같은 자리를 다시 맞으면 금이 길어지고,
     /// 이웃한 두 갈래 사이 쐐기 전체가 금 안에 들어오면 그 쐐기가 떨어져 구조물 물리로 구르는 조각이 된다(이미 보이던 금으로만 갈라짐).
@@ -1084,6 +1177,8 @@ namespace Knockbox.Simulation
         public BoundaryRescueParams Rescue;
         /// <summary>박힘 규칙 경기의 고정 피해(2026-12-03). CombatParams.Visit에는 넣지 않고 SimConfig.Visit이 규칙이 켜졌을 때만 해시한다.</summary>
         public FixedDamageParams FixedDamage;
+        /// <summary>파워업 카드 수치(2026-12-08). CombatParams.Visit에는 넣지 않고 SimConfig.Visit이 파워업 카드 설정에서만 해시한다.</summary>
+        public PowerCardParams PowerCards;
 
         public static CombatParams Default => new CombatParams
         {

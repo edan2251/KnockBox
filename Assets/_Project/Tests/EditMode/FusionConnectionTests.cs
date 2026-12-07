@@ -18,7 +18,9 @@ namespace Knockbox.Tests.EditMode
             // 2026-11-24: 리워크 3단계 지형 상태(두 점 절단)로 스냅숏 8708 → 9780(의도한 접속 분리).
             // 2026-12-05: 모놀리스 개편(카드 다섯째 칸·경기 시작 선택 상태, 카드 뽑기 설정)으로 스냅숏 9884 → 9900, draft1(의도한 접속 분리).
             // 2026-12-06: 잡기 수정(헛잡기 후 이동·상대·파편 같은 기준, 설정 체크섬이 다름). 스냅숏 크기는 그대로, grab2(의도한 접속 분리).
-            Assert.AreEqual("same-prediction1-snapshot9900-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1-rotation2-draft1-grab2", version);
+            // 2026-12-08: 파워업 카드 8종(카드 목록·최대 장수·카드 수치, 설정 체크섬이 다름). 스냅숏 크기는 그대로, cards1(의도한 접속 분리).
+            Assert.AreEqual("same-prediction1-snapshot9900-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1-rotation2-draft1-grab2-cards1", version);
+            Assert.AreNotEqual("same-prediction1-snapshot9900-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1-rotation2-draft1-grab2", version, "파워업 카드 전 빌드와 섞이지 않는다");
             Assert.AreNotEqual("same-prediction1-snapshot9900-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1-rotation2-draft1", version, "잡기 수정 전 빌드와 섞이지 않는다");
             Assert.AreNotEqual("same-prediction1-snapshot9884-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1-rotation2", version, "모놀리스 개편 전 빌드와 섞이지 않는다");
             Assert.AreNotEqual("same-prediction1-snapshot9856-tick60-delay0-hover1-hold144-carry2-exit72-results3-name1-end1-rotation2", version);

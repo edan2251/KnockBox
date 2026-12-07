@@ -261,6 +261,13 @@ namespace Knockbox.Tests.EditMode
                         "박힘 규칙이 꺼진 설정은 고정 피해 수치와 상관없이 예전 체크섬 그대로여야 함: " + path);
                     continue;
                 }
+                if (path.StartsWith("Combat.PowerCards.", StringComparison.Ordinal))
+                {
+                    // 파워업 카드 수치(2026-12-08)는 파워업 카드 설정(Match.PowerCards)이 켜졌을 때만 해시한다. 켜진 경우는 PowerCards_EveryLeafIsHashedWhenEnabled가 확인한다.
+                    Assert.AreEqual(combatBase, new SimConfig(MovementParams.Default, MatchParams.Default, c, rules).ComputeChecksum(),
+                        "파워업 카드를 끈 설정은 카드 수치와 상관없이 예전 체크섬 그대로여야 함: " + path);
+                    continue;
+                }
                 if(!smoothBoxes && path=="Combat.Props.ReleasedBoxFrictionScale")
                 {
                     // The old replay path has no release ratio. Assert that contract;
@@ -355,6 +362,30 @@ namespace Knockbox.Tests.EditMode
             }
             Assert.AreEqual(5, count, "고정 피해 수치 5개(박힘·박치기 1~3단·파편)");
             Assert.AreEqual(string.Empty, missing.ToString(), "박힘 규칙 경기의 고정 피해 수치가 설정 체크섬에 빠짐");
+        }
+
+        [Test]
+        public void PowerCards_EveryLeafIsHashedWhenEnabled()
+        {
+            var combat = CombatParams.Default;
+            combat.PowerCards = PowerCardParams.Default;
+            var match = MatchParams.Default;
+            match.PowerCards = true;
+            var rules = RuleSet.Brawl;
+            uint baseChecksum = new SimConfig(MovementParams.Default, match, combat, rules).ComputeChecksum();
+            var missing = new System.Text.StringBuilder();
+            int count = 0;
+            foreach (var (path, mutate) in Leaves(typeof(CombatParams), "Combat."))
+            {
+                if (!path.StartsWith("Combat.PowerCards.", StringComparison.Ordinal))
+                    continue;
+                count++;
+                var c = (CombatParams)mutate(combat);
+                if (new SimConfig(MovementParams.Default, match, c, rules).ComputeChecksum() == baseChecksum)
+                    missing.AppendLine(path);
+            }
+            Assert.Greater(count, 0, "파워업 카드 수치");
+            Assert.AreEqual(string.Empty, missing.ToString(), "파워업 카드 경기의 카드 수치가 설정 체크섬에 빠짐");
         }
 
         [Test]

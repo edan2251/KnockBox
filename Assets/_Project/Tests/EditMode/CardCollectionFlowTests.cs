@@ -445,34 +445,43 @@ namespace Knockbox.Tests.EditMode
         }
 
         [Test]
-        public void PracticeCheatCard_ForcedRarity_AvoidsOtherSlots_FallsBackWhenRarityMissing()
+        public void PracticeCheatNextCard_CyclesListOrder_SkipsHeldAndOtherSlots_HonorsRarity()
         {
+            // 2026-12-08: 1·2·3은 무작위 다시 뽑기 대신 카드 목록의 다음 카드(Shift는 이전 카드)로 바꾼다.
             var cards=new[]
             {
                 DraftCard(0,AugmentRarity.Common,false),DraftCard(1,AugmentRarity.Common,true),DraftCard(2,AugmentRarity.Rare,false),
-                DraftCard(3,AugmentRarity.Rare,false),DraftCard(4,AugmentRarity.Common,false),
+                DraftCard(3,AugmentRarity.Rare,false),DraftCard(4,AugmentRarity.Common,false),DraftCard(5,AugmentRarity.Common,false),
             };
             var config=DraftConfig(false,cards);
             MatchState m=default;
             m.SetOption(0,PickOption.AugmentBase+cards[0].Id);m.SetOption(1,PickOption.AugmentBase+cards[2].Id);m.SetOption(2,PickOption.AugmentBase+cards[4].Id);
             AugmentState held=default;held.Add(cards[1].Id);
-            var random=new System.Random(3);
-            for(int t=0;t<300;t++)
+            Assert.AreEqual(cards[3].Id,DebugHotkeys.PracticeCheatNextCard(config,m,held,0,null),"가진 중복 불가 카드(1)와 다른 비석의 카드(2)를 건너뛴다");
+            Assert.AreEqual(cards[5].Id,DebugHotkeys.PracticeCheatNextCard(config,m,held,0,null,-1),"이전 카드는 목록 끝에서 돌아온다");
+            Assert.AreEqual(cards[3].Id,DebugHotkeys.PracticeCheatNextCard(config,m,held,2,AugmentRarity.Rare),"희귀를 정하면 다른 비석에 없는 희귀 카드");
+            Assert.AreEqual(cards[5].Id,DebugHotkeys.PracticeCheatNextCard(config,m,held,2,AugmentRarity.Legendary),"전설 카드가 없으면 아무 등급의 다음 카드");
+            // 같은 키를 계속 누르면 고를 수 있는 카드를 목록 순서대로 돌아 원래 카드로 돌아온다.
+            var seen=new System.Collections.Generic.List<int>();
+            for(int t=0;t<4;t++)
             {
-                int rare=DebugHotkeys.PracticeCheatCard(config,m,held,0,AugmentRarity.Rare,random);
-                Assert.AreEqual(cards[3].Id,rare,"희귀를 정하면 다른 비석(희귀 2)과 겹치지 않는 희귀 카드");
-                int any=DebugHotkeys.PracticeCheatCard(config,m,held,1,null,random);
-                Assert.AreNotEqual(cards[1].Id,any,"가진 중복 불가 카드는 나오지 않음");
-                Assert.AreNotEqual(cards[0].Id,any);Assert.AreNotEqual(cards[4].Id,any,"다른 비석의 카드와 겹치지 않음");
-                int legendary=DebugHotkeys.PracticeCheatCard(config,m,held,2,AugmentRarity.Legendary,random);
-                Assert.AreNotEqual(cards[1].Id,legendary,"전설 카드가 없으면 아무 카드(가진 중복 불가 제외)");
-                Assert.IsTrue(legendary==cards[3].Id||legendary==cards[4].Id,"그때도 다른 비석과 겹치지 않는 카드 먼저");
+                int next=DebugHotkeys.PracticeCheatNextCard(config,m,held,0,null);
+                seen.Add(next);m.SetOption(0,PickOption.AugmentBase+next);
             }
-            // 카드 3장·비석 3개(지금 Main): 다른 비석과 겹치지 않는 카드는 지금 비석의 카드뿐이라 같은 카드가 다시 나온다.
+            CollectionAssert.AreEqual(new[]{cards[3].Id,cards[5].Id,cards[0].Id,cards[3].Id},seen);
+            // 카드 3장·비석 3개(시험 카드 설정): 다른 비석과 겹치지 않는 다른 카드가 없으면 지금 카드 그대로(표시만 다시).
             var main=DraftConfig(true);
             var w=DraftWorld(main);var opening=w.State.Match;
             for(int i=0;i<3;i++)
-                Assert.AreEqual(PickOption.AugmentOf(opening.GetOption(i)),DebugHotkeys.PracticeCheatCard(main,opening,default,i,AugmentRarity.Legendary,random));
+                Assert.AreEqual(PickOption.AugmentOf(opening.GetOption(i)),DebugHotkeys.PracticeCheatNextCard(main,opening,default,i,AugmentRarity.Legendary));
+            // 파워업 카드 8종: 최대 장수까지 가진 카드는 건너뛴다.
+            var combat=BrawlParams.Combat(CombatParams.Default,combinedAttackInput:true,revisedBalance:true);
+            var power=CardCollectionRules.Apply(new SimConfig(BrawlParams.Movement(MovementParams.Default),BrawlParams.Match(MatchParams.Default),combat,RuleSet.Brawl),cardDraft:true,powerCards:true);
+            MatchState pm=default;
+            pm.SetOption(0,PickOption.AugmentBase+CardCollectionRules.ShardMining);pm.SetOption(1,PickOption.AugmentBase+CardCollectionRules.Meteor);pm.SetOption(2,PickOption.AugmentBase+CardCollectionRules.Giant);
+            AugmentState two=default;two.Add(CardCollectionRules.SwellingShard);two.Add(CardCollectionRules.SwellingShard);
+            Assert.AreEqual(CardCollectionRules.SweepGrab,DebugHotkeys.PracticeCheatNextCard(power,pm,two,0,null),"팽창 파편 2/2장이면 건너뛴다");
+            Assert.AreEqual(CardCollectionRules.LungeGrab,DebugHotkeys.PracticeCheatNextCard(power,pm,two,0,null,-1));
         }
 
         [TestCase(true)] [TestCase(false)]
@@ -510,6 +519,211 @@ namespace Knockbox.Tests.EditMode
             rec.Finish(w.ComputeChecksum());
             Assert.AreEqual(rec.FinalChecksum,InputRecording.FromBytes(rec.ToBytes()).Replay(config,arena));
             TestContext.WriteLine($"{rec.Count} ticks, collected {w.State.Fighter0.Augments.Count}/{w.State.Fighter1.Augments.Count}, checksum {rec.FinalChecksum:X8}");
+        }
+
+        // 파워업 카드 8종(2026-12-08 카드 개발 1단계) -------------------------------------------------------------
+
+        static SimConfig PowerConfig(bool fast = false, AugmentDef[] cards = null)
+        {
+            var combat = BrawlParams.Combat(CombatParams.Default, combinedAttackInput:true, revisedBalance:true);
+            var original = new SimConfig(BrawlParams.Movement(MovementParams.Default), BrawlParams.Match(MatchParams.Default), combat, RuleSet.Brawl);
+            var config = CardCollectionRules.Apply(original, cardDraft:true, powerCards:true);
+            var match = config.Match; combat = config.Combat;
+            if(fast) { match.IntroCountdownTicks=6;match.CountdownTicks=6;match.KoTicks=6;match.PickHoldTicks=4;match.MatchEndMinTicks=60;combat.MaxHealth=1; }
+            return new SimConfig(config.Movement,match,combat,config.Rules,cards ?? config.Augments);
+        }
+
+        static AugmentState Held(params int[] ids)
+        {
+            var held=new AugmentState();
+            foreach(int id in ids)held.Add(id);
+            return held;
+        }
+
+        static AugmentDef Def(SimConfig config,int id)
+        {
+            Assert.IsTrue(Augments.TryGet(config,id,out var def),"카드 "+id);
+            return def;
+        }
+
+        [Test]
+        public void PowerCards_OptIn_EightCardsFrom1003_OldDraftConfigUnchanged()
+        {
+            var draft=DraftConfig();var power=PowerConfig();
+            Assert.IsFalse(draft.Match.PowerCards);Assert.IsTrue(power.Match.PowerCards);
+            Assert.AreEqual(CardCollectionRules.Cards.Length,draft.Augments.Length,"카드 뽑기만 켠 그 전 설정은 시험 카드 3장 그대로");
+            Assert.AreEqual(0,draft.Combat.PowerCards.GiantMaxHealth1,"그 전 설정은 카드 수치가 비어 있다");
+            Assert.AreNotEqual(draft.ComputeChecksum(),power.ComputeChecksum());
+            // 카드 수치는 파워업 카드 설정에서만 체크섬에 들어간다.
+            var combat=draft.Combat;combat.PowerCards=PowerCardParams.Default;
+            Assert.AreEqual(draft.ComputeChecksum(),new SimConfig(draft.Movement,draft.Match,combat,draft.Rules,draft.Augments).ComputeChecksum());
+            combat=power.Combat;combat.PowerCards.GiantMaxHealth1++;
+            Assert.AreNotEqual(power.ComputeChecksum(),new SimConfig(power.Movement,power.Match,combat,power.Rules,power.Augments).ComputeChecksum());
+            // powerCards는 카드 뽑기와 함께만 켜진다.
+            var plain=CardCollectionRules.Apply(new SimConfig(draft.Movement,BrawlParams.Match(MatchParams.Default),draft.Combat,RuleSet.Brawl),powerCards:true);
+            Assert.IsFalse(plain.Match.PowerCards);
+            int[] ids={1003,1004,1005,1006,1007,1008,1009,1010};
+            Assert.AreEqual(ids.Length,power.Augments.Length);
+            for(int i=0;i<ids.Length;i++)
+            {
+                var def=power.Augments[i];
+                Assert.AreEqual(ids[i],def.Id);Assert.AreEqual(CardCollectionRules.PowerCards[i].Name,def.Name);
+                bool blink=def.Id==CardCollectionRules.ThrowBlink;
+                Assert.AreEqual(blink?1:2,def.MaxStacks,def.Name);Assert.AreEqual(blink,def.Unique,def.Name);
+            }
+            for(int id=1000;id<1003;id++)Assert.IsFalse(Augments.TryGet(power,id,out _),"시험 카드는 파워업 카드 설정에 없다");
+        }
+
+        [Test]
+        public void PowerCards_CapAndUnique_CheckedOnOfferAndGrant_OldDraftHasNoCap()
+        {
+            var power=PowerConfig();var m=power.Match;
+            var meteor=Def(power,CardCollectionRules.Meteor);var blink=Def(power,CardCollectionRules.ThrowBlink);
+            Assert.IsTrue(MatchFlow.CanOffer(meteor,Held(CardCollectionRules.Meteor),m),"1장이면 2장째 후보");
+            Assert.IsFalse(MatchFlow.CanOffer(meteor,Held(CardCollectionRules.Meteor,CardCollectionRules.Meteor),m),"상한 2장");
+            Assert.IsTrue(MatchFlow.CanOffer(blink,default,m));
+            Assert.IsFalse(MatchFlow.CanOffer(blink,Held(CardCollectionRules.ThrowBlink),m),"투척 점멸은 1장");
+            Assert.IsTrue(MatchFlow.CanOffer(meteor,Held(CardCollectionRules.ThrowBlink,CardCollectionRules.Giant),m),"다른 카드 보유는 상관없다");
+            // 지급도 같은 기준: 상한에 닿은 카드는 칸을 쓰지 않는다.
+            var f=new FighterState();
+            Augments.Grant(ref f,CardCollectionRules.Meteor,power);Augments.Grant(ref f,CardCollectionRules.Meteor,power);
+            Augments.Grant(ref f,CardCollectionRules.Meteor,power);
+            Assert.AreEqual(2,f.Augments.Count);Assert.AreEqual(2,f.Augments.Stacks(CardCollectionRules.Meteor));
+            Augments.Grant(ref f,CardCollectionRules.ThrowBlink,power);Augments.Grant(ref f,CardCollectionRules.ThrowBlink,power);
+            Assert.AreEqual(1,f.Augments.Stacks(CardCollectionRules.ThrowBlink));Assert.AreEqual(3,f.Augments.Count);
+            Augments.Grant(ref f,999,power);Assert.AreEqual(3,f.Augments.Count,"목록에 없는 카드는 주지 않는다");
+            // 그 전 설정(시험 카드)은 최대 장수를 보지 않는다(기록 재현).
+            var draft=DraftConfig();var test=draft.Augments[0];
+            var four=Held(test.Id,test.Id,test.Id,test.Id);
+            Assert.IsTrue(MatchFlow.CanOffer(test,four,draft.Match),"시험 카드는 MaxStacks 4를 넘어도 후보");
+            var g=new FighterState{Augments=four};Augments.Grant(ref g,test.Id,draft);Assert.AreEqual(5,g.Augments.Count);
+            // 상대의 보유 장수는 내 후보에 영향이 없다: 후보 판정은 그 선수의 목록만 받는다.
+        }
+
+        [Test]
+        public void PowerCards_Draw_NeverOffersCappedCards_AndShortPoolsOfferTwoOneZero()
+        {
+            var power=PowerConfig();
+            var held=Held(CardCollectionRules.Meteor,CardCollectionRules.Meteor,CardCollectionRules.ThrowBlink,CardCollectionRules.Giant);
+            for(uint seed=1;seed<=300;seed++)
+            {
+                var m=new MatchState();var rng=new SimRng(seed);
+                var fighter=new FighterState{Augments=held};
+                int count=MatchFlow.BuildOptions(ref m,ref rng,fighter,power);
+                Assert.AreEqual(3,count);
+                var seen=new HashSet<int>();
+                for(int i=0;i<count;i++)
+                {
+                    int id=PickOption.AugmentOf(m.GetOption(i));
+                    Assert.IsTrue(seen.Add(id),"한 화면에 같은 카드는 한 번");
+                    Assert.AreNotEqual(CardCollectionRules.Meteor,id,"상한 도달");Assert.AreNotEqual(CardCollectionRules.ThrowBlink,id,"중복 불가");
+                }
+            }
+            // 후보가 모자라면 남은 만큼만, 없으면 0(선택을 건너뛴다).
+            var three=new[]{Def(power,CardCollectionRules.Meteor),Def(power,CardCollectionRules.Giant),Def(power,CardCollectionRules.ThrowBlink)};
+            var small=PowerConfig(cards:three);
+            int Offer(params int[] ids){var m=new MatchState();var rng=new SimRng(7u);return MatchFlow.BuildOptions(ref m,ref rng,new FighterState{Augments=Held(ids)},small);}
+            Assert.AreEqual(3,Offer());
+            Assert.AreEqual(2,Offer(CardCollectionRules.ThrowBlink));
+            Assert.AreEqual(1,Offer(CardCollectionRules.ThrowBlink,CardCollectionRules.Meteor,CardCollectionRules.Meteor));
+            Assert.AreEqual(0,Offer(CardCollectionRules.ThrowBlink,CardCollectionRules.Meteor,CardCollectionRules.Meteor,CardCollectionRules.Giant,CardCollectionRules.Giant));
+        }
+
+        [Test]
+        public void PowerCards_GiantPickedAtOpening_RoundOneStartsWithCardMaxHealth_RematchResets()
+        {
+            var power=PowerConfig(true);var combat=power.Combat;combat.MaxHealth=100;
+            power=new SimConfig(power.Movement,power.Match,combat,power.Rules,power.Augments);
+            Assert.AreEqual(100,Augments.MaxHealth(default,power));
+            Assert.AreEqual(125,Augments.MaxHealth(Held(CardCollectionRules.Giant),power));
+            Assert.AreEqual(150,Augments.MaxHealth(Held(CardCollectionRules.Giant,CardCollectionRules.Giant),power));
+            Assert.AreEqual(100,Augments.MaxHealth(Held(CardCollectionRules.Giant),DraftConfig()),"그 전 설정은 카드와 상관없이 기본 최대 체력");
+            var w=DraftWorld(power);
+            Assert.AreEqual(MatchPhase.SetPick,w.State.Match.Phase);Assert.AreEqual(0,w.State.Match.Picker);
+            w.State.Match.SetOption(0,PickOption.AugmentBase+CardCollectionRules.Giant);
+            FinishPick(w,0);
+            Assert.AreEqual(1,w.State.Match.Picker);
+            for(int i=0;i<3;i++)if(PickOption.AugmentOf(w.State.Match.GetOption(i))==CardCollectionRules.Giant)
+                w.State.Match.SetOption(i,PickOption.AugmentBase+CardCollectionRules.Meteor);
+            FinishPick(w,0);
+            Assert.AreEqual(MatchPhase.Countdown,w.State.Match.Phase,"경기 시작 선택 뒤 바로 1라운드");
+            Assert.AreEqual(125,w.State.Fighter0.Health,"첫 카드로 고른 거대화가 1라운드부터");
+            Assert.AreEqual(100,w.State.Fighter1.Health);
+            // 다음 라운드도 보유 카드 기준 최대 체력으로 시작한다.
+            LoseRound(w,1);Fighting(w);
+            Assert.AreEqual(125,w.State.Fighter0.Health);Assert.AreEqual(100,w.State.Fighter1.Health);
+            // 재대결은 카드를 지우고 기본 최대 체력으로(경기 시작 선택 전).
+            var state=w.State;SimState.StartNewMatch(ref state,power,Arena);
+            Assert.AreEqual(0,state.Fighter0.Augments.Count);Assert.AreEqual(100,state.Fighter0.Health);Assert.AreEqual(100,state.Fighter1.Health);
+        }
+
+        [Test]
+        public void RecordingConfigLookup_FindsDraftBeforeAndAfterPowerCards()
+        {
+            var root=new GameObject("Power card lookup");root.SetActive(false);
+            try
+            {
+                var r=root.AddComponent<MatchRunner>();r.BrawlExperiment=true;r.Rules=RuleSet.Brawl;
+                r.Tuning=AssetDatabase.LoadAssetAtPath<MovementTuning>("Assets/_Project/Data/Tuning/MovementTuning.asset");
+                r.CombatTuning=AssetDatabase.LoadAssetAtPath<CombatTuning>("Assets/_Project/Data/Tuning/CombatTuning.asset");
+                r.FrontendEnabled=true;
+                var current=r.CreateConfig();
+                Assert.IsTrue(current.Match.PowerCards,"Main 설정은 파워업 카드");
+                r.FrontendEnabled=false;
+                var before=CardCollectionRules.Apply(r.CreateConfig(),vsIntro:false,lobbyExit:true,cardDraft:true);
+                r.FrontendEnabled=true;
+                Assert.IsFalse(before.Match.PowerCards);
+                foreach(var c in new[]{current,before})
+                {
+                    var w=World(c);
+                    var recording=InputRecording.Begin(c,Arena,7u,w.State.Fighter0.Position,w.State.Fighter1.Position,MatchPhase.Countdown,c.Rules.Format());
+                    var found=r.FindRecordedConfig(recording);
+                    Assert.IsNotNull(found);Assert.AreEqual(c.ComputeChecksum(),found.ComputeChecksum());
+                    Assert.AreEqual(c.Match.PowerCards,found.Match.PowerCards);Assert.AreEqual(c.Augments.Length,found.Augments.Length);
+                }
+            }
+            finally{Object.DestroyImmediate(root);}
+        }
+
+        [Test]
+        public void PowerCards_ReplayAndRollbackSevenFrames_ExactChecksum()
+        {
+            var config=PowerConfig(true);
+            // 빠른 경기: 기본 최대 체력 1, 거대화는 2·3(최대 체력을 바꾸는 경로를 짧게 지난다).
+            var combat=config.Combat;combat.PowerCards.GiantMaxHealth1=2;combat.PowerCards.GiantMaxHealth2=3;
+            config=new SimConfig(config.Movement,config.Match,combat,config.Rules,config.Augments);
+            var arena=Arena;var w=DraftWorld(config);
+            var rec=InputRecording.Begin(config,arena,7u,SimState.SpawnCenter(config,arena,0),SimState.SpawnCenter(config,arena,1),MatchPhase.Countdown,config.Rules.Format());
+            w.State=rec.BuildState(config,new[]{arena});
+            var sync=new SyncTest<SimWorld>(w,7);
+            var p1=new FrontendInputSource(()=>w,()=>false,new BrawlChaserBot(()=>w,0,10),0,true);
+            var p2=new FrontendInputSource(()=>w,()=>false,new BrawlBot(()=>w,1,0xB22u),1,true);
+            int t=0;
+            for(;t<40000 && w.State.Match.Phase!=MatchPhase.MatchEnd;t++)
+            {
+                // 고르는 선수에게 거대화가 나오면 그것을 고르게 해 최대 체력 경로를 지나게 한다(입력으로만, 상태 주입 없음).
+                InputFrame a=p1.Poll(t),b=p2.Poll(t);
+                if(w.State.Match.Phase==MatchPhase.SetPick && w.State.Match.PickedAt<0 && w.State.Match.PhaseTick>2)
+                    for(int i=0;i<w.State.Match.OptionCount;i++)
+                        if(PickOption.AugmentOf(w.State.Match.GetOption(i))==CardCollectionRules.Giant && w.State.Match.PhaseTick%2==1)
+                        {
+                            var press=Press(MatchFlow.OptionButton(i));
+                            if(w.State.Match.Picker==0)a=press;else b=press;
+                        }
+                rec.Append(a,b);sync.Advance(a,b);
+            }
+            Assert.AreEqual(MatchPhase.MatchEnd,w.State.Match.Phase);
+            Assert.GreaterOrEqual(w.State.Fighter0.Augments.Count+w.State.Fighter1.Augments.Count,1);
+            for(int k=0;k<2;k++)
+            {
+                var held=w.State.GetFighter(k).Augments;
+                for(int i=0;i<held.Count;i++)Assert.LessOrEqual(held.Stacks(held.Get(i)),Def(config,held.Get(i)).MaxStacks,"상한");
+            }
+            Assert.AreEqual(0,sync.MismatchCount,sync.FirstMismatch?.ToString());
+            rec.Finish(w.ComputeChecksum());
+            Assert.AreEqual(rec.FinalChecksum,InputRecording.FromBytes(rec.ToBytes()).Replay(config,arena));
+            int giants=w.State.Fighter0.Augments.Stacks(CardCollectionRules.Giant)+w.State.Fighter1.Augments.Stacks(CardCollectionRules.Giant);
+            TestContext.WriteLine($"{rec.Count} ticks, cards {w.State.Fighter0.Augments.Count}/{w.State.Fighter1.Augments.Count}, giant {giants}, checksum {rec.FinalChecksum:X8}");
         }
     }
 }
