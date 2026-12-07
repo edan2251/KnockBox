@@ -250,6 +250,9 @@ namespace Knockbox.Tests.PlayMode
         /// 봇 켜기는 상대 입력과 이름만 바꾸며, 맵 변경은 다른 맵으로 다시 열어도 진행도가 남고, 대결 시작은 봇을 켜고 1라운드로 간다.
         /// 2026-12-02: 자유 연습의 상대는 회색이고, R은 예약이다. 두 선수가 서면 진화 연출(입력 비움)을 거쳐 정점에서 봇을 켜고,
         /// 낙하가 끝나면 1라운드로 간다. 대결의 상대는 실제 P2 색이다.
+        /// 2026-12-07: 두 선수가 서면 상대가 먼저 봇으로 진화(제자리 점프 정점에서 번쩍임)한 뒤 착지하면 머리 위에 난이도 고르기 줄(카드 등급색)이 뜨고,
+        /// 진화 도중의 취소는 착지할 때 해 입력을 돌려주며,
+        /// R로 확정한 난이도가 봇과 이름("봇 (어려움)")에 들어간다.
         /// </summary>
         [UnityTest]
         public IEnumerator ActualMain_PracticeSpace_BotMapChangeKeepsProgress_DuelStartsRoundOne()
@@ -299,8 +302,9 @@ namespace Knockbox.Tests.PlayMode
             Assert.AreEqual(1f,topName.rectTransform.localScale.x,.02f);
 
             practice.SetBot(true);yield return null;
-            Assert.IsInstanceOf<BrawlBot>(runner.PracticeOpponent);
-            Assert.AreEqual(FrontendController.PracticeBotName,runner.GetComponent<MatchPresenter>().PlayerName(1));
+            Assert.IsInstanceOf<PracticeBot>(runner.PracticeOpponent);
+            Assert.AreEqual(BotDifficulty.Normal,practice.Difficulty,"기본 난이도는 보통");
+            Assert.AreEqual(FrontendController.PracticeBotTitle(BotDifficulty.Normal),runner.GetComponent<MatchPresenter>().PlayerName(1));
 
             var list=practice.Checklist;
             string before=runner.World.Arena.Name;
@@ -309,7 +313,7 @@ namespace Knockbox.Tests.PlayMode
             if(SimState.RotationCount(runner.World.Config,Enumerable.Range(0,runner.World.ArenaCount).Select(runner.World.GetArena).ToArray())>1)
                 Assert.AreNotEqual(before,runner.World.Arena.Name,"T: 다른 맵");
             Assert.AreSame(list,practice.Checklist,"맵을 바꿔도 진행도는 그대로");
-            Assert.IsInstanceOf<BrawlBot>(runner.PracticeOpponent,"연습 상대도 그대로");
+            Assert.IsInstanceOf<PracticeBot>(runner.PracticeOpponent,"연습 상대도 그대로");
 
             practice.SetBot(false);
             var palette=runner.GetComponent<MatchPresenter>().Palette;
@@ -317,15 +321,63 @@ namespace Knockbox.Tests.PlayMode
             Assert.AreEqual(PaletteAsset.FrontendDefaults.PracticeOpponent,palette.FighterBody(1),"자유 연습의 상대는 맵 공통 회색");
             practice.StartDuel();
             Assert.IsTrue(practice.DuelQueued,"R은 대결 시작 예약");
-            Assert.IsNotInstanceOf<BrawlBot>(runner.PracticeOpponent,"봇은 연출 정점에서 켠다");
-            // 두 선수가 땅에 서고 맵이 다 올라오면 연출이 시작되고 두 선수의 전투 입력을 비운다.
-            for(int i=0;i<300&&!practice.Evolving;i++){runner.StepOnce();yield return null;}
-            Assert.IsTrue(practice.Evolving,"두 선수가 서면 대결 시작 연출");
+            Assert.IsNotInstanceOf<PracticeBot>(runner.PracticeOpponent,"봇은 연출 정점에서 켠다");
+            // 두 선수가 땅에 서고 맵이 다 올라오면 난이도 고르기가 열리고 두 선수의 전투 입력을 비운다.
+            for(int i=0;i<300&&!practice.Choosing;i++){runner.StepOnce();yield return null;}
+            Assert.IsTrue(practice.Choosing,"두 선수가 서면 난이도 고르기");
+            Assert.IsTrue(runner.PracticeInputHeld,"고르는 동안 입력을 비운다");
+            Assert.IsFalse(practice.Evolving,"확정 전에는 도약 연출이 아니다");
+            Assert.IsFalse(practice.ChoiceShown,"진화를 마치기(제자리 점프 착지) 전에는 고르기 줄이 없다");
+            // 진화 도중의 T·Esc 취소는 착지할 때 한다(줄은 뜨지 않고 더미로 돌아간다).
+            Assert.IsTrue(practice.CancelChoice(),"T·Esc 취소");
+            Assert.IsTrue(practice.Choosing,"점프 도중에는 끊지 않는다");
+            float cancelBy=Time.realtimeSinceStartup+3f;
+            while(practice.Choosing&&Time.realtimeSinceStartup<cancelBy) yield return null;
+            Assert.IsFalse(practice.Choosing||practice.DuelQueued,"착지하면 취소");Assert.IsFalse(runner.PracticeInputHeld,"취소하면 입력을 돌려준다");
+            Assert.IsNotInstanceOf<PracticeBot>(runner.PracticeOpponent,"취소하면 봇을 켜지 않는다");
+            Assert.AreEqual(FrontendController.PracticeDummyName,runner.GetComponent<MatchPresenter>().PlayerName(1),"취소하면 다시 더미");
+            Assert.IsTrue(runner.World.InPractice);
+            practice.StartDuel();
+            for(int i=0;i<300&&!practice.Choosing;i++){runner.StepOnce();yield return null;}
+            Assert.IsTrue(practice.Choosing);
+            float shownBy=Time.realtimeSinceStartup+3f;
+            while(!practice.ChoiceShown&&Time.realtimeSinceStartup<shownBy) yield return null;
+            Assert.IsTrue(practice.ChoiceShown,"봇으로 진화해 착지하면 고르기 줄");
+            Assert.IsTrue(practice.Evolved,"고르기 전에 진화를 마친다");
+            yield return null;yield return new WaitForEndOfFrame();
+            var row=runner.GetComponent<MatchPresenter>().transform.Find("Lobby_head_marker_P2/Choice_row");
+            Assert.IsNotNull(row,"상대 머리 위 고르기 줄");Assert.IsTrue(row.gameObject.activeInHierarchy);
+            Assert.AreEqual(3,Enumerable.Range(0,3).Count(i=>row.Find("Choice_"+i).gameObject.activeSelf));
+            // 고른 칸만 카드 등급색, 나머지는 흐린 회색(2026-12-07).
+            void CheckPickColors(int selected)
+            {
+                for(int i=0;i<3;i++)
+                {
+                    var c=row.Find("Choice_"+i).GetComponent<Text>().color;var rarity=PracticeSession.DifficultyColor(PracticeSession.Difficulties[i]);
+                    if(i==selected){Assert.AreEqual(rarity.r,c.r,.01f);Assert.AreEqual(rarity.g,c.g,.01f);Assert.AreEqual(rarity.b,c.b,.01f,"고른 난이도 글자는 카드 등급색");}
+                    else{Assert.That(c.a,Is.LessThan(.6f),"고르지 않은 칸은 흐리다");Assert.That(Mathf.Abs(c.r-c.g)+Mathf.Abs(c.g-c.b),Is.LessThan(.05f),"고르지 않은 칸은 회색");}
+                }
+            }
+            CheckPickColors(1);
+            Assert.AreEqual(palette.p2Body,palette.FighterBody(1),"고르는 동안 상대는 이미 실제 P2 색");
+            Assert.AreEqual(BotDifficulty.Normal,practice.Pick,"보통에서 시작");
+            Assert.AreEqual(Localization.T(FrontendController.PracticeBotName),runner.GetComponent<MatchPresenter>().PlayerName(1),"고르는 동안 봇 이름에 난이도를 붙이지 않는다(고르기 줄과 겹침)");
+            practice.StepPick(1);Assert.AreEqual(BotDifficulty.Hard,practice.Pick);
+            yield return null;
+            Assert.AreEqual(Localization.T(FrontendController.PracticeBotName),runner.GetComponent<MatchPresenter>().PlayerName(1),"칸을 바꿔도 이름은 \"봇\" 그대로");
+            yield return new WaitForEndOfFrame();
+            CheckPickColors(2);
+            practice.StepPick(1);Assert.AreEqual(BotDifficulty.Hard,practice.Pick,"끝에서는 그대로");
+            Assert.AreEqual(BotDifficulty.Normal,practice.Difficulty,"확정 전에는 봇 난이도 그대로");
+            practice.StartDuel();
+            Assert.IsTrue(practice.Evolving,"R로 확정하면 대결 시작 연출");
+            Assert.AreEqual(BotDifficulty.Hard,practice.Difficulty,"확정한 난이도");
             Assert.IsTrue(runner.PracticeInputHeld,"연출 동안 입력을 비운다");
             Assert.IsTrue(runner.World.InPractice,"연출 동안은 아직 연습 자유 공간");
             float until=Time.realtimeSinceStartup+5f;
             while(runner.World.InPractice&&Time.realtimeSinceStartup<until){runner.StepOnce();yield return null;}
-            Assert.IsInstanceOf<BrawlBot>(runner.PracticeOpponent,"봇을 끈 채 대결을 시작하면 봇을 켠다");
+            Assert.IsInstanceOf<PracticeBot>(runner.PracticeOpponent,"봇을 끈 채 대결을 시작하면 봇을 켠다");
+            Assert.AreEqual(BotDifficulty.Hard,((PracticeBot)runner.PracticeOpponent).Difficulty);
             Assert.IsTrue(runner.World.State.Match.InOpening,"연습 대결도 경기 시작 선택부터");Assert.AreEqual(0,runner.World.State.Match.Picker,"첫 경기는 P1부터");
             Assert.AreEqual(1,runner.World.State.Match.Round);
             for(int i=0;i<2000&&runner.World.State.Match.InOpening;i++){ResolveOpening();runner.StepOnce();}
@@ -336,6 +388,7 @@ namespace Knockbox.Tests.PlayMode
             Assert.IsFalse(hud.Find("Practice_exit_hint").gameObject.activeSelf);
             Assert.IsTrue(hud.Find("Checklist").gameObject.activeSelf,"대결 중에도 체크리스트");
             Assert.AreEqual(palette.p2Body,palette.FighterBody(1),"대결의 상대는 실제 P2 색");
+            Assert.AreEqual(FrontendController.PracticeBotTitle(BotDifficulty.Hard),runner.GetComponent<MatchPresenter>().PlayerName(1),"점수판 이름에 난이도");
         }
 
         [UnityTest]
@@ -347,7 +400,7 @@ namespace Knockbox.Tests.PlayMode
             runner.GetComponent<OnlineLobby>().StartPractice();runner.Running=false;
             yield return null;yield return new WaitForEndOfFrame();
             var practice=controller.Practice;var presenter=runner.GetComponent<MatchPresenter>();var palette=presenter.Palette;var view=presenter.Fighter(1);
-            practice.SetBot(true);Assert.IsInstanceOf<BrawlBot>(runner.PracticeOpponent);
+            practice.SetBot(true);Assert.IsInstanceOf<PracticeBot>(runner.PracticeOpponent);
             Until(MatchPhase.Fighting);
             runner.World.State.Match.SetScore0=runner.World.Config.Match.SetsToWinMatch-1;
             runner.World.State.Match.Score0=runner.World.Config.Match.RoundsToWinSet-1;
@@ -358,28 +411,51 @@ namespace Knockbox.Tests.PlayMode
             int start=unlock-Mathf.RoundToInt(PracticeSession.DevolveSeconds*SimConfig.TickRate);
             while(runner.World.State.Match.PhaseTick<start-2)runner.StepOnce();
             yield return null;yield return null;
-            Assert.IsInstanceOf<BrawlBot>(runner.PracticeOpponent,"결과 발표 동안은 봇");
+            Assert.IsInstanceOf<PracticeBot>(runner.PracticeOpponent,"결과 발표 동안은 봇");
             Assert.AreEqual(palette.p2Body,palette.FighterBody(1),"결과 발표 동안은 실제 P2 색");Assert.AreEqual(1f,view.EyeShow);
             int drained=start+Mathf.CeilToInt(PracticeSession.DrainSeconds*SimConfig.TickRate)+1;
             while(runner.World.State.Match.PhaseTick<drained){runner.StepOnce();yield return null;}
             Assert.AreEqual(PaletteAsset.FrontendDefaults.PracticeOpponent,palette.FighterBody(1),"P2 색이 빠져 회색");
             Assert.That(view.Rise,Is.LessThan(.05f));Assert.That(view.EyeShow,Is.GreaterThan(.5f),"색이 다 빠진 뒤에 눈이 감긴다");
-            Assert.IsInstanceOf<BrawlBot>(runner.PracticeOpponent,"연출 동안은 아직 봇(조작 잠금이라 움직이지 않는다)");
+            Assert.IsInstanceOf<PracticeBot>(runner.PracticeOpponent,"연출 동안은 아직 봇(조작 잠금이라 움직이지 않는다)");
             uint before=runner.World.ComputeChecksum();presenter.RenderFrame();Assert.AreEqual(before,runner.World.ComputeChecksum(),"연출은 시뮬레이션을 바꾸지 않는다");
             while(runner.World.State.Match.PhaseTick<unlock){runner.StepOnce();yield return null;}
             yield return null;
-            Assert.IsNotInstanceOf<BrawlBot>(runner.PracticeOpponent,"조작이 풀리면 더미");
+            Assert.IsNotInstanceOf<PracticeBot>(runner.PracticeOpponent,"조작이 풀리면 더미");
             Assert.AreEqual(0f,view.EyeShow,1e-4f,"눈이 사라졌다");
             Assert.AreEqual(PaletteAsset.FrontendDefaults.PracticeOpponent,palette.FighterBody(1));
             Assert.AreEqual(FrontendController.PracticeDummyName,presenter.PlayerName(1));
+            // 재대전 난이도 고르기(2026-12-07): 더미가 다시 깨어나 봇으로 진화하고(제자리 점프·번쩍임), 확정하면 입력을 비운 채 기존 준비로 간다.
+            Assert.IsTrue(practice.BeginResultsChoice(),"결과 공간의 재대전도 난이도 고르기부터");
+            Assert.IsTrue(practice.Choosing);Assert.IsTrue(runner.PracticeInputHeld,"결과 공간에서도 고르는 동안 입력을 비운다");
+            float shownBy=Time.realtimeSinceStartup+3f;
+            while(!practice.ChoiceShown&&Time.realtimeSinceStartup<shownBy) yield return null;
+            Assert.IsTrue(practice.ChoiceShown,"결과 공간의 고르기 줄");
+            yield return null;
+            Assert.AreEqual(palette.p2Body,palette.FighterBody(1),"다시 봇으로 진화했다");Assert.AreEqual(1f,view.EyeShow,"다시 깨어난다");
+            Assert.AreEqual(Localization.T(FrontendController.PracticeBotName),presenter.PlayerName(1),"고르는 동안은 난이도 없는 이름");
+            // 줄이 뜬 뒤의 취소는 바로: 색이 빠져 더미로 돌아간다. 다시 열 수 있다.
+            Assert.IsTrue(practice.CancelChoice());Assert.IsFalse(practice.Choosing);Assert.IsFalse(runner.PracticeInputHeld);
+            yield return null;
+            Assert.AreEqual(PaletteAsset.FrontendDefaults.PracticeOpponent,palette.FighterBody(1),"취소하면 회색 더미로");
+            Assert.AreEqual(FrontendController.PracticeDummyName,presenter.PlayerName(1));
+            Assert.IsTrue(practice.BeginResultsChoice());
+            shownBy=Time.realtimeSinceStartup+3f;
+            while(!practice.ChoiceShown&&Time.realtimeSinceStartup<shownBy) yield return null;
+            Assert.IsTrue(practice.ChoiceShown);
+            practice.SelectPick(0);Assert.AreEqual(BotDifficulty.Easy,practice.Pick);
+            Assert.IsTrue(practice.ConfirmChoice());
+            Assert.IsTrue(practice.ResultsConfirmed);Assert.IsTrue(runner.PracticeInputHeld,"확정 뒤 결과 공간을 떠날 때까지 세워 둔다");
+            Assert.AreEqual(BotDifficulty.Easy,practice.Difficulty);
             // 재대전
             Assert.IsTrue(runner.ToggleReady(0));
             for(int i=0;i<10&&runner.World.State.Match.Phase==MatchPhase.MatchEnd;i++)runner.StepOnce();
             Assert.IsTrue(runner.World.State.Match.InOpening,"재대전도 경기 시작 선택부터");
             yield return null;
-            Assert.IsInstanceOf<BrawlBot>(runner.PracticeOpponent,"재대전은 봇과 한다");
+            Assert.IsInstanceOf<PracticeBot>(runner.PracticeOpponent,"재대전은 봇과 한다");
             Assert.AreEqual(palette.p2Body,palette.FighterBody(1));Assert.AreEqual(1f,view.EyeShow);
-            Assert.AreEqual(FrontendController.PracticeBotName,presenter.PlayerName(1));
+            Assert.AreEqual(FrontendController.PracticeBotTitle(BotDifficulty.Easy),presenter.PlayerName(1),"고른 난이도로 재대전");
+            Assert.IsFalse(practice.ResultsConfirmed);Assert.IsFalse(runner.PracticeInputHeld,"재대전이 시작되면 입력을 돌려준다");
         }
         [UnityTest]
         public IEnumerator ActualMain_PracticeUsesEveryRegisteredArenaOncePerCycle()
@@ -809,7 +885,7 @@ namespace Knockbox.Tests.PlayMode
         public IEnumerator ActualMain_PracticeBotPick_GlancesEachMonolith_ThenDwellsAndChoosesAutomaticCard()
         {
             // 연습 대결에서 봇이 고를 때(2026-12-02): 진입이 끝나면 비석을 무작위로 4번(연달아 같은 비석 없음) 0.3~0.6초씩 밝히고,
-            // 5번째로 고를 비석에서 5초 머문 뒤 기존 자동 선택과 같은 카드로 확정한다.
+            // 5번째로 고를 비석에서 5초 머문 뒤 자동 선택과 같은 카드로 확정한다(2026-12-07: 연습 봇이면 봇의 카드 고르기 — 등급·없는 카드 우선).
             yield return Load();using var pointer=PlayModeSceneScope.SuspendPointerInput();
             var presenter=runner.GetComponent<MatchPresenter>();var stage=presenter.CardPickStage;
             Assert.NotNull(stage);Assert.IsTrue(stage.UsesMonoliths);
@@ -824,7 +900,7 @@ namespace Knockbox.Tests.PlayMode
             yield return null;yield return new WaitForEndOfFrame();
             var m=runner.World.State.Match;
             Assert.AreEqual(1,m.Picker);Assert.IsTrue(stage.Active);Assert.IsNull(stage.HoverRelay,"로컬 연습에는 호버 전송 경로가 없다");
-            int final=FrontendInputSource.AutomaticOption(m,1);
+            int final=FrontendInputSource.AutomaticOption(runner.World,runner.PracticeOpponent,1);
             int finalIndex=Enumerable.Range(0,stage.MonolithCount).First(i=>stage.OptionOf(i)==final);
             int used=Enumerable.Range(0,stage.MonolithCount).Count(i=>stage.OptionOf(i)>=0);
             Assert.That(used,Is.GreaterThan(1));
@@ -850,7 +926,7 @@ namespace Knockbox.Tests.PlayMode
                     Mathf.CeilToInt(CardPickStage.BotGlanceMaxSeconds*SimConfig.TickRate)+2),"한 비석을 0.3~0.6초 본다");
             Assert.AreEqual(CardPickStage.BotDwellSeconds*SimConfig.TickRate,after.PickedAt-seen[seen.Count-1].tick,3,"고를 비석에서 5초 머문 뒤 확정(대체 자동 선택 전)");
             Assert.AreEqual(2,after.Picks1,"경기 시작 1장 + 이번 1장");Assert.AreEqual(2,runner.World.State.Fighter1.Augments.Count);
-            Assert.AreEqual(PickOption.AugmentOf(m.GetOption(final)),runner.World.State.Fighter1.Augments.Get(1),"기존 자동 선택과 같은 카드");
+            Assert.AreEqual(PickOption.AugmentOf(m.GetOption(final)),runner.World.State.Fighter1.Augments.Get(1),"자동 선택(봇의 카드 고르기)과 같은 카드");
             LogAssert.NoUnexpectedReceived();
         }
         [UnityTest]

@@ -38,10 +38,42 @@ namespace Knockbox.Game.UI
         public float ExtraGap { get; set; }
 
         readonly FrontendTheme theme;
+        readonly ShapeLibrary shapes;
+
+        // 상태 줄 뒤의 점 세 개 물결(2026-12-07 연습 "준비 중"): 메인 로비 "상대를 기다리는 중"과 같은 방식(차례로 튀는 물결, 사인 양의 반쪽).
+        const float DotSize = 11f, DotGap = 20f, DotLead = 14f, DotBounce = 10f, DotWaveSeconds = 1.1f;
+        readonly Image[][] dots = new Image[2][];
+
+        /// <summary>
+        /// 머리 위 고르기 줄(2026-12-07 연습 봇 난이도): 상태 줄 자리에 "◀ 쉬움 보통 어려움 ▶", 그 위에 작은 조작 안내.
+        /// 칸마다 제 색(Colors)이 있고, 고른 칸만 그 색으로 크게, 나머지는 흐린 회색이다(2026-12-07: 난이도 = 카드 등급색). 바꿀 때 고른 칸이 톡 커지고 그쪽 화살표가 밀려난다.
+        /// </summary>
+        public struct Choice
+        {
+            public string[] Options;
+            public int Selected;
+            public string Hint;
+            /// <summary>칸마다 골랐을 때의 글자색(Options와 같은 순서). 화살표는 고른 칸의 색이다.</summary>
+            public Color[] Colors;
+            /// <summary>줄이 나타난 시각(Time.unscaledTime). 이때부터 톡 튀어나온다.</summary>
+            public float Appear;
+            /// <summary>마지막으로 고른 칸을 바꾼 시각(Time.unscaledTime)과 방향(−1 왼쪽, +1 오른쪽, 0 없음).</summary>
+            public float ChangedAt;
+            public int Step;
+        }
+
+        const float ChoiceFont = 44f, ChoiceGap = 34f, ArrowGap = 26f, ChoiceY = 112f, HintY = 168f;
+        static readonly Vector2 ArrowSize = new Vector2(24, 20);
+        readonly Choice?[] choices = new Choice?[2];
+        readonly Text[][] choiceItems = new Text[2][];
+        readonly Image[][] choiceArrows = new Image[2][];
+        readonly Text[] choiceHints = new Text[2];
+        readonly RectTransform[] choiceRows = new RectTransform[2];
 
         public LobbyHeadMarkers(Transform parent, ShapeLibrary shapes, PaletteAsset palette, FrontendTheme theme)
         {
             this.theme = theme;
+            this.shapes = shapes;
             for (int p = 0; p < 2; p++)
             {
                 var color = palette.FighterBody(p);
@@ -84,7 +116,9 @@ namespace Knockbox.Game.UI
         /// <param name="headTop">선수 몸 위쪽 끝(월드 좌표).</param>
         /// <param name="fade">0이면 보이지 않는다(로비 퇴장 시작에 빠르게 사라진다).</param>
         /// <param name="status">이름 위의 준비 상태 줄. 비우면 숨긴다.</param>
-        public void Render(bool visible, int fighter, Vector2 headTop, bool isReady, float fade, float now, string status = "", Color statusColor = default)
+        /// <param name="statusDots">상태 줄 뒤에 점 세 개 물결을 붙인다(연습 "준비 중").</param>
+        public void Render(bool visible, int fighter, Vector2 headTop, bool isReady, float fade, float now, string status = "", Color statusColor = default,
+            bool statusDots = false)
         {
             var root = roots[fighter];
             bool on = visible && fade > .001f;
@@ -115,14 +149,176 @@ namespace Knockbox.Game.UI
             groups[fighter].alpha = fade;
             pointers[fighter].localScale = Vector3.one * pop;
             var line = statuses[fighter];
-            line.text = status ?? "";
+            var choice = choices[fighter];
+            line.text = choice.HasValue ? "" : status ?? "";
             line.color = statusColor;
             line.rectTransform.localScale = Vector3.one * (1f + (isReady ? .18f : .06f) * Mathf.Sin(t * Mathf.PI));
-            line.rectTransform.anchoredPosition = new Vector2(0, 112);
+            bool withDots = statusDots && !choice.HasValue && line.text.Length > 0;
+            float dotsWidth = withDots ? DotLead + 2 * DotGap + DotSize : 0f;
+            line.rectTransform.anchoredPosition = new Vector2(-dotsWidth * .5f, ChoiceY);
+            RenderDots(fighter, withDots, line, statusColor, now);
+            RenderChoice(fighter, choice, now);
             labels[fighter].rectTransform.anchoredPosition = new Vector2(0, 46);
             labels[fighter].rectTransform.localScale = Vector3.one * labelFit[fighter];
             fills[fighter].localScale = Vector3.one * Mathf.Max(0f, fill);
             holes[fighter].enabled = fill < .98f;
+        }
+
+        /// <summary>고르기 줄을 켜거나(값) 끈다(null). 켜져 있으면 상태 줄 대신 보인다.</summary>
+        public void SetChoice(int fighter, Choice? choice) => choices[fighter] = choice;
+
+        /// <summary>
+        /// 화면 좌표가 고르기 줄의 어느 칸 위인지(칸 번호). 화살표는 그쪽 옆 칸(끝 칸의 화살표는 −1). 줄이 없거나 빗나가면 −1.
+        /// </summary>
+        public int HitChoice(int fighter, Vector2 screen, Camera camera)
+        {
+            var choice = choices[fighter];
+            var items = choiceItems[fighter];
+            if (!choice.HasValue || items == null || !roots[fighter].gameObject.activeInHierarchy || choiceRows[fighter] == null
+                || !choiceRows[fighter].gameObject.activeSelf) return -1;
+            for (int i = 0; i < items.Length; i++)
+                if (items[i].gameObject.activeSelf && RectTransformUtility.RectangleContainsScreenPoint(items[i].rectTransform, screen, camera))
+                    return i;
+            int last = choice.Value.Options.Length - 1;
+            for (int side = 0; side < 2; side++)
+            {
+                if (!RectTransformUtility.RectangleContainsScreenPoint(choiceArrows[fighter][side].rectTransform, screen, camera)) continue;
+                int next = choice.Value.Selected + (side == 0 ? -1 : 1);
+                // 끝 칸의 흐린 화살표는 아무것도 하지 않는다(고른 칸 클릭 = 확정과 헷갈리지 않게).
+                return next < 0 || next > last ? -1 : next;
+            }
+            return -1;
+        }
+
+        void RenderDots(int fighter, bool on, Text line, Color color, float now)
+        {
+            if (dots[fighter] == null)
+            {
+                if (!on) return;
+                dots[fighter] = new Image[3];
+                for (int i = 0; i < 3; i++)
+                {
+                    var go = new GameObject("Status_dot_" + i, typeof(RectTransform), typeof(Image));
+                    go.transform.SetParent(roots[fighter], false);
+                    var image = go.GetComponent<Image>();
+                    image.sprite = shapes != null ? shapes.Circle : null;
+                    image.raycastTarget = false;
+                    var edge = go.AddComponent<Outline>();
+                    edge.effectColor = PaletteAsset.MonolithDefaults.LabelOutline;
+                    edge.effectDistance = new Vector2(2, -2);
+                    Place(image.rectTransform, Vector2.zero, Vector2.one * DotSize);
+                    dots[fighter][i] = image;
+                }
+            }
+            float right = line.rectTransform.anchoredPosition.x + line.preferredWidth * line.rectTransform.localScale.x * .5f;
+            for (int i = 0; i < 3; i++)
+            {
+                var dot = dots[fighter][i];
+                if (dot.gameObject.activeSelf != on) dot.gameObject.SetActive(on);
+                if (!on) continue;
+                // 점마다 차례로 늦게 튄다(사인 양의 반쪽만 써서 바닥에서 잠깐 쉰다).
+                float hop = Mathf.Max(0f, Mathf.Sin(now / DotWaveSeconds * Mathf.PI * 2f - i * 1.1f));
+                dot.rectTransform.anchoredPosition = new Vector2(right + DotLead + i * DotGap + DotSize * .5f, ChoiceY - 13f + hop * DotBounce);
+                dot.color = PaletteAsset.WithAlpha(color, color.a * (.35f + .65f * hop));
+            }
+        }
+
+        void RenderChoice(int fighter, Choice? value, float now)
+        {
+            if (!value.HasValue)
+            {
+                if (choiceRows[fighter] != null && choiceRows[fighter].gameObject.activeSelf) choiceRows[fighter].gameObject.SetActive(false);
+                return;
+            }
+            var choice = value.Value;
+            int count = choice.Options != null ? choice.Options.Length : 0;
+            EnsureChoice(fighter, count);
+            var row = choiceRows[fighter];
+            if (!row.gameObject.activeSelf) row.gameObject.SetActive(true);
+            float appear = Mathf.Clamp01((now - choice.Appear) / .26f);
+            row.localScale = Vector3.one * Mathf.Max(0f, Mathf.Lerp(.55f, 1f, FrontendMotion.OutBack(appear, 2.2f)));
+            row.GetComponent<CanvasGroup>().alpha = FrontendMotion.Out(appear * 1.6f);
+            float pop = Mathf.Sin(Mathf.Clamp01((now - choice.ChangedAt) / .24f) * Mathf.PI);
+            var items = choiceItems[fighter];
+            var dim = PaletteAsset.WithAlpha(PaletteAsset.Scaled(PaletteAsset.Neutral, .92f), .5f);
+            float total = 0f;
+            for (int i = 0; i < items.Length; i++)
+            {
+                var item = items[i];
+                bool on = i < count;
+                if (item.gameObject.activeSelf != on) item.gameObject.SetActive(on);
+                if (!on) continue;
+                if (item.text != choice.Options[i]) item.text = choice.Options[i];
+                bool selected = i == choice.Selected;
+                float scale = selected ? 1.18f + .12f * pop : .9f;
+                item.rectTransform.localScale = Vector3.one * scale;
+                item.color = selected ? ItemColor(choice, i) : dim;
+                item.rectTransform.sizeDelta = new Vector2(item.preferredWidth + ChoiceGap * .5f, ChoiceFont * 1.4f);
+                total += item.preferredWidth * scale + (i > 0 ? ChoiceGap : 0f);
+            }
+            float x = -total * .5f;
+            for (int i = 0; i < count; i++)
+            {
+                var item = items[i];
+                float width = item.preferredWidth * item.rectTransform.localScale.x;
+                item.rectTransform.anchoredPosition = new Vector2(x + width * .5f, 0f);
+                x += width + ChoiceGap;
+            }
+            // 화살표: 끝 칸에서는 그쪽 화살표가 흐려진다. 바꾼 쪽 화살표가 바깥으로 잠깐 밀려난다.
+            for (int side = 0; side < 2; side++)
+            {
+                var arrow = choiceArrows[fighter][side];
+                int dir = side == 0 ? -1 : 1;
+                float push = choice.Step == dir ? 10f * pop : 0f;
+                arrow.rectTransform.anchoredPosition = new Vector2(dir * (total * .5f + ArrowGap + ArrowSize.y * .5f + push), 0f);
+                bool end = side == 0 ? choice.Selected <= 0 : choice.Selected >= count - 1;
+                arrow.color = end ? PaletteAsset.WithAlpha(dim, .2f) : PaletteAsset.WithAlpha(ItemColor(choice, choice.Selected), .9f);
+            }
+            var hint = choiceHints[fighter];
+            if (hint.text != (choice.Hint ?? "")) hint.text = choice.Hint ?? "";
+            hint.color = PaletteAsset.WithAlpha(PaletteAsset.Scaled(PaletteAsset.Neutral, .92f), .78f);
+            hint.rectTransform.anchoredPosition = new Vector2(0f, HintY - ChoiceY);
+        }
+
+        static Color ItemColor(in Choice choice, int index) =>
+            choice.Colors != null && index >= 0 && index < choice.Colors.Length ? choice.Colors[index] : PaletteAsset.Neutral;
+
+        void EnsureChoice(int fighter, int count)
+        {
+            if (choiceRows[fighter] != null && choiceItems[fighter].Length >= count) return;
+            if (choiceRows[fighter] != null) Object.Destroy(choiceRows[fighter].gameObject);
+            var row = new GameObject("Choice_row", typeof(RectTransform), typeof(CanvasGroup)).GetComponent<RectTransform>();
+            row.SetParent(roots[fighter], false);
+            Place(row, new Vector2(0, ChoiceY), new Vector2(10, 10));
+            var group = row.GetComponent<CanvasGroup>();
+            group.interactable = group.blocksRaycasts = false;
+            choiceRows[fighter] = row;
+            var items = new Text[Mathf.Max(count, 3)];
+            for (int i = 0; i < items.Length; i++)
+            {
+                items[i] = Label(row, theme != null ? theme.boldFont : null, "", PaletteAsset.Neutral);
+                items[i].gameObject.name = "Choice_" + i;
+                items[i].fontSize = (int)ChoiceFont;
+                Localization.BindFont(items[i], theme);
+                Place(items[i].rectTransform, Vector2.zero, new Vector2(200, ChoiceFont * 1.4f));
+            }
+            choiceItems[fighter] = items;
+            var arrows = new Image[2];
+            for (int side = 0; side < 2; side++)
+            {
+                var arrow = Triangle(row, side == 0 ? "Arrow_left" : "Arrow_right", shapes != null ? shapes.Triangle : null, PaletteAsset.Neutral,
+                    Vector2.zero, ArrowSize, true);
+                // 삼각형 모양은 위를 가리킨다. 왼쪽 화살표는 90도, 오른쪽은 −90도 돌린다.
+                arrow.rectTransform.localRotation = Quaternion.Euler(0, 0, side == 0 ? 90 : -90);
+                arrows[side] = arrow;
+            }
+            choiceArrows[fighter] = arrows;
+            var hint = Label(row, theme != null ? theme.boldFont : null, "", PaletteAsset.Neutral);
+            hint.gameObject.name = "Choice_hint";
+            hint.fontSize = 28;
+            Localization.BindFont(hint, theme);
+            Place(hint.rectTransform, new Vector2(0, HintY - ChoiceY), new Vector2(400, 40));
+            choiceHints[fighter] = hint;
         }
 
         /// <summary>머리 위 이름(닉네임, 없으면 P1/P2). 비우면 이름 글자만 숨기고 삼각형은 남는다(메인 화면에서 이름을 고치는 동안).</summary>

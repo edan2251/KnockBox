@@ -422,7 +422,7 @@ namespace Knockbox.Game.UI
             // 그 사이 점수판의 빈 세트·라운드 점이 드러난다(PresentPracticeEvolution → RenderLobbyReveal). 경기가 시작되면 점수판 이름이 이어 받는다.
             // 예약·연출 중에는 로비의 준비 완료처럼 "/ 나"를 떼어 점수판 이름과 같은 글자로 둔다.
             bool evolved = s.Session != null && s.Session.Evolved;
-            bool leaving = s.Session != null && (s.Session.Evolving || s.Session.DuelQueued);
+            bool leaving = s.Session != null && (s.Session.Evolving || s.Session.Preparing);
             float spread = s.Session != null && s.Session.Evolving ? Smooth(Range(s.Session.JumpTick, ExitApex - 2, ExitFallEnd - 2)) : 0;
             for (int p = 0; p < 2; p++)
             {
@@ -443,28 +443,26 @@ namespace Knockbox.Game.UI
                 SetCrispSize(name, practiceNameFit[p] * Mathf.Lerp(LobbyNameScale, 1, spread));
                 name.color = p == localSlot || evolved ? playerColors[p] : MatchPresenter.InactiveNameColor;
             }
-            practiceExitHint.gameObject.SetActive(s.Free && !(s.Session != null && s.Session.Evolving));
+            // 난이도를 고르는 동안의 Esc는 고르기 취소라 나가기 안내를 숨긴다.
+            practiceExitHint.gameObject.SetActive(s.Free && !(s.Session != null && (s.Session.Evolving || s.Session.Choosing)));
         }
 
-        // ── 대결 시작 연출: 더미가 봇으로 진화(2026-12-02) ─────────────────────────────────────
+        // ── 대결 시작 연출: 더미가 봇으로 진화(2026-12-02, 2026-12-07 고르기 전에 진화) ─────────────────
 
         /// <summary>지난 프레임의 연출 시각(초, 연출이 없으면 −1). 한 번만 내는 효과(깨어남·차오름 소리·도약·정점)를 건너지 않게 잰다.</summary>
         float evolutionShownAge = -1;
         bool evolutionLooking;
 
         /// <summary>
-        /// 연습 대결 시작 연출(판정 위치는 그대로, 그림에만 더한다). 시간표는 PracticeSession이 정하고 여기서는 그 시각에 맞춰 보여 준다.
-        /// 깨어남(눈이 없을 때만: 몸이 한 번 출렁이며 눈을 크게 떴다 돌아옴) → 아래부터 P2 색으로 차오르며 점점 떨림 →
-        /// 로비 퇴장과 같은 도약(PoseExitJump, 두 선수 함께) → 정점에서 번쩍임·고리·파편 → 낙하 후반부터 연습 맵이 빠진다.
+        /// 연습 대결로 나가는 도약(판정 위치는 그대로, 그림에만 더한다). 난이도를 확정한 뒤(상대는 이미 봇으로 진화함)
+        /// 로비 퇴장과 같은 도약(PoseExitJump, 두 선수 함께) → 낙하 후반부터 연습 맵이 빠진다.
         /// 낙하가 끝나면 세션이 준비 비트를 보내고 기존 경기 재구성·카운트다운이 이어진다. 그동안 두 선수는 서로를 본다.
         /// </summary>
         void PresentPracticeEvolution(SimWorld w, PracticeSession session)
         {
             float age = session.IntroAge, jump = session.JumpTick;
-            float before = evolutionShownAge;
-            float beforeJump = before < 0 ? float.NegativeInfinity : before - session.JumpStartSeconds;
+            float beforeJump = evolutionShownAge < 0 ? float.NegativeInfinity : evolutionShownAge;
             evolutionShownAge = age;
-            bool Crossed(float at) => before < at && age >= at;
             var dummy = motionPresenter.Fighter(1);
             var player = motionPresenter.Fighter(0);
             // 머리 위 표시는 시작하자마자 빠르게 사라진다.
@@ -480,21 +478,6 @@ namespace Knockbox.Game.UI
             player.LookTarget = dummy.BodyCenter;
             dummy.LookTarget = player.BodyCenter;
             evolutionLooking = true;
-            float wake = session.IntroWake ? PracticeSession.WakeSeconds : 0;
-            if (session.IntroWake && Crossed(0))
-            {
-                dummy.Pulse(.24f);
-                motionPresenter.SfxPlayer.Play(Sfx.CardWake, .5f);
-            }
-            if (Crossed(wake)) motionPresenter.SfxPlayer.Play(Sfx.Charge1, .45f);
-            if (jump < 0)
-            {
-                // 점프 전: 차오를수록 몸이 잘게 떨린다(색이 차오르는 힘을 참는 느낌).
-                float charge = Range(age, wake, session.JumpStartSeconds);
-                float amplitude = .035f * charge * charge;
-                motionPresenter.OffsetFighterVisual(1, new Vector2(Mathf.Sin(age * 83f) * amplitude, Mathf.Sin(age * 61f) * amplitude * .35f));
-                return;
-            }
             PoseExitJump(w, jump, -1);
             // 점수판의 빈 세트·라운드 점이 로비 퇴장과 같은 박자로 드러난다(이름은 연습 이름 줄이 그 자리로 옮겨 맡는다).
             points.RenderLobbyReveal(Range(jump, ExitApex + 4, ExitFallEnd + 8));
@@ -504,8 +487,52 @@ namespace Knockbox.Game.UI
                     var f = w.State.GetFighter(k);
                     motionPresenter.PresentDisplayEvent(new SimEvent(w.State.Tick, SimEventType.Jump, k, f.Position, new Vec2(0, 12f), 0f));
                 }
-            if (beforeJump * 60f < PracticeSession.JumpApexTicks && jump >= PracticeSession.JumpApexTicks)
+        }
+
+        /// <summary>진화의 제자리 점프 높이(칸).</summary>
+        const float MorphHopHeight = 2.2f;
+        /// <summary>지난 프레임의 제자리 점프 박자(한 번만 내는 점프·번쩍임·착지 효과를 건너지 않게). 진화 중이 아니면 NaN.</summary>
+        float morphShownTick = float.NaN;
+
+        /// <summary>
+        /// 난이도 고르기 전의 진화(2026-12-07 사용자 요청: 고르기 전에 봇으로 진화를 마치고 뛰어서 팡 터지는 것까지). 자유 연습·결과 공간 모두.
+        /// 깨어남은 화면(ApplyPracticeLook)이 몸을 출렁이고, 여기서는 차오를수록 잘게 떨림 → 제자리 점프(눌림·튀어 오름) →
+        /// 정점에서 번쩍임·P2 색 고리·파편 → 착지(먼지·소리, 살짝 눌림)를 그린다. 판정 위치는 그대로다. session이 없거나 고르는 중이 아니면 끝낸다.
+        /// </summary>
+        void PresentPracticeMorph(SimWorld w, PracticeSession session)
+        {
+            if (session == null || !session.Choosing)
+            {
+                morphShownTick = float.NaN;
+                return;
+            }
+            float hop = session.HopTick;
+            float before = float.IsNaN(morphShownTick) ? (hop < PracticeSession.HopSquashTicks ? float.NegativeInfinity : hop) : morphShownTick;
+            morphShownTick = hop;
+            bool Crossed(float at) => before < at && hop >= at;
+            if (hop < 0)
+            {
+                // 점프 전: 차오를수록 몸이 잘게 떨린다(색이 차오르는 힘을 참는 느낌).
+                float charge = session.MorphCharge, t = Time.unscaledTime;
+                float amplitude = .035f * charge * charge;
+                motionPresenter.OffsetFighterVisual(1, new Vector2(Mathf.Sin(t * 83f) * amplitude, Mathf.Sin(t * 61f) * amplitude * .35f));
+                return;
+            }
+            float squashEnd = PracticeSession.HopSquashTicks, apex = PracticeSession.HopApexTicks;
+            float land = PracticeSession.HopLandTicks, end = PracticeSession.HopEndTicks;
+            float squash = Range(hop, 0, squashEnd), rise = Range(hop, squashEnd, apex), fall = Range(hop, apex, land), settle = Range(hop, land, end);
+            float y = hop < squashEnd ? 0 : hop < apex ? MorphHopHeight * Out(rise) : hop < land ? MorphHopHeight * (1 - In(fall)) : 0;
+            float stretch = hop < squashEnd ? -.16f * Out(squash) : hop < apex ? .14f * (1 - rise) : hop < land ? .08f * fall
+                : -.12f * Mathf.Sin(settle * Mathf.PI);
+            motionPresenter.ScaleFighterVisual(1, 1 - stretch * .7f, 1 + stretch, w.Config.HalfBody);
+            motionPresenter.OffsetFighterVisual(1, y);
+            var f = w.State.Fighter1;
+            if (Crossed(squashEnd))
+                motionPresenter.PresentDisplayEvent(new SimEvent(w.State.Tick, SimEventType.Jump, 1, f.Position, new Vec2(0, 12f), 0f));
+            if (Crossed(apex))
                 motionPresenter.PresentEvolveBurst(1, motionPresenter.Palette.p2Body);
+            if (Crossed(land))
+                motionPresenter.PresentDisplayEvent(new SimEvent(w.State.Tick, SimEventType.Land, 1, f.Position, Vec2.Zero, 18f));
         }
 
         /// <summary>연출이 끝나면(대결 시작·취소) 표시 전용 시선을 돌려놓는다.</summary>

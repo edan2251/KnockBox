@@ -21,7 +21,7 @@ namespace Knockbox.Game
         public IInputSource Combat => combat;
 
         /// <summary>
-        /// 참이면 연습 자유 공간에서 전투 입력을 비운다(준비 비트는 그대로). 연습 대결 시작 연출(2026-12-02) 동안 두 선수를 세워 둔다.
+        /// 참이면 연습 자유 공간·결과 공간에서 전투 입력을 비운다(준비 비트는 그대로). 연습 대결 시작 연출(2026-12-02)과 봇 난이도 고르기(2026-12-07) 동안 두 선수를 세워 둔다.
         /// 누르고 있던 버튼은 풀린 뒤 한 번 뗄 때까지 막는다.
         /// </summary>
         public Func<bool> Held { get; set; }
@@ -34,6 +34,10 @@ namespace Knockbox.Game
 
         /// <summary>자동 선택이 고르는 선택지 번호. 연습 봇의 고민 연출도 같은 카드로 끝나야 해서 공개한다.</summary>
         public static int AutomaticOption(in MatchState m, int player) => m.GetPicks(player) % m.OptionCount;
+
+        /// <summary>자동 선택이 실제로 고르는 선택지 번호: 연습 봇이면 봇의 카드 고르기(2026-12-07 3단계), 아니면 기존 자동 선택.</summary>
+        public static int AutomaticOption(SimWorld w, IInputSource combat, int player) =>
+            combat is PracticeBot bot ? bot.ChooseCard(w, player) : AutomaticOption(w.State.Match, player);
 
         public bool RequestMatchCommand(MatchCommand value)
         {
@@ -81,7 +85,8 @@ namespace Knockbox.Game
             if (automaticPick && w.Config.Match.RematchBothHold && !w.InPractice && m.PhaseTick >= w.FreeSpaceUnlockTick + 15 && !ReadyToggled) ToggleReady();
             var frame = combat?.Poll(tick) ?? default;
             var raw = frame.Buttons;
-            if (w.InPractice && Held != null && Held())
+            // 연습 결과 공간의 재대전 난이도 고르기(2026-12-07)도 A/D를 고르기에 쓰므로 같은 방식으로 비운다.
+            if ((w.InPractice || w.InResultsSpace) && Held != null && Held())
             {
                 awaitingRelease |= raw;
                 lastRaw = raw;
@@ -166,7 +171,7 @@ namespace Knockbox.Game
             if (entered) return default;
             if (m.Picker != player || m.PickedAt >= 0) { queued = -1; return default; }
             int automaticAt = CardCollectionRules.HasCountIn(w.Config.Match) ? 120 : 45;
-            if (automaticPick && m.PhaseTick >= automaticAt && queued < 0 && !(PickPaced?.Invoke(m) ?? false)) Choose(AutomaticOption(m, player));
+            if (automaticPick && m.PhaseTick >= automaticAt && queued < 0 && !(PickPaced?.Invoke(m) ?? false)) Choose(AutomaticOption(w, combat, player));
             if (queued < 0 || queuedRound != m.Round) return default;
             int choice = queued;
             queued = -1;

@@ -53,7 +53,7 @@ namespace Knockbox.Game
             "Near a fallen fragment: LEFT CLICK picks it up, new LEFT CLICK throws it\n" +
             "Result: O ready / X menu (online: both ready)\n" +
             "\n" +
-            "F3 hitbox overlay   F5 reset round   F6 P2 input   [ ] dummy behavior\n" +
+            "F1 practice bot level (easy / normal / hard)   F3 hitbox overlay   F5 reset round   F6 P2 input   [ ] dummy behavior\n" +
             "F7 reduce shake   F8 sync test   F9 start/stop input recording   F10 replay last recording\n" +
             "O/P KO P1/P2 (offline test)   CTRL+P pause   CTRL+O step   F12 debug text   ~ close";
 

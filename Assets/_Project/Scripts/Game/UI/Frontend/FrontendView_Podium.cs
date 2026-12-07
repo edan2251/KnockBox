@@ -199,7 +199,12 @@ namespace Knockbox.Game.UI
                 // 로비에 떨어지는 선수는 화면 위끝 밖에서 떨어지는 것처럼 그린다(2026-11-21).
                 if (w.InLobby && !exit) LiftArrivals(w, absent);
             }
-            if (w.InResultsSpace) PresentPodiumRise(w, tick);
+            if (w.InResultsSpace)
+            {
+                PresentPodiumRise(w, tick);
+                // 연습 결과 공간의 재대전 난이도 고르기 전 진화(2026-12-07).
+                PresentPracticeMorph(w, practiceState.Active ? practiceState.Session : null);
+            }
             if (exit) PresentLobbyExit(w, tick);
         }
 

@@ -592,7 +592,7 @@ namespace Knockbox.Game.UI
         }
 
         /// <summary>
-        /// 연습 대결에서 봇이 고를 차례면 비석을 보는 순서와 시간을 정한다. 고를 카드는 기존 자동 선택과 같다(FrontendInputSource.AutomaticOption).
+        /// 연습 대결에서 봇이 고를 차례면 비석을 보는 순서와 시간을 정한다. 고를 카드는 자동 선택과 같다(FrontendInputSource.AutomaticOption, 연습 봇이면 봇의 카드 고르기).
         /// 고를 비석에서 거꾸로 거슬러 정해 바로 뒤 시선과 다른 비석만 뽑으므로, 마지막 무작위 시선도 고를 비석이 아니다. 온라인·플레이어 차례에는 비워 둔다.
         /// </summary>
         /// <summary>호버 전송의 선택 단계 구분 값: 그 선택 단계가 시작된 확정 틱(16비트). 두 화면의 확정 월드가 같은 값을 낸다.</summary>
@@ -604,7 +604,7 @@ namespace Knockbox.Game.UI
             botChose = false;
             var practice = controller != null ? controller.Practice : null;
             if (picker == runner.LocalPlayerSlot || practice == null || !practice.Active || m.OptionCount <= 0) return;
-            int final = FrontendInputSource.AutomaticOption(m, picker), finalIndex = -1, used = 0;
+            int final = FrontendInputSource.AutomaticOption(runner.FrontendWorld, runner.PracticeOpponent, picker), finalIndex = -1, used = 0;
             for (int i = 0; i < options.Length; i++)
             {
                 if (options[i] < 0) continue;

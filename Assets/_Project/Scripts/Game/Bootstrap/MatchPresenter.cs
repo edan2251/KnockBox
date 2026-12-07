@@ -778,6 +778,28 @@ namespace Knockbox.Game
             if (active) lobbyMarkersVisible = true;
         }
 
+        // 연습 봇 난이도 고르기(2026-12-07): 내 머리 위는 "준비 중" + 점 물결, 상대 머리 위 상태 줄 자리는 고르기 줄.
+        bool practiceWaiting;
+        UI.LobbyHeadMarkers.Choice? practiceChoice;
+
+        /// <summary>
+        /// 연습 대결 준비(자유 연습의 R 예약·난이도 고르기, 결과 공간의 재대전 난이도 고르기). waiting이면 내 머리 위 상태 줄을 "준비 중"과 점 세 개 물결로 바꾸고,
+        /// choice가 있으면 상대 머리 위 상태 줄 자리에 고르기 줄을 띄운다. 연습 안내(SetPracticeMarkers)·결과 공간 표시(SetLobbyMarkers) 모두에 겹친다.
+        /// </summary>
+        public void SetPracticeChoice(bool waiting, UI.LobbyHeadMarkers.Choice? choice = null)
+        {
+            practiceWaiting = waiting;
+            practiceChoice = choice;
+        }
+
+        /// <summary>화면 좌표가 상대 머리 위 고르기 줄의 어느 칸 위인지(없으면 −1).</summary>
+        public int HitPracticeChoice(Vector2 screen)
+        {
+            if (lobbyMarkers == null || !practiceChoice.HasValue || !lobbyMarkersVisible) return -1;
+            var cam = cameraRig != null ? cameraRig.GetComponent<Camera>() : Camera.main;
+            return lobbyMarkers.HitChoice(1 - lobbyLocalSlot, screen, cam);
+        }
+
         static bool PracticeStatusHidden(in FighterState f) =>
             f.Action == ActionState.Held || f.Action == ActionState.Thrown || f.Arriving || f.IsLaunched;
 
@@ -821,6 +843,15 @@ namespace Knockbox.Game
                     else if (k == lobbyLocalSlot) { status = UI.Localization.T(lobbyReadyLabel); statusColor = PaletteAsset.WithAlpha(PaletteAsset.Neutral, lobbyCanReady ? .72f + .28f * (.5f + .5f * Mathf.Sin(Time.unscaledTime * Mathf.PI * 2f / 1.4f)) : .45f); }
                     else if (lobbyShowOther) { status = UI.Localization.T("준비 전"); statusColor = PaletteAsset.WithAlpha(PaletteAsset.Neutral, .55f); }
                 }
+                bool dots = false;
+                if (practiceWaiting && k == lobbyLocalSlot)
+                {
+                    ready = false;
+                    status = UI.Localization.T("준비 중", "대결");
+                    statusColor = PaletteAsset.Scaled(PaletteAsset.Neutral, .92f);
+                    dots = true;
+                }
+                lobbyMarkers.SetChoice(k, k != lobbyLocalSlot ? practiceChoice : null);
                 lobbyMarkers.SetName(k, k == HiddenLobbyName ? "" : playerNames[k]);
                 lobbyMarkers.SetColor(k, k == 0 && frontendMenuSpace ? MenuPreviewColor ?? palette.FighterBody(k)
                     : practiceMarkers && k == 1 && !practiceOpponentActive ? InactiveNameColor : palette.FighterBody(k));
@@ -828,7 +859,7 @@ namespace Knockbox.Game
                 float close = cameraRig != null ? cameraRig.CloseWeight : 0f;
                 lobbyMarkers.Scale = cameraRig != null ? cameraRig.FramingScale * Mathf.Lerp(1f, 3f, close) : 1f;
                 lobbyMarkers.ExtraGap = Mathf.Lerp(0f, .2f, close);
-                lobbyMarkers.Render(markerShown[k], k, markerHeads[k], ready, fade, Time.unscaledTime, status, statusColor);
+                lobbyMarkers.Render(markerShown[k], k, markerHeads[k], ready, fade, Time.unscaledTime, status, statusColor, dots);
             }
         }
 
@@ -1087,6 +1118,7 @@ namespace Knockbox.Game
                 case GamepadInputSource _: return "gamepad";
                 case DummyInputSource d: return "dummy " + d.Behavior;
                 case BrawlBot _: return "brawl bot";
+                case PracticeBot practice: return "practice bot " + practice.Difficulty;
                 case LungePracticeBot _: return "lunge practice";
                 case MouseAimInputSource _: return "mouse";
                 case FrameArrayInputSource _: return "scenario";

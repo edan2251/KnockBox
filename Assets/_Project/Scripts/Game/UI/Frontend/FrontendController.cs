@@ -242,7 +242,7 @@ namespace Knockbox.Game.UI
             online.LocalName=settings.Nickname;
             string mine=GameSettings.DisplayName(settings.Nickname,!online.Active && View.MenuSpaceActive ? View.MenuPreviewSlot : slot);
             string theirs=online.Active && !string.IsNullOrEmpty(online.PeerName)?online.PeerName
-                : practice!=null && practice.Active ? Localization.T(practice.BotOn?PracticeBotName:PracticeDummyName) : GameSettings.SlotName(1-slot);
+                : practice!=null && practice.Active ? PracticeOpponentName() : GameSettings.SlotName(1-slot);
             presenter.SetPlayerNames(slot==0?mine:theirs,slot==0?theirs:mine);
             View.Points?.SetNames(presenter.PlayerName(0),presenter.PlayerName(1));
         }
@@ -258,6 +258,18 @@ namespace Knockbox.Game.UI
             if(view==null||palette==null)return;
             bool practiceOn=practice.Active && !lobby.IsOpen && !online.Active;
             var look=practiceOn?practice.Look:new PracticeSession.OpponentLook{Eyes=1f};
+            if(practice.ConsumeWakePulse()&&practiceOn)view.Pulse(.24f);
+            // 난이도를 고르는 동안 두 선수가 서로를 본다(도약 연출이 이어 받는다). 끝나면 이 화면이 정한 시선만 돌려놓는다.
+            var player=presenter.Fighter(0);
+            if(practiceOn&&practice.Choosing&&player!=null)
+            {
+                player.LookTarget=view.BodyCenter;view.LookTarget=player.BodyCenter;choiceLooking=true;
+            }
+            else if(choiceLooking)
+            {
+                choiceLooking=false;
+                if(!practice.Evolving&&player!=null){player.LookTarget=null;view.LookTarget=null;}
+            }
             palette.SetFighterDisplayOverride(1,look.Gray?PaletteAsset.FrontendDefaults.PracticeOpponent:(Color?)null);
             view.EyeShow=look.Eyes;
             view.Rise=look.Gray?look.Rise:0f;
@@ -267,6 +279,52 @@ namespace Knockbox.Game.UI
 
         /// <summary>연습 상대 이름(2026-11-30): 가만히 있는 허수아비와 움직이는 봇.</summary>
         public const string PracticeDummyName="더미", PracticeBotName="봇";
+        bool choiceLooking;
+
+        /// <summary>
+        /// 연습 상대 이름: 봇이 켜져 있거나 고르기 전에 진화를 마쳤으면 "봇 (난이도)", 아니면 "더미".
+        /// 난이도를 고르는 동안은 머리 위 고르기 줄과 겹치므로 난이도 없이 "봇"만 쓴다(2026-12-07 사용자 요청).
+        /// </summary>
+        string PracticeOpponentName()
+        {
+            if(!practice.BotOn && !practice.Evolved) return Localization.T(PracticeDummyName);
+            return practice.Choosing ? Localization.T(PracticeBotName) : PracticeBotTitle(practice.Difficulty);
+        }
+
+        /// <summary>봇 이름과 난이도(2026-12-07, 예: "봇 (어려움)"). 머리 위·위쪽 이름 줄·점수판이 같은 글자를 쓴다.</summary>
+        public static string PracticeBotTitle(BotDifficulty difficulty)
+            => Localization.T(PracticeBotName)+" ("+Localization.T(PracticeSession.DifficultyName(difficulty))+")";
+
+        /// <summary>
+        /// 연습 결과 공간의 재대전(R·O, 2026-12-07): 처음 누르면 난이도 고르기를 열고(그 입력은 여기서 끝), 고르는 중이면 확정한 뒤 기존 준비 흐름으로 간다.
+        /// 준비 표시 중에 다시 누르면 기존처럼 준비를 취소하고 확정도 되돌린다. 온라인·양쪽 준비 설정에는 쓰지 않는다. 입력을 여기서 끝냈으면 참.
+        /// </summary>
+        bool PracticeRematchChoice(int slot)
+        {
+            if (!practice.InResults || online.Active || runner.World.Config.Match.RematchBothHold) return false;
+            if (practice.Choosing) return !practice.ConfirmChoice();
+            if (practiceReadyWorld != null && !practiceReadySent) { practice.CancelChoice(); return false; }
+            if (practice.ResultsConfirmed || runner.IsReadyToggled(slot)) return false;
+            return practice.BeginResultsChoice();
+        }
+
+        /// <summary>고르기 줄의 확정(고른 칸 클릭): 자유 연습은 R과 같고, 결과 공간은 재대전 준비와 같다.</summary>
+        void ConfirmPracticeChoice()
+        {
+            if (practice.InResults) TogglePodiumReady();
+            else practice.StartDuel();
+        }
+
+        /// <summary>고르기 줄 클릭: 다른 칸은 고르고, 이미 고른 칸은 확정한다.</summary>
+        void ClickPracticeChoice()
+        {
+            var mouse=Mouse.current;
+            if(!practice.ChoiceShown||mouse==null||!mouse.leftButton.wasPressedThisFrame) return;
+            int hit=presenter.HitPracticeChoice(mouse.position.ReadValue());
+            if(hit<0) return;
+            if(PracticeSession.Difficulties[hit]==practice.Pick) ConfirmPracticeChoice();
+            else practice.SelectPick(hit);
+        }
 
         /// <summary>옵션의 Esc·"[Esc] 뒤로": 열린 목록 닫기 → 적용 확인 중이면 이전 화면으로 → 옵션 닫기.</summary>
         void OptionsBack()
@@ -331,6 +389,7 @@ namespace Knockbox.Game.UI
                 runner.ToggleReady(slot);
                 return;
             }
+            if (PracticeRematchChoice(slot)) return;
             if (practiceReadyWorld != null && !practiceReadySent) { practiceReadyWorld = null; practiceReadyRound = -1; return; }
             if (runner.IsReadyToggled(slot)) { runner.ToggleReady(slot); return; }
             practiceReadyWorld = runner.World;
@@ -445,6 +504,9 @@ namespace Knockbox.Game.UI
             if (runner.IsAuthoringRehearsal && runner.World.InLobby && !runner.IsReadyToggled(1))
                 runner.ToggleReady(1);
 #endif
+            // 연습 대결 예약·난이도 고르기 중의 Esc는 그 취소만 한다(2026-12-07, 연습·결과 공간을 나가지 않는다).
+            if (escape && !online.Active && !View.EscapeMenuOpen && practice.Active && (practice.Choosing || practice.DuelQueued) && practice.CancelChoice())
+                escape = false;
             if (escape && (battleMenu || roomLobby || View.Screen == FrontendScreen.Podium || optionsOpen || joinEntry || createEntry || View.StartMenuOpen || practice.Active))
                 presenter.SfxPlayer.Play(Sfx.UiBack, .45f);
             if(escape && battleMenu) View.SetEscapeMenu(!View.EscapeMenuOpen);
@@ -474,7 +536,9 @@ namespace Knockbox.Game.UI
             UpdateMenuSpace();
             // 연습 단축키는 경기 화면에서만 받는다(메뉴·이름 고치기·Esc 메뉴 중에는 받지 않는다).
             bool practiceKeys=!lobby.IsOpen && !online.Active && View.Screen==FrontendScreen.Hidden && !View.NameInputBusy && !View.EscapeMenuOpen && !runner.MenuInputBlocked;
-            practice.Update(practiceKeys);
+            bool podiumKeys=!lobby.IsOpen && !online.Active && View.Screen==FrontendScreen.Podium && !View.NameInputBusy && !View.EscapeMenuOpen && !runner.MenuInputBlocked;
+            practice.Update(practiceKeys,podiumKeys);
+            if(practiceKeys||podiumKeys) ClickPracticeChoice();
             ApplyPracticeLook();
             // H: 연습 체크리스트 접기·펴기(자유 연습·대결 모두).
             if(practiceKeys && practice.Active && keyboard!=null && keyboard.hKey.wasPressedThisFrame) View.TogglePracticeChecklist();
@@ -583,11 +647,22 @@ namespace Knockbox.Game.UI
                 presenter.SetLobbyMarkers(true,false,false,slot,false,false);
                 // R 예약 중에는 "준비 완료"(다시 누르면 취소), 상대 안내는 숨긴다(예약·연출 중에는 B를 받지 않는다).
                 // 상대 이름은 자유 연습 동안 회색이고, 대결 시작 연출의 정점에서 P2 색으로 바뀐다(2026-12-02).
-                bool waiting=practice.DuelQueued||practice.Evolving;
+                bool waiting=practice.DuelQueued||practice.Evolving||practice.Choosing;
                 presenter.SetPracticeMarkers(true,Localization.T(waiting?"준비 완료":"[R] 대결 시작"),
                     waiting?"":Localization.T(practice.BotOn?"[B] 봇 끄기":"[B] 봇 켜기"),practice.Evolved);
             }
             else presenter.SetPracticeMarkers(false);
+            // 연습 대결 준비(2026-12-07): 예약·고르는 중에는 내 머리 위 "준비 중" + 점 물결, 상대가 봇으로 진화해 착지하면 그 머리 위에 난이도 고르기 줄.
+            bool preparing=practiceOn && practice.Preparing && (practiceFree || (podium && practice.InResults));
+            LobbyHeadMarkers.Choice? choice=null;
+            if(preparing && practice.ChoiceShown)
+                choice=new LobbyHeadMarkers.Choice
+                {
+                    Options=DifficultyLabels(), Selected=System.Array.IndexOf(PracticeSession.Difficulties,practice.Pick),
+                    Hint=Localization.T("[R] 시작   [T] 취소"), Colors=DifficultyColors(),
+                    Appear=practice.ChoiceShownAt, ChangedAt=practice.PickChangedAt, Step=practice.PickStep,
+                };
+            presenter.SetPracticeChoice(preparing,choice);
             View.PracticeHud(new FrontendView.PracticeHudState
             {
                 Active=practiceOn, Free=practiceFree, BotOn=practice.BotOn, Progress=practice.Checklist, Session=practice,
@@ -597,6 +672,25 @@ namespace Knockbox.Game.UI
                 View.Result(m.SetScore0>=m.SetScore1?0:1,m.SetScore0,m.SetScore1,online.Active,
                     (runner.FrontendWorld.State.Fighter0.PrevButtons&InputButtons.Attack)!=0 || (practiceReadyWorld!=null && slot==0),
                     (runner.FrontendWorld.State.Fighter1.PrevButtons&InputButtons.Attack)!=0 || (practiceReadyWorld!=null && slot==1));
+        }
+
+        readonly string[] difficultyLabels=new string[3];
+        Color[] difficultyColors;
+
+        /// <summary>고르기 칸 색(2026-12-07 사용자 결정): 쉬움 = 카드 일반, 보통 = 희귀, 어려움 = 전설 등급색.</summary>
+        Color[] DifficultyColors()
+        {
+            if(difficultyColors!=null) return difficultyColors;
+            difficultyColors=new Color[PracticeSession.Difficulties.Length];
+            for(int i=0;i<difficultyColors.Length;i++) difficultyColors[i]=PracticeSession.DifficultyColor(PracticeSession.Difficulties[i]);
+            return difficultyColors;
+        }
+
+        /// <summary>고르기 칸 글자(지금 언어). 매 프레임 새 배열을 만들지 않는다.</summary>
+        string[] DifficultyLabels()
+        {
+            for(int i=0;i<difficultyLabels.Length;i++) difficultyLabels[i]=Localization.T(PracticeSession.DifficultyName(PracticeSession.Difficulties[i]));
+            return difficultyLabels;
         }
 
         public static string EndMessage(LockstepSession session) => Localization.T(session==null?"연결이 끊겨 경기가 종료됐습니다":

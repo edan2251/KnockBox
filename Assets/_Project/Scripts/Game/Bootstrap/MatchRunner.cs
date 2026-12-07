@@ -104,7 +104,7 @@ namespace Knockbox.Game
         public int LocalPlayerSlot => PredictionDriven ? predictionSlot : Lockstep?.LocalSlot ?? 0;
         public bool FrontendEnabled { get; set; }
         public bool MenuInputBlocked { get; set; }
-        /// <summary>연습 대결 시작 연출 동안 두 선수의 전투 입력을 비운다(준비 비트는 보낸다, 2026-12-02). 시뮬레이션 상태에는 저장하지 않는다.</summary>
+        /// <summary>연습 대결 시작 연출·봇 난이도 고르기 동안 두 선수의 전투 입력을 비운다(준비 비트는 보낸다, 2026-12-02·12-07). 시뮬레이션 상태에는 저장하지 않는다.</summary>
         public bool PracticeInputHeld { get; set; }
         int pacedPickRound = -1, pacedPickUntil;
         /// <summary>

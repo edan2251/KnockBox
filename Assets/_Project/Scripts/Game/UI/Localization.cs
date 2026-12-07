@@ -74,6 +74,16 @@ namespace Knockbox.Game.UI
             return Table.TryGetValue(korean, out var row) && Language - 1 < row.Length && row[Language - 1] != null ? row[Language - 1] : korean;
         }
 
+        /// <summary>
+        /// 같은 한국어 원문이 자리마다 다른 뜻일 때(예: 옵션의 "준비 중" = 곧 나옴, 연습 대결의 "준비 중" = 준비하는 중).
+        /// 한국어는 원문 그대로, 다른 언어는 "자리|원문" 칸을 찾고 없으면 원문 칸을 쓴다.
+        /// </summary>
+        public static string T(string korean, string context)
+        {
+            if (Language == Korean || string.IsNullOrEmpty(korean) || string.IsNullOrEmpty(context)) return T(korean);
+            return Table.TryGetValue(context + "|" + korean, out var row) && Language - 1 < row.Length && row[Language - 1] != null ? row[Language - 1] : T(korean);
+        }
+
         /// <summary>표에 있는 원문인지(프리팹 글자를 바꿀지 정할 때).</summary>
         public static bool Has(string korean) => korean != null && Table.ContainsKey(korean);
 
@@ -248,6 +258,11 @@ namespace Knockbox.Game.UI
             ["[B] 봇 끄기"] = new[] { "[B] Bot Off", "[B] ボットOFF", "[B] 关闭机器人" },
             ["더미"] = new[] { "Dummy", "ダミー", "假人" },
             ["봇"] = new[] { "Bot", "ボット", "机器人" },
+            ["대결|준비 중"] = new[] { "Getting ready", "準備中", "准备中" },
+            ["쉬움"] = new[] { "Easy", "やさしい", "简单" },
+            ["보통"] = new[] { "Normal", "ふつう", "普通" },
+            ["어려움"] = new[] { "Hard", "むずかしい", "困难" },
+            ["[R] 시작   [T] 취소"] = new[] { "[R] Start   [T] Cancel", "[R] 開始   [T] キャンセル", "[R] 开始   [T] 取消" },
             ["맵 변경"] = new[] { "Change Map", "マップ変更", "更换地图" },
             ["기본 조작"] = new[] { "Basics", "基本操作", "基本操作" },
             ["이동"] = new[] { "Move", "移動", "移动" },

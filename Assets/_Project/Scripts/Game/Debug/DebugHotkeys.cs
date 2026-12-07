@@ -11,6 +11,7 @@ namespace Knockbox.Game
     /// F6 P2 입력원 순환(키보드 오른쪽 → 게임패드 → 허수아비 → 봇 → 박치기 연습 봇), `[` `]` 허수아비 행동 바꾸기,
     /// F7 흔들림 줄이기, F8 SyncTest, F2 맵 순환, F9 입력 기록 시작·중지, F10 마지막 기록 재생,
     /// F11 전투 튜닝 프리셋(기본 ↔ 더 빠르게), `~` 도움말, O/P P1/P2 즉사, Ctrl+P 일시정지, Ctrl+O 한 틱 진행.
+    /// F1 연습 봇 난이도 순환(쉬움 → 보통 → 어려움, 2026-12-07, 난이도 화면이 생기기 전 검수용).
     /// 연습 모놀리스 치트(2026-12-05, 연습에서 내가 고르는 모놀리스 화면만): 1·2·3 화면 왼쪽부터 그 선택지 다시 뽑기,
     /// 4·5·6 다음 뽑기 등급 일반·희귀·전설(같은 키를 다시 누르면 무작위 등급), 7·8·9 다음 뽑기 무늬 상시 적용·조건 유지·순간 발동(다시 누르면 무작위 무늬),
     /// 0 선택 시간 멈춤 켜기·끄기(켜 두면 연습의 내 선택 화면마다 비석이 다 선 뒤 고를 때까지 남은 시간이 멈춘다).
@@ -99,6 +100,8 @@ namespace Knockbox.Game
                 RestartKeepingDummy();
             if (k.f6Key.wasPressedThisFrame)
                 CycleP2Input();
+            if (k.f1Key.wasPressedThisFrame)
+                CyclePracticeDifficulty();
             if (runner.PracticeOpponent is DummyInputSource current)
             {
                 int step = (k.rightBracketKey.wasPressedThisFrame ? 1 : 0) - (k.leftBracketKey.wasPressedThisFrame ? 1 : 0);
@@ -303,6 +306,23 @@ namespace Knockbox.Game
                 pb.Reset();
                 runner.PracticeOpponent = pb;
             }
+            else if (p2 is PracticeBot practiceOpponent)
+            {
+                practiceOpponent.Reset();
+                runner.PracticeOpponent = practiceOpponent;
+            }
+        }
+
+        /// <summary>
+        /// F1: 연습 봇 난이도를 쉬움 → 보통 → 어려움으로 순환한다(2026-12-07). 난이도 고르는 화면이 정해질 때까지의 검수용이며,
+        /// 연습 세션이 열려 있을 때만 바뀐다(봇이 꺼져 있어도 다음에 켤 봇의 난이도가 바뀐다).
+        /// </summary>
+        void CyclePracticeDifficulty()
+        {
+            var practice = GetComponent<UI.FrontendController>()?.Practice;
+            if (practice == null || !practice.Active) return;
+            practice.Difficulty = (BotDifficulty)(((int)practice.Difficulty + 1) % 3);
+            Debug.Log($"[Knockbox] 연습 봇 난이도: {practice.Difficulty}");
         }
 
         void CycleP2Input()

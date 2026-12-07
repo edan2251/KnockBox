@@ -317,6 +317,8 @@ namespace Knockbox.Game.UI
             motionPresenter.PresentFrontendStage(build, true, Out(build), spawn, spawn, (1 - Out(Range(build, .38f, .84f))) * 2.2f, settled, roundLight,
                 false, false);
             motionPresenter.Background.SetRoundLightPulse(-1);
+            // 난이도 고르기 전의 진화(2026-12-07): 제자리 점프·번쩍임.
+            PresentPracticeMorph(w, session);
         }
 
         /// <summary>MatchPresenter가 IK 렌더링 뒤 호출한다. 두 선수의 재등장에는 같은 진행도를 쓴다.</summary>
