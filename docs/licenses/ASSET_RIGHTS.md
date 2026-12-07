@@ -195,10 +195,14 @@ SDK에 포함된 NanoSockets·WebSocket 등의 개별 MIT 고지가 SDK 전체�
 - Juhani Junkala (SubspaceAudio)의 *512 Sound Effects (8-bit style)*에서 편집한 효과음 44개와 Vitalezzz의 *Singularity* 두 편곡은 CC0다. 효과음은 길이·피치·필터·레이어를 조정했고, 던지기·벽 파괴에는 고역을 낮춘 편집본을 사용한다. [효과음 제작자](https://opengameart.org/content/512-sound-effects-8-bit-style) · [Singularity 제작자](https://opengameart.org/content/singularity-0)
 - tinytunatunes의 *Free Dark Sci Fi Indie Game Music Pack*은 무료·상업 게임에 사용하고 편집·반복할 수 있다. 독립 음원 파일과 다른 에셋 팩으로 재배포하는 것은 금지되어 있다. Unity 빌드에는 게임 데이터로 포함하고, 공개 저장소에는 가져오기 도구를 둔다. [제작자 이용 조건과 무료 다운로드](https://tinytunatunes.itch.io/free-dark-sci-fi-indie-game-music-pack-5-tracks)
 
-새 개발·빌드 PC에서는 제작자 페이지의 **main menu**와 **combat** 24비트 WAV를 받은 뒤 프로젝트 루트에서 Python 3.12 이상으로 실행한다. 인자는 받은 WAV의 실제 경로다.
+새 개발·빌드 PC에서는 제작자 페이지의 **main menu** 24비트 WAV를 받은 뒤 프로젝트 루트에서 Python 3.12 이상으로 실행한다. Combat도 보관할 때는 두 번째 인자로 해당 WAV 경로를 넣는다.
 
 ```powershell
-python Tools/import_dark_music.py "Main menu.wav" "Combat.wav"
+python Tools/import_dark_music.py "Main menu.wav"
 ```
 
-Unity가 `Assets/_Project/LocalOnly/Resources/KnockboxMusic/`의 세 파일을 가져오면 준비가 끝난다. 첫 도입·반복 본문·전투곡의 편집을 도구가 재현한다. 이 파일들이 없는 개발 PC는 메뉴와 대결에 CC0 *Singularity*를 사용할 수 있다.
+도구는 `Assets/_Project/LocalOnly/Resources/KnockboxMusic/`에 메뉴 도입·반복 본문을 만든다. 메뉴 파일이 없는 PC는 CC0 *Singularity Calm*을 사용한다. *Dark Sci Fi – Combat*, *DarkDnB_1*, *Simple Action Beat*은 `LocalOnly/Audio/Archive/`에서 청음용으로 보관한다. [DarkDnB_1 제작자](https://opengameart.org/content/royalty-free-game-music-loops) · [Simple Action Beat 제작자](https://opengameart.org/content/simple-action-beat)
+
+2026-12-08 팀의 Suno Pro 계정에서 선택한 세 전투곡의 공식 MP3를 곡마다 한 번씩 내려받았다. 구독 중 내려받은 곡의 게임 사용 조건은 Suno의 유료 구독 안내를 따른다. 곡과 버전은 공식 페이지에서 확인할 수 있다. [Low Scramble](https://suno.com/song/249b0c88-ae00-41ab-9ab6-98973236191c) · [Bank Shot](https://suno.com/song/189d1169-bb06-4f0f-a682-dc497e427e9b) · [Switchback](https://suno.com/song/c58a39e8-ea0b-439e-a141-6d18c9832cbd) · [Suno의 게임 이용 권리 안내](https://help.suno.com/en/articles/9601665-what-rights-do-i-have-with-a-paid-subscription)
+
+원본은 `LocalOnly/Audio/Suno/`에 보관한다. 같은 폴더의 `downloads.json`에는 공식 곡 주소와 원본 해시가 있다. 다른 작업 PC에서는 이 폴더를 복사한 뒤 FFmpeg가 설치된 환경에서 `python Tools/import_suno_music.py`를 실행한다. 이 도구는 앞뒤 여백을 다듬고 곡 사이의 체감 음량을 맞춘 뒤 `Assets/_Project/LocalOnly/Resources/KnockboxMusic/`에 `LowScramble.wav`, `BankShot.wav`, `Switchback.wav`를 만든다. 이 로컬 리소스는 게임에 포함되며 Git으로 원본 음원을 공유하지 않는다. [가져오기 도구](../../Tools/import_suno_music.py) · [경기 흐름 청음실](../../Tools/bgm-preview.html)

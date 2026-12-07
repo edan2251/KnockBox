@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KnockBox · 경기 흐름 청음실</title>
+<style>
+  :root{color-scheme:dark;--bg:#141619;--panel:#202328;--line:#444950;--text:#f1efe9;--muted:#b4b8be;--lime:#e8ee80}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 "Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif}
+  main{max-width:850px;margin:auto;padding:clamp(18px,5vw,52px) clamp(16px,4vw,36px)}h1,h2,p{margin:0}h1{font-size:clamp(1.7rem,5vw,2.55rem);letter-spacing:-.055em}h2{font-size:1.04rem}
+  p,.note,small{color:var(--muted)}section,details{margin-top:20px}a{color:var(--lime);text-underline-offset:3px}button,input{font:inherit;accent-color:var(--lime)}
+  button{cursor:pointer;color:var(--text);border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:8px 13px;min-height:42px}
+  button:hover{border-color:var(--lime)}button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--lime);outline-offset:3px}button:disabled{opacity:.48;cursor:default}
+  .primary,button[aria-pressed=true]{background:var(--lime);color:#171913;border-color:var(--lime);font-weight:700}.tracks,.controls,.stages,.links{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .tracks button{font-size:1.04rem}.transport{padding:16px clamp(12px,2.5vw,24px);border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+  .row{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.row strong{font-size:1.28rem}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}
+  progress{width:100%;height:5px;accent-color:var(--lime)}.stages{gap:5px}.stages button{font-size:.87rem;padding:4px 8px;min-height:34px}.stages [aria-current=step]{border-color:var(--lime);color:var(--lime)}
+  #stream{padding-top:12px;border-top:1px solid var(--line)}#stream iframe{width:100%;height:208px;border:0;border-radius:7px;margin:8px 0;background:#141619}
+  #message{margin-top:6px;min-height:1.55em}.links{gap:14px}.small,.note,summary,label{font-size:.91rem}details{border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer}details p,.archive{margin-top:7px}
+  .archive{display:flex;align-items:center;flex-wrap:wrap;gap:7px}audio{width:100%;margin-top:6px}label{display:inline-flex;align-items:center;gap:7px}input[type=file]{max-width:100%}[hidden]{display:none!important}
+  @media(max-width:480px){main{padding:18px 12px}.tracks{gap:5px}.tracks button{padding:7px 9px;font-size:.95rem}.stages button{min-height:42px}}
+</style>
+</head>
+<body><main>
+<header><h1>KnockBox 경기 흐름 청음실</h1><p>세 번의 전투에 같은 잡기·던지기·벽 파괴 효과음이 나옵니다.</p></header>
+<section aria-label="전투곡"><div class="tracks" id="tracks"></div><p class="small" id="concept"></p></section>
+<section class="transport" aria-label="재생">
+  <div class="row"><strong id="scene">메인</strong><span id="clock">0:00 / 1:18</span></div>
+  <p id="cue">Dark Sci Fi · Main Menu</p><progress aria-label="전체 흐름" id="progress" value="0" max="78"></progress>
+  <div class="controls"><button class="primary" id="whole">전체 흐름 듣기</button><button id="fight">전투부터 비교</button><button id="stop" disabled>정지</button></div>
+  <p class="small" id="message" role="status"></p>
+  <div id="stream" hidden><p id="listenHelp">아래 Suno의 ▶를 누르고, 곡이 들리면 ‘효과음과 이어 듣기’를 누르세요.</p><div id="official"></div>
+    <button id="confirm">효과음과 이어 듣기</button> <a id="fallback" target="_blank" rel="noopener noreferrer">Suno에서 열기</a>
+  </div>
+</section>
+<section><h2>장면 바로 듣기</h2><div class="stages" id="stages"></div></section>
+<section class="controls" aria-label="게임 소리"><label><input type="checkbox" id="useFx" checked>게임 효과음</label>
+  <label>게임 소리 청음 배율 <select id="monitor"><option value="1" selected>1배 · 게임 기본 50</option><option value="2">2배</option></select></label>
+</section>
+<p class="note">게임 기본 음량으로 시작합니다. 청음 배율은 음악과 효과음을 함께 조절합니다.</p>
+<details><summary>특정 파일로 비교하기</summary>
+  <p>곡 이름을 고른 뒤 다른 편집본을 연결할 수 있습니다. 파일은 이 창에서만 재생합니다.</p>
+  <label id="fileLabel" for="localFile">음원 선택</label> <input id="localFile" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac"><p class="small" id="fileStatus"></p>
+</details>
+<details><summary>보관한 이전 전투 후보</summary><div id="archive" class="archive"></div><audio id="archiveAudio" controls hidden></audio></details>
+<script>
+'use strict';
+const id = key => document.getElementById(key);
+const songs = [
+  {key:'low', title:'Low Scramble', stem:'LowScramble', song:'249b0c88-ae00-41ab-9ab6-98973236191c', concept:'낮은 베이스가 짧게 맞물리는 추격.'},
+  {key:'bank', title:'Bank Shot', stem:'BankShot', song:'189d1169-bb06-4f0f-a682-dc497e427e9b', concept:'짧게 뜯은 베이스에 음높이가 다른 탐이 응답하는 공방.'},
+  {key:'switch', title:'Switchback', stem:'Switchback', song:'c58a39e8-ea0b-439e-a141-6d18c9832cbd', concept:'빠른 투스텝 위로 저음을 길게 붙들고, 낮은 오르간 두 음이 엇박으로 끼어드는 추격.'}
+];
+const root = '../Assets/_Project/';
+const resources = root+'LocalOnly/Resources/KnockboxMusic/';
+const sources = {intro:resources+'DarkMenuIntro.wav',menu:resources+'DarkMenuLoop.wav',calm:root+'Resources/KnockboxMusic/SingularityCalm.ogg'};
+const archivePath = '../LocalOnly/Audio/Archive/';
+const library = [['DarkDnB_1','DarkDnB_1.ogg'],['Dark Sci Fi · Combat','DarkCombat.wav'],['Simple Action Beat','SimpleActionBeat.ogg']];
+const setCardFx = [[.4,'stageRise',.45],[1,'cardWake',.7],[2.4,'cardLight',.7],[3.5,'cardSlam',.9],[4.2,'cardAbsorb',.7],[5.2,'countdown',.8],[6.1,'countdown',.8]];
+// 화면의 순서와 음악 전환 조건을 따르되, 청음용으로 장면 길이를 줄였다.
+const sections = [
+  {label:'메인',sec:6,music:'menu',fx:[]},
+  {label:'로비 · 준비',sec:6,music:'menu',fx:[[.6,'uiConfirm',.4],[2.1,'peerEnter',.5],[4,'ready',.5]]},
+  {label:'첫 모놀리스',sec:8,music:'calm',fx:[[.5,'stageRise',.45],[1.2,'cardWake',.7],[2.6,'cardLight',.7],[3.5,'cardSlam',.9],[4.2,'cardAbsorb',.7],[5.4,'countdown',.8],[6.3,'countdown',.8],[7.2,'countdown',.8]]},
+  {label:'전투',sec:12,music:'battle'},
+  {label:'세트 모놀리스',sec:7,music:'calm',fx:setCardFx},
+  {label:'두 번째 전투',sec:12,music:'battle'},
+  {label:'마지막 모놀리스',sec:7,music:'calm',fx:setCardFx},
+  {label:'마지막 전투',sec:12,music:'battle'},
+  {label:'결과',sec:8,music:'menu',fx:[[.72,'score',.55],[2.6,'scoreHook',.55]]}
+];
+// 실제 헛잡기→잡기→던지기→벽 파괴의 60fps 프레임·피치. 뒤쪽은 같은 비교용 박치기·점프.
+const fightFx = [[0,'go',.8],[110/60,'grab',1,.97092],[139/60,'land',.4,1.04667],[146/60,'throw',3.2,.96967],
+  [156/60,'wallBreak',1.3*(.7+.3*(1.88672-.1)/2.4),1.0106],[158/60,'hitWeak',.5,1.02484],[158/60,'boundary',.85,.96012],
+  [175/60,'land',.63333,.9791],[5.52,'charge1',.5],[5.82,'charge2',.65],[6.19,'charge3',.8],[6.75,'hitStrong',1],
+  [8.92,'jump',.63],[9.4,'guard',.36]];
+const moments = [[0,'GO · 헛잡기'],[110/60,'잡기 성공'],[146/60,'던지기'],[156/60,'벽 파괴'],[5.52,'차지'],[6.75,'몸통박치기 적중'],[8.92,'점프'],[9.4,'벽 접촉']];
+let total=0; for (const section of sections) {section.start=total;total+=section.sec;}
+let fixedSong = songs.find(s=>s.key===new URLSearchParams(location.search).get('track')) || null;
+let pick = fixedSong || songs[0];
+let lastDraw = null;
+const bag = [];
+let pos=0, running=false, waiting=false, began=0, timer=0, elapsed=0, nextEvent=0, notice='';
+let clockStarted=null, lastKind='', externalPlayer=false, menuFallback=false;
+const local = new Map(), voices = new Map(), liveFx = new Set(), fxTemplates = new Map();
+const baseGain = {intro:.1434,menu:.1434,calm:.1915,battle:.23};
+const canMix = /^https?:$/.test(location.protocol)&&typeof AudioContext!=='undefined';
+let soundContext, monitorGain;
+const routed = new WeakMap();
+if(canMix) {
+  for (const n of [4,8]) id('monitor').add(new Option(n+'배',String(n)));
+}
+function openMonitor(){
+  if(!canMix)return;
+  if(!soundContext){
+    soundContext=new AudioContext();monitorGain=soundContext.createGain();
+    monitorGain.gain.value=Number(id('monitor').value);
+    // 게임과 같은 0.8 무릎을 사용해 청음 배율을 올려도 큰 효과음의 꼭대기가 잘리지 않게 한다.
+    const limiter=soundContext.createWaveShaper(),curve=new Float32Array(4097);
+    for(let i=0;i<curve.length;i++){const x=2*i/(curve.length-1)-1,m=Math.abs(x);curve[i]=m<=.8?x:Math.sign(x)*(.8+.2*Math.tanh((m-.8)/.2));}
+    limiter.curve=curve;monitorGain.connect(limiter);limiter.connect(soundContext.destination);
+  }
+  if(soundContext.state==='suspended')soundContext.resume().catch(problem);
+}
+function route(a){
+  if(!soundContext)return;
+  const node=soundContext.createMediaElementSource(a);node.connect(monitorGain);routed.set(a,node);
+}
+function disconnect(a){const node=routed.get(a);if(node){node.disconnect();routed.delete(a);}}
+const clock = seconds => Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
+function controls(parent, text, run) {
+  const button=document.createElement('button');button.type='button';button.textContent=text;button.addEventListener('click',run);parent.append(button);return button;
+}
+function showTrack() {
+  for(const b of id('tracks').children)b.setAttribute('aria-pressed',b.dataset.pick===(fixedSong?.key || 'shuffle'));
+  id('concept').textContent=fixedSong ? fixedSong.concept : '세 곡이 한 번씩 나옵니다. 모놀리스 뒤의 GO에서 다음 곡으로 넘어갑니다.';
+  id('fallback').href='https://suno.com/song/'+pick.song;
+  id('localFile').disabled=!fixedSong;
+  id('fileLabel').textContent=fixedSong ? fixedSong.title+' 음원' : '비교할 곡을 먼저 선택하세요.';
+  id('fileStatus').textContent=local.get(pick.key)?.name || '';
+}
+function drawSong() {
+  if(!bag.length){
+    bag.push(...songs);
+    for(let i=bag.length-1;i>0;i--){
+      const j=Math.floor(Math.random()*(i+1));
+      [bag[i],bag[j]]=[bag[j],bag[i]];
+    }
+    const top=bag.length-1;
+    if(bag[top]===lastDraw){
+      const j=Math.floor(Math.random()*top);
+      [bag[top],bag[j]]=[bag[j],bag[top]];
+    }
+  }
+  lastDraw=bag.pop();
+  return lastDraw;
+}
+function paint() {
+  const s=sections[pos];
+  id('scene').textContent=s.label;
+  id('cue').textContent=s.music==='menu'&&!menuFallback?'Dark Sci Fi · Main Menu':s.music==='battle'?pick.title:'Singularity · Calm';
+  id('stop').disabled=!running;id('progress').max=total;id('progress').value=s.start+elapsed;
+  id('clock').textContent=clock(s.start+elapsed)+' / '+clock(total);
+  for(const [i,b] of Array.from(id('stages').children).entries())b.setAttribute('aria-current',i===pos?'step':'false');
+  let msg=notice;
+  if(running&&!waiting&&!msg&&s.music==='battle')msg=moments.filter(m=>m[0]<=elapsed).at(-1)?.[1]||'GO';
+  if(id('message').textContent!==msg)id('message').textContent=msg;
+}
+function scaled(gain){return Math.min(1,gain*.2*(soundContext?1:Number(id('monitor').value)));}
+function bankGain(v){v.a.volume=scaled(baseGain[v.key==='menu'&&menuFallback?'calm':v.key])*v.mix;}
+function fade(v,target) {
+  if(v.goal===target)return;
+  v.from=v.mix;v.goal=target;v.fade=performance.now();
+}
+function volumes(now) {
+  for(const v of voices.values()){
+    const t=Math.max(0,Math.min(1,(now-v.fade)/320)),ease=t*t*(3-2*t);
+    v.mix=Math.sqrt(v.from*v.from*(1-ease)+v.goal*v.goal*ease);bankGain(v);
+  }
+}
+function drop(v){if(!v)return;v.a.onended=null;v.a.onerror=null;v.a.pause();disconnect(v.a);voices.delete(v.key);}
+function clearMusic(){for(const v of [...voices.values()])drop(v);lastKind='';}
+function stopFx(){for(const a of liveFx){a.pause();disconnect(a);}liveFx.clear();}
+function problem(){notice='게임 음원을 열 수 없습니다. 프로젝트 안의 청음실에서 다시 열어 주세요.';paint();}
+function voice(key,src,loop,offset=0) {
+  const a=new Audio();a.preload='auto';a.loop=loop;a.volume=0;
+  route(a);
+  const v={a,key,mix:0,from:0,goal:0,fade:performance.now()};
+  a.onloadedmetadata=()=>{if(offset>0&&Number.isFinite(a.duration))a.currentTime=loop?offset%a.duration:Math.min(offset,a.duration);};
+  const failed=()=>{
+    if(voices.get(key)!==v)return;
+    if((key==='intro'||key==='menu')&&src!==sources.calm){
+      menuFallback=true;drop(v);
+      if(running&&lastKind==='menu'){fade(voice('menu',sources.calm,true),1);paint();}
+    }else if(key==='battle'&&!local.has(pick.key)&&running&&sections[pos].music==='battle'){
+      drop(v);mode('stream');waiting=true;elapsed=0;
+      mountPlayer();notice='이 PC에서 전투 파일을 열 수 없어 공식 플레이어로 전환했습니다.';paint();
+    }else problem();
+  };
+  a.onerror=failed;
+  a.src=src;voices.set(key,v);a.play().catch(e=>{if(e.name!=='AbortError')failed();});return v;
+}
+function mode(kind,offset=0) {
+  if(kind==='menu'&&lastKind!=='menu'){
+    drop(voices.get('intro'));drop(voices.get('menu'));
+    if(menuFallback)voice('menu',sources.calm,true);
+    else{
+      const intro=voice('intro',sources.intro,false);
+      intro.a.onended=()=>{drop(intro);if(running&&lastKind==='menu')fade(voice('menu',sources.menu,true),1);};
+    }
+  }
+  if(kind==='calm'&&!voices.has('calm'))voice('calm',sources.calm,true,offset);
+  if(kind==='battle'){
+    drop(voices.get('battle'));
+    const src=local.get(pick.key)?.url || resources+pick.stem+'.wav';
+    voice('battle',src,false);
+  }
+  if(kind==='menu'&&lastKind&&lastKind!=='menu')clockStarted=null;
+  lastKind=kind;
+  for(const v of voices.values()){
+    const on=kind==='menu'?(v.key==='intro'||v.key==='menu'):v.key===kind;
+    fade(v,on?1:0);
+  }
+}
+function pulseFx(event) {
+  if(!id('useFx').checked)return;
+  const [,name,gain,rate=1]=event;
+  if(!fxTemplates.has(name)){const sample=new Audio(root+'Audio/Sfx/'+name+'.wav');sample.preload='auto';fxTemplates.set(name,sample);}
+  const a=fxTemplates.get(name).cloneNode();liveFx.add(a);route(a);
+  a.volume=scaled(.6*gain);a.playbackRate=rate;
+  const finish=()=>{liveFx.delete(a);disconnect(a);};
+  a.onended=finish;a.onerror=()=>{finish();if(running)problem();};
+  a.play().catch(e=>{finish();if(e.name!=='AbortError'&&running)problem();});
+}
+function hidePlayer(){id('official').replaceChildren();id('stream').hidden=true;}
+function mountPlayer(){
+  const frame=document.createElement('iframe');frame.title=pick.title+' · Suno 공식 플레이어';frame.allow='autoplay; encrypted-media';
+  frame.src='https://suno.com/embed/'+pick.song;id('official').replaceChildren(frame);id('stream').hidden=false;
+  id('confirm').hidden=false;id('listenHelp').textContent='Suno의 ▶를 누르고, 곡이 들리면 ‘효과음과 이어 듣기’를 누르세요.';
+}
+function sinceMatch(){return clockStarted===null?0:(performance.now()-clockStarted)/1000;}
+function begin(index) {
+  cancelAnimationFrame(timer);hidePlayer();stopFx();pos=index;elapsed=0;nextEvent=0;running=true;waiting=false;notice='';
+  const s=sections[pos];
+  if(s.music!=='menu'&&clockStarted===null)clockStarted=performance.now();
+  if(s.music==='battle'){pick=fixedSong || drawSong();showTrack();}
+  if(externalPlayer){notice='별도 Suno 탭의 음악을 일시정지하세요.';externalPlayer=false;}
+  mode(s.music,sinceMatch());
+  began=performance.now();paint();timer=requestAnimationFrame(step);
+}
+function step(now) {
+  if(!running)return;
+  volumes(now);
+  // 화면을 떠난 메뉴 도입·본문이 무음으로 계속 돌지 않게 한다.
+  if(lastKind!=='menu')for(const key of ['intro','menu']){const v=voices.get(key);if(v&&v.mix===0&&v.goal===0)drop(v);}
+  const oldBattle=voices.get('battle');
+  if(lastKind!=='battle'&&oldBattle&&oldBattle.mix===0&&oldBattle.goal===0)drop(oldBattle);
+  if(!waiting){
+    const s=sections[pos];elapsed=Math.min(s.sec,Math.max(0,(now-began)/1000));
+    const events=s.fx||fightFx;
+    while(nextEvent<events.length&&events[nextEvent][0]<=elapsed){const e=events[nextEvent++];if(elapsed-e[0]<.4)pulseFx(e);}
+    if(elapsed>=s.sec){
+      if(pos+1<sections.length){begin(pos+1);return;}
+      halt('전체 흐름을 끝까지 들었습니다.');return;
+    }
+  }
+  paint();timer=requestAnimationFrame(step);
+}
+function halt(message) {
+  running=false;waiting=false;cancelAnimationFrame(timer);hidePlayer();stopFx();clearMusic();
+  clockStarted=null;externalPlayer=false;notice=message;paint();
+}
+function start(index){
+  id('archiveAudio').pause();halt('');openMonitor();begin(index);
+}
+function switchTo(song) {
+  if(fixedSong===song)return;
+  fixedSong=song;
+  if(song)pick=song;
+  id('localFile').value='';showTrack();
+  drop(voices.get('battle'));
+  if(running&&sections[pos].music==='battle')begin(pos);else paint();
+}
+controls(id('tracks'),'세 곡 섞기',()=>switchTo(null)).dataset.pick='shuffle';
+for(const song of songs)controls(id('tracks'),song.title,()=>switchTo(song)).dataset.pick=song.key;
+for(const [i,s] of sections.entries())controls(id('stages'),s.label,()=>start(i));
+for(const [label,file] of library)controls(id('archive'),label,()=>{
+  halt('보관곡 단독 재생');const a=id('archiveAudio');a.hidden=false;a.src=archivePath+file;a.volume=.25;
+  a.play().catch(()=>{notice='로컬 보관 음원을 열 수 없습니다.';paint();});
+});
+id('whole').onclick=()=>start(0);id('fight').onclick=()=>start(3);
+id('stop').onclick=()=>halt('정지');
+id('fallback').onclick=()=>{externalPlayer=true;notice='새 탭에서 곡을 재생한 뒤 이 창으로 돌아오세요.';paint();};
+id('confirm').onclick=()=>{if(!waiting)return;waiting=false;began=performance.now();notice='';id('confirm').hidden=true;
+  id('listenHelp').textContent='같은 12초의 전투 효과음을 재생합니다. 다음 장면에서 공식 플레이어가 닫힙니다.';paint();};
+id('useFx').onchange=()=>{if(!id('useFx').checked)stopFx();};
+id('monitor').onchange=()=>{if(monitorGain)monitorGain.gain.setTargetAtTime(Number(id('monitor').value),soundContext.currentTime,.02);
+  for(const v of voices.values())bankGain(v);};
+id('localFile').onchange=e=>{
+  const file=e.target.files[0];if(!file)return;
+  halt('파일 연결');const old=local.get(pick.key);if(old)URL.revokeObjectURL(old.url);
+  local.set(pick.key,{url:URL.createObjectURL(file),name:file.name});showTrack();
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&running&&!waiting)halt('창을 떠나 정지했습니다.');});
+window.addEventListener('pagehide',()=>{halt('');id('archiveAudio').pause();for(const f of local.values())URL.revokeObjectURL(f.url);});
+showTrack();paint();
+</script></main></body></html>

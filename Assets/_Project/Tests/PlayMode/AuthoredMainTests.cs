@@ -47,6 +47,44 @@ namespace Knockbox.Tests.PlayMode
         {if(loaded.IsValid()&&loaded.isLoaded)yield return SceneManager.UnloadSceneAsync(loaded);yield return PlayModeSceneScope.OpenEmpty();}
         Button ButtonAt(string path)=>View.Stage.Find(Knockbox.Presentation.SceneObjectName.Path(path)).GetComponent<Button>();
 
+        // 비공개 음원이 없는 검사 PC에서도 실제 Main의 소스·게인·재생 시계를 검사한다.
+        sealed class BattleMusicFixture : System.IDisposable
+        {
+            internal static readonly string[] Names = { "LowScramble", "BankShot", "Switchback" };
+            internal readonly AudioClip[] Slots;
+            readonly AudioClip[] saved;
+            readonly AudioClip[] generated = new AudioClip[Names.Length];
+
+            internal BattleMusicFixture(MusicPlayer player, float testSeconds = 0)
+            {
+                var trackNames = (string[])typeof(MusicPlayer).GetField("BattleTracks",
+                    BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+                CollectionAssert.AreEqual(Names, trackNames);
+                Slots = (AudioClip[])typeof(MusicPlayer).GetField("battleClips",
+                    BindingFlags.Instance | BindingFlags.NonPublic).GetValue(player);
+                saved = (AudioClip[])Slots.Clone();
+                Assert.AreEqual(Names.Length, Slots.Length);
+                for (int i = 0; i < Slots.Length; i++)
+                {
+                    if (File.Exists(Path.Combine(Application.dataPath, "_Project/LocalOnly/Resources/KnockboxMusic", Names[i] + ".wav")))
+                        Assert.IsNotNull(Slots[i], Names[i] + " 정식 파일을 Resources에서 읽어야 한다");
+                    if (!Slots[i] || testSeconds > 0)
+                    {
+                        int samples = 48000 * 14;
+                        if (testSeconds > 0) samples = Mathf.RoundToInt(48000 * testSeconds);
+                        Slots[i] = generated[i] = AudioClip.Create(Names[i], samples, 1, 48000, false);
+                    }
+                    Assert.AreEqual(Names[i], Slots[i].name);
+                }
+            }
+
+            public void Dispose()
+            {
+                saved.CopyTo(Slots, 0);
+                foreach (var clip in generated) if (clip) Object.Destroy(clip);
+            }
+        }
+
         // Give the real nickname UI a disposable build profile. The editor/player's active preference is never written.
         sealed class NicknameProfile : System.IDisposable
         {
@@ -980,7 +1018,7 @@ namespace Knockbox.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator ActualMain_IndependentAudioControlsAndMonolithKeepBattleClock()
+        public IEnumerator ActualMain_IndependentAudioControlsAndRotationAfterMonolith()
         {
             yield return Load();
             using var pointer = PlayModeSceneScope.SuspendPointerInput();
@@ -1031,6 +1069,7 @@ namespace Knockbox.Tests.PlayMode
             }
             settings.ResetSound();
             settings.ApplyEffects(presenter);
+            using var battleMusic = new BattleMusicFixture(presenter.Music);
             View.Stage.Find("Menu_esc_back").GetComponent<Button>().onClick.Invoke();
             yield return null;
             ButtonAt("Main_and_lobby/Menu/Practice").onClick.Invoke();
@@ -1038,7 +1077,8 @@ namespace Knockbox.Tests.PlayMode
             Until(MatchPhase.Fighting);
             yield return null; yield return new WaitForSecondsRealtime(.75f);
             var music = presenter.Music.GetComponents<AudioSource>();
-            var action = music.Single(v => v.clip && v.clip.name == "SingularityAction" && v.isPlaying);
+            var action = music.Single(v => battleMusic.Slots.Contains(v.clip) && v.isPlaying && v.volume > 0f);
+            var firstClip = action.clip;
             var calm = music.Single(v => v.clip && v.clip.name == "SingularityCalm" && v.isPlaying);
             Assert.Greater(action.volume, 0f);
             Assert.AreEqual(0f, calm.volume);
@@ -1049,24 +1089,30 @@ namespace Knockbox.Tests.PlayMode
                 runner.World.State.Fighter0.Health = 0;
                 runner.StepOnce();
                 Until(round == 0 ? MatchPhase.RoundTransition : MatchPhase.SetPick);
+                if (round == 0)
+                {
+                    yield return null; yield return new WaitForSecondsRealtime(.2f);
+                    Assert.AreEqual(firstClip, action.clip);
+                    Assert.Greater(action.timeSamples, before, "한 세트의 일반 라운드는 곡이 그대로 이어진다");
+                }
             }
             yield return null; yield return new WaitForSecondsRealtime(.7f);
             Assert.AreEqual(0f, action.volume);
             Assert.Greater(calm.volume, 0f);
-            Assert.Greater(action.timeSamples, before, "무음인 전투 편곡도 카드 선택 중 진행한다");
-            Assert.That(Mathf.Abs(action.timeSamples - calm.timeSamples), Is.LessThan(2048), "같은 DSP 시점에 시작한 두 편곡");
-            int onCard = action.timeSamples;
+            Assert.IsFalse(action.isPlaying, "세트 카드에 들어가면 이전 전투곡이 페이드아웃된다");
+            Assert.Greater(calm.timeSamples, 0, "모놀리스에서 Calm이 재생된다");
             for (int i = 0; i < 200; i++) runner.StepOnce();
             controller.ChooseCard(0);
             Until(MatchPhase.Fighting);
             yield return null; yield return new WaitForSecondsRealtime(.6f);
-            Assert.Greater(action.volume, 0f);
+            var next = music.Single(v => battleMusic.Slots.Contains(v.clip) && v.isPlaying && v.volume > 0f);
+            Assert.AreNotEqual(firstClip, next.clip, "재대결 없이 같은 경기의 다음 GO에서 다른 곡이 시작된다");
             Assert.AreEqual(0f, calm.volume);
-            Assert.Greater(action.timeSamples, onCard, "전투 재개 때 음악이 처음으로 되감기지 않는다");
+            Assert.That(next.time, Is.InRange(0f, 2f));
         }
 
         [UnityTest]
-        public IEnumerator ActualMain_MenuIntroLoopsAndNextDuelUsesDarkCombat()
+        public IEnumerator ActualMain_MenuIntroAndBodyLoop()
         {
             yield return Load();
             using var pointer = PlayModeSceneScope.SuspendPointerInput();
@@ -1086,30 +1132,106 @@ namespace Knockbox.Tests.PlayMode
             loop.timeSamples = loop.clip.samples - loop.clip.frequency / 5;
             yield return new WaitForSecondsRealtime(.5f);
             Assert.Less(loop.timeSamples, loop.clip.frequency * 2, "메뉴 본문은 도입 없이 반복한다");
-            for (int match = 0; match < 2; match++)
+        }
+
+        [UnityTest]
+        public IEnumerator ActualMain_ShuffleCarriesAcrossDuels()
+        {
+            yield return Load();
+            using var pointer = PlayModeSceneScope.SuspendPointerInput();
+            var music = runner.GetComponent<MatchPresenter>().Music;
+            var voices = music.GetComponents<AudioSource>();
+            using var fixtures = new BattleMusicFixture(music);
+            var order = new AudioClip[fixtures.Slots.Length * 2];
+            for (int match = 0; match < order.Length; match++)
             {
                 ButtonAt("Main_and_lobby/Menu/Practice").onClick.Invoke();
                 Idle(); yield return null;
                 Until(MatchPhase.Fighting);
                 yield return null; yield return new WaitForSecondsRealtime(.7f);
-                string expected = match == 0 ? "SingularityAction" : "DarkCombat";
-                var combat = voices.Single(v => v.clip && v.clip.name == expected && v.isPlaying);
-                Assert.IsTrue(combat.loop);
-                if (match == 0)
+                var combat = voices.Single(v => fixtures.Slots.Contains(v.clip) && v.isPlaying && v.volume > 0f);
+                order[match] = combat.clip;
+                Assert.IsFalse(combat.loop);
+                if (match > 0) Assert.AreNotEqual(order[match - 1], order[match]);
+                if (match + 1 < order.Length)
                 {
                     runner.GetComponent<OnlineLobby>().CancelAndOpen();
                     yield return null; yield return new WaitForSecondsRealtime(.7f);
                     Assert.AreEqual(FrontendScreen.Main, View.Screen);
                 }
-                else
+            }
+            CollectionAssert.AreEquivalent(fixtures.Slots, order.Take(3));
+            CollectionAssert.AreEquivalent(fixtures.Slots, order.Skip(3));
+        }
+
+        [UnityTest]
+        public IEnumerator Music_LongBattleCrossfadesTwoShufflesWithoutRematch()
+        {
+            var owner = new GameObject("Test_Battle_Playlist");
+            try
+            {
+                var music = owner.AddComponent<MusicPlayer>();
+                music.SetScene(MusicScene.Menu);
+                using var fixtures = new BattleMusicFixture(music, 1.8f);
+                var voices = music.GetComponents<AudioSource>();
+                music.SetScene(MusicScene.Battle);
+                var reserved = voices.Single(v => v.clip && fixtures.Slots.Contains(v.clip)).clip;
+                music.SetScene(MusicScene.Cards); // 예약 시각 전에 카드 화면으로 돌아간 경우
+                yield return new WaitForSecondsRealtime(.55f);
+                music.SetScene(MusicScene.Battle);
+                var heard = new System.Collections.Generic.List<AudioClip>();
+                bool overlap = false;
+                double deadline = Time.realtimeSinceStartupAsDouble + 18;
+                while (heard.Count < 6 && Time.realtimeSinceStartupAsDouble < deadline)
                 {
-                    Assert.AreEqual(6912000, combat.clip.samples);
-                    combat.timeSamples = combat.clip.samples - combat.clip.frequency / 5;
-                    yield return new WaitForSecondsRealtime(.5f);
-                    Assert.IsTrue(combat.isPlaying);
-                    Assert.Less(combat.timeSamples, combat.clip.frequency * 2);
+                    yield return null;
+                    var playing = voices.Where(v => v.isPlaying && v.volume > .001f && fixtures.Slots.Contains(v.clip))
+                        .OrderByDescending(v => v.volume).ToArray();
+                    if (playing.Length == 0) continue;
+                    overlap |= playing.Length == 2;
+                    if (playing[0].clip != heard.LastOrDefault()) heard.Add(playing[0].clip);
+                }
+                Assert.AreEqual(6, heard.Count);
+                Assert.AreEqual(reserved, heard[0], "아직 재생되지 않은 예약은 다음 GO에 유지한다");
+                Assert.IsTrue(overlap, "한 곡이 끝날 때 두 전투 소스가 겹쳐야 한다");
+                CollectionAssert.AreEquivalent(fixtures.Slots, heard.Take(3));
+                CollectionAssert.AreEquivalent(fixtures.Slots, heard.Skip(3));
+                Assert.AreNotEqual(heard[2], heard[3], "순서표 경계에서도 같은 곡을 연달아 쓰지 않는다");
+            }
+            finally { Object.Destroy(owner); }
+        }
+
+        [UnityTest]
+        public IEnumerator Music_MissingTracksKeepOneCalmVoiceAndSkipEmptySlots()
+        {
+            var owner = new GameObject("Test_Battle_Music");
+            try
+            {
+                var music = owner.AddComponent<MusicPlayer>();
+                music.SetScene(MusicScene.Menu);
+                using var fixtures = new BattleMusicFixture(music);
+                var only = fixtures.Slots[1];
+                System.Array.Clear(fixtures.Slots, 0, fixtures.Slots.Length);
+                var voices = music.GetComponents<AudioSource>();
+                music.SetScene(MusicScene.Battle);
+                yield return new WaitForSecondsRealtime(.6f);
+                var calm = voices.Single(v => v.isPlaying && v.volume > 0f);
+                Assert.AreEqual("SingularityCalm", calm.clip.name);
+                int before = calm.timeSamples;
+                music.SetScene(MusicScene.Cards);
+                yield return new WaitForSecondsRealtime(.5f);
+                Assert.Greater(calm.timeSamples, before);
+                Assert.AreEqual(1, voices.Count(v => v.isPlaying && v.volume > 0f));
+                fixtures.Slots[1] = only;
+                for (int match = 0; match < 2; match++)
+                {
+                    music.SetScene(MusicScene.Menu);
+                    music.SetScene(MusicScene.Battle);
+                    yield return new WaitForSecondsRealtime(.6f);
+                    Assert.AreEqual(only, voices.Single(v => v.isPlaying && v.volume > 0f).clip);
                 }
             }
+            finally { Object.Destroy(owner); }
         }
 
         /// <summary>메인 메뉴 두 쪽(2026-11-16 CP3): 게임 시작·옵션·게임 종료 → 게임 시작 → 방 만들기·코드로 참가·연습·뒤로.</summary>
@@ -1492,7 +1614,8 @@ namespace Knockbox.Tests.PlayMode
                 var processedMix = typeof(OutputLimiter).GetField("previousWet", BindingFlags.Instance | BindingFlags.NonPublic);
                 yield return new WaitForSecondsRealtime(.55f);
                 var battleMusic = presenter.Music.GetComponents<AudioSource>()
-                    .Single(s => s.clip && s.clip.name == "SingularityAction" && s.isPlaying);
+                    .Single(s => s.priority == 32 && s.clip && s.isPlaying && s.volume > 0f);
+                Assert.IsTrue(battleMusic.clip.name == "SingularityCalm" || BattleMusicFixture.Names.Contains(battleMusic.clip.name));
                 int musicPosition = battleMusic.timeSamples;
                 Assert.Zero(output.EscapeMenuFocus);
                 yield return PressEscape();

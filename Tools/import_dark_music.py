@@ -1,6 +1,6 @@
-"""Prepare the licensed Main menu and Combat WAVs for this local KnockBox project.
+"""Prepare Main menu for the game and optionally keep Combat in the local audition archive.
 
-Usage: python Tools/import_dark_music.py "Main menu.wav" "Combat.wav"
+Usage: python Tools/import_dark_music.py "Main menu.wav" ["Combat.wav"]
 Requires Python 3.12+ (standard library). Source and prepared music stay outside Git.
 """
 import argparse
@@ -18,6 +18,7 @@ import wave
 RATE = 48000
 PROJECT = Path(__file__).resolve().parents[1] / "Assets/_Project"
 DEST = PROJECT / "LocalOnly/Resources/KnockboxMusic"
+ARCHIVE = PROJECT.parents[1] / "LocalOnly/Audio/Archive"
 
 
 def read_source(path, seconds):
@@ -62,19 +63,20 @@ def master(samples, loop_entry=None):
     return pcm
 
 
-def write_clip(name, audio, importer):
-    target = DEST / (name + ".wav")
+def write_clip(directory, name, audio, importer):
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / (name + ".wav")
     meta = Path(str(target) + ".meta")
-    if name.startswith("DarkMenu"):
+    if directory == DEST:
         # PCM preserves the samples on each side of the intro-to-loop handoff.
         importer = importer.replace("compressionFormat: 1", "compressionFormat: 0")
-    guid = uuid.uuid5(uuid.NAMESPACE_URL, "knockbox/music/" + name).hex
-    if meta.exists():
-        guid = re.search(r"(?m)^guid: (\w+)", meta.read_text(encoding="utf8"))[1]
-    contents = re.sub(r"(?m)^guid: \w+", "guid: " + guid, importer)
-    if not meta.exists() or meta.read_text(encoding="utf8") != contents:
-        meta.write_text(contents, encoding="utf8")
-    with tempfile.NamedTemporaryFile(dir=DEST, suffix=".tmp", delete=False) as temporary:
+        guid = uuid.uuid5(uuid.NAMESPACE_URL, "knockbox/music/" + name).hex
+        if meta.exists():
+            guid = re.search(r"(?m)^guid: (\w+)", meta.read_text(encoding="utf8"))[1]
+        contents = re.sub(r"(?m)^guid: \w+", "guid: " + guid, importer)
+        if not meta.exists() or meta.read_text(encoding="utf8") != contents:
+            meta.write_text(contents, encoding="utf8")
+    with tempfile.NamedTemporaryFile(dir=directory, suffix=".tmp", delete=False) as temporary:
         path = Path(temporary.name)
     try:
         with wave.open(str(path), "wb") as output:
@@ -89,17 +91,17 @@ def write_clip(name, audio, importer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("menu", type=Path)
-    parser.add_argument("combat", type=Path)
+    parser.add_argument("combat", type=Path, nargs="?")
     args = parser.parse_args()
     entry = 4 * 128000  # Four 4/4 bars at 90 BPM.
     menu = master(read_source(args.menu, 64), entry)
-    combat = master(read_source(args.combat, 144))
     importer = (PROJECT / "Resources/KnockboxMusic/SingularityAction.ogg.meta").read_text(encoding="utf8")
-    DEST.mkdir(parents=True, exist_ok=True)
-    write_clip("DarkMenuIntro", menu[:entry*2], importer)
-    write_clip("DarkMenuLoop", menu[entry*2:], importer)
-    write_clip("DarkCombat", combat, importer)
-    print(f"Prepared three game clips in {DEST}")
+    write_clip(DEST, "DarkMenuIntro", menu[:entry*2], importer)
+    write_clip(DEST, "DarkMenuLoop", menu[entry*2:], importer)
+    print(f"Prepared the game menu music in {DEST}")
+    if args.combat:
+        write_clip(ARCHIVE, "DarkCombat", master(read_source(args.combat, 144)), importer)
+        print(f"Archived DarkCombat in {ARCHIVE}")
 
 
 if __name__ == "__main__":

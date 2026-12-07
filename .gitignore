@@ -111,6 +111,7 @@ InitTestScene*.unity*
 # KnockBox local data and generated verification outputs
 /Assets/_Project/LocalOnly/
 /Assets/_Project/LocalOnly.meta
+/LocalOnly/Audio/
 /Assets/Screenshots/
 /Assets/Screenshots.meta
 /Assets/_Recovery/
