@@ -69,6 +69,12 @@ namespace Knockbox.Simulation
         public ReachCandidate Fragment0, Fragment1;
         public int Picked0, Picked1;
         public Vec2 Aim0, Aim1;
+        /// <summary>
+        /// 싹쓸이 잡기(2026-12-08 카드 4단계): 잡기 판정 첫 틱에 반경 안에 있던 주인 없는 바닥 파편 자리 비트(TerrainDestruction.FindReach)와,
+        /// 상호작용 판정이 실제로 잡게 한 자리 비트(줍기는 TerrainDestruction.PickUpReached). 상대에게 잡히거나 잡기 풀기면 잡지 않는다.
+        /// </summary>
+        public int Sweep0, Sweep1;
+        public int Swept0, Swept1;
 
         public static FragmentReach None => new FragmentReach
         {
@@ -229,7 +235,9 @@ namespace Knockbox.Simulation
                     GripReady(ref f, input, pressed, config, index, tick, events);
                     return pressed;
                 case ActionState.Lunge:
-                    if (c.Grip.SlimeHandling)
+                    // 돌진 잡기(2026-12-08 카드 4단계)의 박치기는 그 자체가 잡기라 좌클릭을 기억하지 않는다
+                    // (끝난 뒤 잡기 자세로 들어가 모은 것을 놓지 않게). 던지기는 돌진이 끝난 뒤 새로 누른다.
+                    if (c.Grip.SlimeHandling && !CaptureLunge(f, config))
                         BufferSlimeGrab(ref f, input, pressed);
                     return pressed;
                 case ActionState.KO:
@@ -498,7 +506,8 @@ namespace Knockbox.Simulation
                 f.LungeStage = (byte)SimMath.Max(1, LungeStage(f, config));
             float baseSpeed = config.Combat.Grip.Enabled ? StageSpeed(LungeStage(f, config), config.Combat.Grip)
                 : aug.InstantLunge ? config.Combat.Charge.InstantLungeSpeed : config.Combat.Charge.LungeSpeed(ChargeTicks(f, config));
-            float speed = baseSpeed * aug.LungeSpeedMul;
+            // 돌진 잡기(2026-12-08 카드 4단계): 2장은 출발 속도 배율(카드가 없으면 1이라 그대로).
+            float speed = baseSpeed * aug.LungeSpeedMul * Augments.LungeLaunchScale(f.Augments, config);
             if (aug.InstantLunge)
                 events.Add(new SimEvent(tick, SimEventType.AugmentActive, index, f.Position, Vec2.Zero, aug.LaunchSlotOwner));
             if (aug.LungeSpeedMul != 1f)
@@ -685,13 +694,29 @@ namespace Knockbox.Simulation
             }
             if (config.Combat.Body.Enabled)
             {
-                // 잡은 채로 움직이면 잡힌 쪽이 따라온다(5.2).
-                if (a.Action == ActionState.Holding && b.Action == ActionState.Held)
+                // 돌진 잡기(2026-12-08 카드 4단계): 상대를 잡은 포획 돌진이 끝났으면(속도·시간·벽) 든 채로 들기 상태가 된다.
+                FinishCapture(ref a, b, config);
+                FinishCapture(ref b, a, config);
+                // 잡은 채로 움직이면 잡힌 쪽이 따라온다(5.2). 포획 돌진 중에도 같다.
+                if (HoldsOpponent(a, config) && b.Action == ActionState.Held)
+                {
                     KeepHeld(ref a, ref b, config, arena);
-                else if (b.Action == ActionState.Holding && a.Action == ActionState.Held)
+                    // 포획 돌진은 잡은 상대와 몸 충돌·잡기 판정을 하지 않는다(직접 피해 없음, 카드 4단계).
+                    if (a.Action == ActionState.Lunge)
+                        return;
+                }
+                else if (HoldsOpponent(b, config) && a.Action == ActionState.Held)
+                {
                     KeepHeld(ref b, ref a, config, arena);
+                    if (b.Action == ActionState.Lunge)
+                        return;
+                }
                 // 받아내기(5.2): 잡기 판정이 박치기 중인 상대와 겹치면 잡기 성공. 같은 틱의 박치기 타격보다 먼저 처리한다.
+                // 포획 돌진(돌진 잡기)도 박치기라 받아낼 수 있다(받아내기 규칙 그대로).
                 if (Catch(ref a, ref b, frozenA, frozenB, config, arena, tick, events))
+                    return;
+                // 돌진 잡기: 박치기 명중 처리 자리를 포획이 차지한다(카드 연결 규칙 9). 경로에 닿은 상대를 피해 없이 잡고 돌진은 이어진다.
+                if (ResolveLungeCapture(ref a, ref b, frozenA, frozenB, config, arena, tick, events))
                     return;
             }
             var snapA = a;
@@ -731,51 +756,231 @@ namespace Knockbox.Simulation
             bool activeB = !frozenB && IsGrabActive(snapB, config);
             if (!activeA && !activeB)
                 return;
-            var opponentA = activeA && opponents && CanBeGrabbed(snapB) ? OpponentReach(snapA, snapB, config) : ReachCandidate.None;
-            var opponentB = activeB && opponents && CanBeGrabbed(snapA) ? OpponentReach(snapB, snapA, config) : ReachCandidate.None;
+            // 싹쓸이 잡기(2026-12-08 카드 4단계, 사건 "잡기 판정"): 판정 첫 틱에 반경 안의 상대와 바닥 파편을 모두 잡는다. 카드가 없으면 0.
+            float sweepA = activeA ? SweepNow(snapA, config) : 0f;
+            float sweepB = activeB ? SweepNow(snapB, config) : 0f;
+            if (events != null && sweepA > 0f)
+                events.Add(new SimEvent(tick, SimEventType.SweepGrab, 0, snapA.Position, Vec2.Zero, config.HalfBody + sweepA));
+            if (events != null && sweepB > 0f)
+                events.Add(new SimEvent(tick, SimEventType.SweepGrab, 1, snapB.Position, Vec2.Zero, config.HalfBody + sweepB));
+            var opponentA = activeA && opponents && CanBeGrabbed(snapB) ? OpponentReach(snapA, snapB, sweepA, config, arena) : ReachCandidate.None;
+            var opponentB = activeB && opponents && CanBeGrabbed(snapA) ? OpponentReach(snapB, snapA, sweepB, config, arena) : ReachCandidate.None;
             var fragmentA = activeA ? reach.Fragment0 : ReachCandidate.None;
             var fragmentB = activeB ? reach.Fragment1 : ReachCandidate.None;
-            bool takeA = ReachCandidate.Beats(fragmentA, opponentA);
-            bool takeB = ReachCandidate.Beats(fragmentB, opponentB);
+            // 싹쓸이로 파편을 잡는 쪽은 상대와 파편 중 하나를 고르지 않는다(반경 안의 상대도 함께 잡는다).
+            int sweptA = activeA ? reach.Sweep0 : 0;
+            int sweptB = activeB ? reach.Sweep1 : 0;
+            bool takeA = sweptA == 0 && ReachCandidate.Beats(fragmentA, opponentA);
+            bool takeB = sweptB == 0 && ReachCandidate.Beats(fragmentB, opponentB);
             bool aGrabs = !takeA && opponentA.Class != ReachClass.None;
             bool bGrabs = !takeB && opponentB.Class != ReachClass.None;
             if (aGrabs || bGrabs)
             {
+                // 잡기 풀기면 둘 다 아무것도 잡지 않는다(파편도). 상대에게 잡힌 쪽도 파편을 줍지 않는다.
                 if ((aGrabs && bGrabs) || (aGrabs && IsGrabbing(snapB, config)) || (bGrabs && IsGrabbing(snapA, config)))
                 {
                     GrabBreak(ref a, ref b, snapA, snapB, config, tick, events);
                     return;
                 }
                 if (aGrabs)
+                {
                     Hold(ref a, ref b, 1, config, arena, tick, events);
+                    reach.Swept0 = sweptA;
+                    reach.Aim0 = GrabAim(snapA);
+                }
                 else
+                {
                     Hold(ref b, ref a, 0, config, arena, tick, events);
+                    reach.Swept1 = sweptB;
+                    reach.Aim1 = GrabAim(snapB);
+                }
                 return;
             }
             if (takeA && takeB && fragmentA.Slot == fragmentB.Slot)
             {
-                float dA = (snapA.Position - fragmentA.Center).LengthSquared, dB = (snapB.Position - fragmentB.Center).LengthSquared;
-                bool first = dA < dB || (dA == dB && (tick & 1) == 0);
-                if (first) takeB = false; else takeA = false;
+                if (FirstIsCloser(snapA.Position, snapB.Position, fragmentA.Center, tick)) takeB = false; else takeA = false;
+            }
+            // 싹쓸이와 한 조각 줍기가 같은 조각을 노리면 예전 줍기 규칙처럼 가까운 쪽(같으면 틱 홀짝). 진 한 조각 줍기는 판정 구간을 이어 간다.
+            // 둘 다 싹쓸이로 같은 조각을 노리는 경우는 줍는 곳(TerrainDestruction.PickUpReached)에서 같은 규칙으로 가른다.
+            if (sweptA != 0 && takeB && (sweptA & (1 << fragmentB.Slot)) != 0)
+            {
+                if (FirstIsCloser(snapA.Position, snapB.Position, fragmentB.Center, tick)) takeB = false; else sweptA &= ~(1 << fragmentB.Slot);
+            }
+            if (sweptB != 0 && takeA && (sweptB & (1 << fragmentA.Slot)) != 0)
+            {
+                if (FirstIsCloser(snapB.Position, snapA.Position, fragmentA.Center, tick)) takeA = false; else sweptB &= ~(1 << fragmentA.Slot);
             }
             if (takeA)
                 TakeFragment(ref a, fragmentA.Slot, ref reach.Picked0, ref reach.Aim0);
             if (takeB)
                 TakeFragment(ref b, fragmentB.Slot, ref reach.Picked1, ref reach.Aim1);
+            if (sweptA != 0)
+            {
+                TakeFragment(ref a, -1, ref reach.Picked0, ref reach.Aim0);
+                reach.Swept0 = sweptA;
+            }
+            if (sweptB != 0)
+            {
+                TakeFragment(ref b, -1, ref reach.Picked1, ref reach.Aim1);
+                reach.Swept1 = sweptB;
+            }
+        }
+
+        /// <summary>같은 조각을 노리는 두 선수 중 첫째가 가까운지(같으면 틱 홀짝, 두 PC가 같은 결과).</summary>
+        internal static bool FirstIsCloser(Vec2 first, Vec2 second, Vec2 center, int tick)
+        {
+            float d1 = (first - center).LengthSquared, d2 = (second - center).LengthSquared;
+            return d1 < d2 || (d1 == d2 && (tick & 1) == 0);
         }
 
         static void TakeFragment(ref FighterState f, int slot, ref int picked, ref Vec2 aim)
         {
             aim = GrabAim(f);
-            picked = slot;
+            if (slot >= 0)
+                picked = slot;
             f.AttackDir = Vec2.Zero;
             f.RestartAction(ActionState.Airborne);
         }
 
-        static ReachCandidate OpponentReach(in FighterState grabber, in FighterState target, SimConfig config)
+        /// <param name="sweep">싹쓸이 잡기 반경(몸 가장자리에서, 0이면 없음). 그 안이면 방향과 상관없이 잡는다.</param>
+        static ReachCandidate OpponentReach(in FighterState grabber, in FighterState target, float sweep, SimConfig config, ArenaDef arena)
         {
+            if (sweep > 0f && InSweep(grabber.Position, target.Position, config.HalfBody, sweep, config, arena))
+                return new ReachCandidate { Class = ReachClass.Direct, Distance = 0f, Slot = -1, Center = target.Position };
             var reachClass = ClassifyReach(grabber, target.Position, config.HalfBody, config, out float distance);
             return new ReachCandidate { Class = reachClass, Distance = distance, Slot = -1, Center = target.Position };
+        }
+
+        // 카드 4단계(2026-12-08): 다중 들기 기반·싹쓸이 잡기·돌진 잡기 ------------------------------------------------
+
+        /// <summary>
+        /// 대상(중심 center, 반 크기 radius)이 몸 가장자리에서 sweep 안인지(중심 사이 거리 ≤ 몸 반 크기 + sweep + radius),
+        /// 그리고 벽 너머가 아닌지(2026-12-08 사용자 결정, SweepSees). 경기장이 없으면 거리만 본다.
+        /// </summary>
+        internal static bool InSweep(Vec2 from, Vec2 center, float radius, float sweep, SimConfig config, ArenaDef arena)
+        {
+            float reach = config.HalfBody + sweep + radius;
+            return (center - from).LengthSquared <= reach * reach && SweepSees(from, center, radius, arena);
+        }
+
+        /// <summary>
+        /// 싹쓸이 잡기의 벽 막힘(2026-12-08 사용자 결정 "판정도 벽에 막히게"): 몸 중심에서 대상 중심까지의 선이 지형에 막히지 않으면 닿는다.
+        /// 바닥에 놓인 조각은 선이 바닥 굴곡을 스칠 수 있어, 중심이 막히면 대상 윗점(중심 + 위로 radius)까지의 선도 본다.
+        /// 표시(SweepReach로 그린 범위)와 같은 지형 교차(Projectiles.SegmentTerrain)를 쓴다.
+        /// </summary>
+        internal static bool SweepSees(Vec2 from, Vec2 center, float radius, ArenaDef arena)
+        {
+            if (arena == null)
+                return true;
+            if (Projectiles.SegmentTerrain(from, center - from, arena) >= 1f)
+                return true;
+            var top = new Vec2(center.X, center.Y + radius);
+            return Projectiles.SegmentTerrain(from, top - from, arena) >= 1f;
+        }
+
+        /// <summary>
+        /// 싹쓸이 범위 표시용: from에서 dir(단위 벡터) 쪽으로 지형에 막히기 전까지 닿는 거리(최대 max). 판정과 같은 지형 교차를 쓴다.
+        /// </summary>
+        public static float SweepReach(Vec2 from, Vec2 dir, float max, ArenaDef arena)
+        {
+            if (arena == null)
+                return max;
+            float t = Projectiles.SegmentTerrain(from, dir * max, arena);
+            return t >= 1f ? max : max * SimMath.Max(0f, t);
+        }
+
+        /// <summary>
+        /// 이 틱이 사건 "잡기 판정"(잡기 판정 첫 틱, 또는 포획 돌진이 출발한 틱)이면 싹쓸이 잡기 반경, 아니면 0.
+        /// 돌진 잡기의 박치기는 잡기이므로 출발 틱이 잡기 판정이다(그래서 싹쓸이도 출발할 때 한 번 끌어온다).
+        /// </summary>
+        public static float SweepNow(in FighterState f, SimConfig config)
+        {
+            bool judge = (f.Action == ActionState.Grab && f.ActionTick == config.Combat.Grab.StartupTicks)
+                || (f.Action == ActionState.Lunge && f.ActionTick == 0 && CaptureLunge(f, config));
+            return judge ? Augments.SweepRadius(f.Augments, config) : 0f;
+        }
+
+        /// <summary>돌진 잡기의 포획 돌진 중인가(박치기 명중 처리 자리를 포획이 차지함). 상태로 저장하지 않고 행동과 카드로 매번 판단한다.</summary>
+        public static bool CaptureLunge(in FighterState f, SimConfig config) =>
+            f.Action == ActionState.Lunge && Augments.LungeCaptures(f.Augments, config);
+
+        /// <summary>상대를 붙잡고 있는가: 들기 상태, 또는 상대를 잡은 채 포획 돌진 중.</summary>
+        public static bool HoldsOpponent(in FighterState f, SimConfig config) =>
+            f.Action == ActionState.Holding || CaptureLunge(f, config);
+
+        /// <summary>
+        /// 포획 돌진이 경로에서 상대를 잡는가. 지형에 막힌 뒤(튕김)로는 새로 잡지 않는다(Main은 벽에서 돌진이 끝난다).
+        /// 출발 틱에 싹쓸이 반경이 있으면 그 안의 상대도 잡는다.
+        /// </summary>
+        static bool CapturesOpponent(in FighterState lunger, in FighterState target, SimConfig config, ArenaDef arena)
+        {
+            if (!CaptureLunge(lunger, config) || !CanBeGrabbed(target))
+                return false;
+            float sweep = SweepNow(lunger, config);
+            if (sweep > 0f && InSweep(lunger.Position, target.Position, config.HalfBody, sweep, config, arena))
+                return true;
+            if (lunger.LungeBounces > 0)
+                return false;
+            float reach = config.HalfBody * 2f + config.Combat.PowerCards.LungeGrabReach;
+            var d = target.Position - lunger.Position;
+            return SimMath.Abs(d.X) <= reach && SimMath.Abs(d.Y) <= reach;
+        }
+
+        /// <summary>포획 돌진 판정: 서로 잡거나 잡기 중인 상대를 잡으면 잡기 풀기(예전 잡기 규칙), 아니면 잡은 쪽이 피해 없이 붙잡는다.</summary>
+        static bool ResolveLungeCapture(ref FighterState a, ref FighterState b, bool frozenA, bool frozenB, SimConfig config, ArenaDef arena, int tick, SimEventBuffer events)
+        {
+            // 잡기 판정 첫 틱의 싹쓸이 사건은 ResolveSharedReach가 남긴다. 여기서는 포획 돌진이 출발한 틱만.
+            float sweepA = frozenA || !CaptureLunge(a, config) ? 0f : SweepNow(a, config);
+            float sweepB = frozenB || !CaptureLunge(b, config) ? 0f : SweepNow(b, config);
+            if (events != null && sweepA > 0f)
+                events.Add(new SimEvent(tick, SimEventType.SweepGrab, 0, a.Position, Vec2.Zero, config.HalfBody + sweepA));
+            if (events != null && sweepB > 0f)
+                events.Add(new SimEvent(tick, SimEventType.SweepGrab, 1, b.Position, Vec2.Zero, config.HalfBody + sweepB));
+            bool aTakes = !frozenA && CapturesOpponent(a, b, config, arena);
+            bool bTakes = !frozenB && CapturesOpponent(b, a, config, arena);
+            if (!aTakes && !bTakes)
+                return false;
+            if ((aTakes && bTakes) || (aTakes && IsGrabbing(b, config)) || (bTakes && IsGrabbing(a, config)))
+            {
+                var snapA = a;
+                var snapB = b;
+                GrabBreak(ref a, ref b, snapA, snapB, config, tick, events);
+                return true;
+            }
+            if (aTakes)
+                Capture(ref a, ref b, 1, config, arena, tick, events);
+            else
+                Capture(ref b, ref a, 0, config, arena, tick, events);
+            return true;
+        }
+
+        /// <summary>포획: 상대를 피해·밀림 없이 붙잡아 몸 둘레의 닿은 쪽에 붙이고, 잡은 쪽은 남은 돌진을 이어 간다.</summary>
+        static void Capture(ref FighterState lunger, ref FighterState victim, int victimIndex, SimConfig config, ArenaDef arena, int tick, SimEventBuffer events)
+        {
+            victim.StunTicks = 0;
+            victim.ComboHits = 0;
+            EnterStun(ref victim, ActionState.Held);
+            victim.Velocity = Vec2.Zero;
+            lunger.ThrowPending = false;
+            lunger.AttackBuffer = 0;
+            var onward = SimMath.Normalize(lunger.Velocity);
+            if (onward.LengthSquared == 0f)
+                onward = new Vec2(lunger.Facing, 0f);
+            int index = SeatCarry(lunger, ref victim.Position, onward, config.HalfBody, config, arena);
+            lunger.AttackDir = lunger.ThrowDirection = AimDirections.Direction(index);
+            events?.Add(new SimEvent(tick, SimEventType.Grab, victimIndex, victim.Position, lunger.AttackDir, 0f));
+        }
+
+        /// <summary>
+        /// 포획 돌진이 끝남(속도·시간이 다하거나 벽에 멈춤): 잡은 상대가 있으면 든 채로 들기 상태가 되어 던지기 입력을 기다린다.
+        /// 돌진 잡기 카드를 가진 선수가 이동 상태인데 상대가 붙잡혀 있는 경우는 포획 돌진이 막 끝난 때뿐이다(그 밖의 잡기는 들기 상태에서 끝난다).
+        /// </summary>
+        static void FinishCapture(ref FighterState f, in FighterState other, SimConfig config)
+        {
+            if (other.Action != ActionState.Held || !f.InMovementState || !Augments.LungeCaptures(f.Augments, config))
+                return;
+            f.RestartAction(ActionState.Holding);
+            f.ThrowPending = false;
         }
 
         /// <summary>잡기 방향: 잡기를 시작한 틱의 조준(AttackDir), 없으면 바라보는 쪽.</summary>
@@ -1211,6 +1416,9 @@ namespace Knockbox.Simulation
         /// </summary>
         public static void SettleThrowDamage(ref FighterState f, int index, SimConfig config, int tick, SimEventBuffer events)
         {
+            // 다중 들기(카드 4단계): 들려 있거나 던져진 비행이 끝나면 묶음 투척 표시를 지운다(그 뒤의 조각은 다시 맞힌다).
+            if (f.BundleThrown != 0 && f.Action != ActionState.Held && f.Action != ActionState.Thrown)
+                f.BundleThrown = 0;
             if (config.Rules.ThrowSlamOnly)
             {
                 UpdateThrowSlam(ref f, config);
@@ -1229,9 +1437,13 @@ namespace Knockbox.Simulation
         /// 라운드 끝까지 움직이지 못했다(잡힌 쪽은 스스로 풀리는 시간이 없다). 틱 끝에 상대가 잡고 있지 않으면 피해·속도 없이 놓아준다.
         /// 잡은 쪽만 남는 경우(Holding)는 최대 유지 시간에 스스로 풀린다.
         /// </summary>
-        public static void ReleaseOrphanHold(ref FighterState held, in FighterState other, int index, int tick, SimEventBuffer events)
+        public static void ReleaseOrphanHold(ref FighterState held, in FighterState other, int index, int tick, SimEventBuffer events) =>
+            ReleaseOrphanHold(ref held, other, index, null, tick, events);
+
+        /// <param name="config">있으면 상대를 잡은 채 포획 돌진 중인 잡은 쪽(돌진 잡기, 카드 4단계)도 잡고 있는 것으로 본다.</param>
+        public static void ReleaseOrphanHold(ref FighterState held, in FighterState other, int index, SimConfig config, int tick, SimEventBuffer events)
         {
-            if (held.Action != ActionState.Held || other.Action == ActionState.Holding)
+            if (held.Action != ActionState.Held || other.Action == ActionState.Holding || (config != null && CaptureLunge(other, config)))
                 return;
             held.Velocity = Vec2.Zero;
             held.RestartAction(ActionState.Airborne);
@@ -1305,7 +1517,8 @@ namespace Knockbox.Simulation
         static bool OverpowersMelee(in FighterState lunger, in FighterState melee, SimConfig config, out float power)
         {
             power = 0f;
-            if (lunger.Action != ActionState.Lunge)
+            // 포획 돌진(돌진 잡기)은 상대에게 직접 피해를 주지 않는다.
+            if (lunger.Action != ActionState.Lunge || CaptureLunge(lunger, config))
                 return false;
             var toward = melee.Position - lunger.Position;
             toward = toward.LengthSquared > 0f ? SimMath.Normalize(toward) : new Vec2(0f, 1f);
@@ -1424,7 +1637,8 @@ namespace Knockbox.Simulation
         static bool BodyStrike(ref FighterState winner, ref FighterState loser, in FighterState snapWinner, in FighterState snapLoser, Vec2 towardLoser, float power, Vec2 point, int loserIndex, SimConfig config, int tick, SimEventBuffer events)
         {
             ref readonly var p = ref config.Combat.Charge;
-            if (!CanBeHit(snapLoser, config))
+            // 포획 돌진(돌진 잡기, 박치기 명중 처리 자리)은 잡을 수 없는 상대(경직·보호 중)에게 닿아도 피해·밀림을 주지 않는다.
+            if (!CanBeHit(snapLoser, config) || CaptureLunge(snapWinner, config))
                 return false;
             BodyStrikeValues(snapWinner.Velocity, towardLoser, power, p, out int damage, out var direction, out float knockback);
             var strike = new Strike

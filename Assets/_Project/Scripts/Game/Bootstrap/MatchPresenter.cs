@@ -65,6 +65,25 @@ namespace Knockbox.Game
         int queued;
         double lastSimTime;
         double fragmentRattleAt = double.PositiveInfinity;
+        // 묶음 던지기(2026-12-08 카드 4단계 연출 피드백): 한 프레임에 모인 선수별 조각 던지기를 모아 한 번의 큰 연출로 낸다(한 개면 예전과 같음).
+        readonly float[] sweepAngleScratch = new float[ImpactFx.SweepFieldMaxPoints];
+        readonly float[] sweepReachScratch = new float[ImpactFx.SweepFieldMaxPoints];
+        readonly float[] sweepBaseReach = new float[ImpactFx.SweepFieldRays];
+        int sweepOutlineCount, sweepOutlineReserve;
+        // 범위 윤곽 다듬기(2026-12-08 "바닥에 딱 맞지 않는다" 피드백): 고른 광선 사이에서 실제 닿는 거리가 두 광선을 이은 직선과
+        // 이만큼(칸) 넘게 다르면(바닥·벽과 원이 만나는 모서리, 상자 모서리의 끊김) 가운데 광선을 더 쏴서 꼭짓점을 넣는다.
+        const float SweepOutlineTolerance = .01f;
+        const int SweepOutlineDepth = 6;
+        // 싹쓸이 빨아들이기(2026-12-08 사용자 요청 "상대도 같이"): 범위가 뜬 뒤 시간과 최대 거리, 그 범위로 잡힌 상대를 끌어올
+        // 출발 그림 위치. 시뮬레이션은 잡는 틱에 상대를 손에 두므로, 그림만 시전 자리에서 손으로 범위와 같은 박자로 끌려온다.
+        readonly float[] sweepAge = { ImpactFx.SweepFieldLife, ImpactFx.SweepFieldLife };
+        readonly float[] sweepReach = new float[2];
+        readonly bool[] sweepReeling = new bool[2];
+        readonly bool[] sweepLanded = new bool[2];
+        readonly Vector2[] sweepReelFrom = new Vector2[2];
+        readonly int[] thrownShards = new int[2];
+        readonly Vector2[] thrownAt = new Vector2[2];
+        readonly Vector2[] thrownDir = new Vector2[2];
         int renderedRound;
         bool renderedResults, renderedPractice;
         const float FreeSpaceExitSeconds = .35f;
@@ -643,6 +662,7 @@ namespace Knockbox.Game
             for (int i = 0; i < queued; i++)
                 Consume(queue[i]);
             queued = 0;
+            PresentShardThrows();
 
             var previous = runner.PreviousState;
             var current = world.State;
@@ -677,6 +697,7 @@ namespace Knockbox.Game
                 fighter1.ResetPose();
                 koShatter.Clear();
                 shattered[0] = shattered[1] = false;
+                ClearSweepReel();
                 alpha = 1f;
             }
             // 결과 공간: 같은 라운드 안에서 경기 맵이 결과 공간 맵으로 바뀐다. 새 경기(라운드 변경)는 위에서 다시 그린다.
@@ -719,6 +740,7 @@ namespace Knockbox.Game
             fighter1.SetSlime(slime);
             fighter0.Render(draw0Previous, draw0, alpha, dt, world.Arena, world.Config);
             fighter1.Render(draw1Previous, draw1, alpha, dt, world.Arena, world.Config);
+            UpdateSweepReel(current, stage, dt);
             if (slime)
             {
                 Vector2 delta = fighter1.transform.localPosition - fighter0.transform.localPosition;
@@ -731,6 +753,9 @@ namespace Knockbox.Game
             }
             ApplyPredictionCorrection(stage, current);
             RenderMeteorTrails(world, current, stage, dt);
+            // 빨려 드는 끝은 몸 그림 가운데(충돌 상자보다 VisualLift 위)라 다 들어가면 몸에 가려진다.
+            fx.FollowSweepField(0, (Vector2)fighter0.transform.localPosition + new Vector2(0f, FighterView.VisualLift));
+            fx.FollowSweepField(1, (Vector2)fighter1.transform.localPosition + new Vector2(0f, FighterView.VisualLift));
             aimLine.Render(runner, alpha);
             if (world.InFreeSpace || world.InPractice) UpdateResultsKnockout(current, world.Config);
             else UpdateKnockout(current, world.Config);
@@ -1301,6 +1326,138 @@ namespace Knockbox.Game
             return false;
         }
 
+        /// <summary>
+        /// 싹쓸이 범위가 뜬 순간: 이 사건까지 진행한 상태에서 상대가 그 선수에게 잡혀 있으면(범위 안에서 잡힘) 지난 프레임에 그린
+        /// 상대 위치를 출발점으로 기억한다. 표시 전용.
+        /// </summary>
+        void BeginSweepReel(int holder, float reach)
+        {
+            if (holder != 0 && holder != 1)
+                return;
+            var state = runner.World.State;
+            sweepAge[holder] = 0f;
+            sweepReach[holder] = reach;
+            sweepLanded[holder] = false;
+            sweepReeling[holder] = state.GetFighter(1 - holder).Action == ActionState.Held
+                && FighterCombat.HoldsOpponent(state.GetFighter(holder), runner.World.Config);
+            if (sweepReeling[holder])
+                sweepReelFrom[holder] = Fighter(1 - holder).transform.localPosition;
+        }
+
+        /// <summary>
+        /// 싹쓸이 빨아들이기의 상대 그림(2026-12-08): 잡힌 상대를 출발점에서 손(이번 프레임에 그린 실제 위치)으로 범위 둘레와 같은
+        /// 박자(ImpactFx.SweepPull)로 옮긴다. 손에 닿는 순간 원래 잡기 연출(번쩍·고리·흔들림·소리)을 낸다. 끌려오는 동안 풀리면
+        /// 바로 실제 위치로 돌아간다. 범위가 끝날 때 무언가 모았으면 잡기 색 작은 고리로 마무리한다. 판정·상태와 무관하다.
+        /// </summary>
+        void UpdateSweepReel(in SimState current, bool stage, float dt)
+        {
+            for (int k = 0; k < 2; k++)
+            {
+                if (sweepAge[k] >= ImpactFx.SweepFieldLife)
+                    continue;
+                sweepAge[k] += dt;
+                var holder = Fighter(k);
+                if (sweepReeling[k])
+                {
+                    var victim = Fighter(1 - k);
+                    if (stage || current.GetFighter(1 - k).Action != ActionState.Held)
+                        sweepReeling[k] = false;
+                    else
+                    {
+                        Vector2 target = victim.transform.localPosition;
+                        float pull = ImpactFx.SweepPull(sweepAge[k], Vector2.Distance(sweepReelFrom[k], target), sweepReach[k]);
+                        if (pull >= 1f)
+                        {
+                            sweepReeling[k] = false;
+                            sweepLanded[k] = true;
+                            holder.Flash(2f * Frame);
+                            fx.RingBurst(target + new Vector2(0f, FighterView.VisualLift), palette.flash, 0.2f, 1.0f, 0.12f);
+                            AddTrauma(0.14f);
+                            sfxPlayer.Play(Sfx.Grab);
+                        }
+                        else
+                        {
+                            var drawn = Vector2.LerpUnclamped(sweepReelFrom[k], target, pull);
+                            victim.transform.localPosition = new Vector3(drawn.x, drawn.y, victim.transform.localPosition.z);
+                        }
+                    }
+                }
+                if (sweepAge[k] >= ImpactFx.SweepFieldLife && !stage && (sweepLanded[k] || terrainBreakView.SweptCount(k) > 0))
+                {
+                    Vector2 at = holder.transform.localPosition;
+                    fx.RingBurst(at + new Vector2(0f, FighterView.VisualLift), palette.gripReady, 0.35f, 1.25f, 0.14f);
+                    if (!sweepLanded[k])
+                        sfxPlayer.Play(Sfx.FragPick, .45f, 1.15f);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 싹쓸이 범위 윤곽: from에서 고른 SweepFieldRays 방향으로 판정과 같은 지형 교차(FighterCombat.SweepReach)를 쏘고, 이웃 광선 사이가
+        /// 직선으로 이어지지 않는 곳(원이 바닥·벽과 만나는 모서리, 상자 모서리 너머로 끊기는 곳)만 광선을 반씩 더 쏴서 꼭짓점을 넣는다.
+        /// 평평한 바닥·벽과 원호는 더 쏘지 않는다. 결과는 sweepAngleScratch·sweepReachScratch(각도 오름차순), 반환값은 점 수. 표시 전용.
+        /// </summary>
+        int BuildSweepOutline(Vec2 from, float max, ArenaDef arena)
+        {
+            int n = ImpactFx.SweepFieldRays;
+            float step = 2f * Mathf.PI / n;
+            for (int k = 0; k < n; k++)
+                sweepBaseReach[k] = SweepRay(from, k * step, max, arena);
+            sweepOutlineCount = 0;
+            for (int k = 0; k < n; k++)
+            {
+                AddSweepPoint(k * step, sweepBaseReach[k]);
+                // 남은 기본 광선 자리는 남겨 두고 다듬는다.
+                sweepOutlineReserve = n - k - 1;
+                RefineSweepOutline(from, max, arena, k * step, sweepBaseReach[k], (k + 1) * step, sweepBaseReach[(k + 1) % n], SweepOutlineDepth);
+            }
+            return sweepOutlineCount;
+        }
+
+        static float SweepRay(Vec2 from, float angle, float max, ArenaDef arena) =>
+            FighterCombat.SweepReach(from, new Vec2(Mathf.Cos(angle), Mathf.Sin(angle)), max, arena);
+
+        void AddSweepPoint(float angle, float reach)
+        {
+            if (sweepOutlineCount >= ImpactFx.SweepFieldMaxPoints)
+                return;
+            sweepAngleScratch[sweepOutlineCount] = angle;
+            sweepReachScratch[sweepOutlineCount] = reach;
+            sweepOutlineCount++;
+        }
+
+        void RefineSweepOutline(Vec2 from, float max, ArenaDef arena, float a0, float r0, float a1, float r1, int depth)
+        {
+            if (depth <= 0 || sweepOutlineCount >= ImpactFx.SweepFieldMaxPoints - sweepOutlineReserve)
+                return;
+            float am = (a0 + a1) * .5f;
+            float rm = SweepRay(from, am, max, arena);
+            // 가운데 광선이 두 끝점을 이은 직선과 만나는 거리.
+            var p0 = new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * r0;
+            var p1 = new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * r1;
+            var dm = new Vector2(Mathf.Cos(am), Mathf.Sin(am));
+            var span = p1 - p0;
+            float cross = dm.x * span.y - dm.y * span.x;
+            float chord = Mathf.Abs(cross) < 1e-6f ? (r0 + r1) * .5f
+                : Vector2.Dot(dm, p0 + span * (-(dm.x * p0.y - dm.y * p0.x) / cross));
+            if (Mathf.Abs(rm - chord) <= SweepOutlineTolerance)
+                return;
+            RefineSweepOutline(from, max, arena, a0, r0, am, rm, depth - 1);
+            if (sweepOutlineCount >= ImpactFx.SweepFieldMaxPoints - sweepOutlineReserve)
+                return;
+            AddSweepPoint(am, rm);
+            RefineSweepOutline(from, max, arena, am, rm, a1, r1, depth - 1);
+        }
+
+        void ClearSweepReel()
+        {
+            for (int k = 0; k < 2; k++)
+            {
+                sweepAge[k] = ImpactFx.SweepFieldLife;
+                sweepReeling[k] = sweepLanded[k] = false;
+            }
+        }
+
         void Consume(in SimEvent e)
         {
             if (e.Fighter == 0)
@@ -1350,6 +1507,16 @@ namespace Knockbox.Game
                     dust.Burst(new Vector2(e.Position.X, e.Position.Y - half), 3, 2f, -e.Direction.X);
                     AddTrauma(0.05f + e.Strength * 0.003f);
                     sfxPlayer.Play(Sfx.Dash);
+                    if ((e.Fighter == 0 || e.Fighter == 1) && Augments.LungeCaptures(runner.World.State.GetFighter(e.Fighter).Augments, runner.World.Config))
+                    {
+                        // 돌진 잡기(2026-12-08 연출 피드백): 발사 순간부터 잡기 색(gripReady) 고리와 앞으로 뻗는 줄로 "잡으러 가는 돌진"을 알린다.
+                        // 외곽선·잔상·벌린 두 손은 FighterView가 같은 색으로 맡는다.
+                        var ahead = V(e.Direction).sqrMagnitude > 1e-4f ? V(e.Direction).normalized : Vector2.right;
+                        var reach = onBody + ahead * half;
+                        fx.RingBurst(reach, palette.gripReady, 0.2f, 1.2f, 0.14f);
+                        fx.Shards(reach, ahead, 22f, 5, palette.gripReady, 13f, 0.07f, 0.2f);
+                        sfxPlayer.Play(Sfx.Grab, .4f, 1.3f);
+                    }
                     break;
                 case SimEventType.AugmentActive:
                     hud.ShowAugment(e.Fighter, Augments.TryGet(runner.World.Config, (int)e.Strength, out var augment) ? augment.Name : "AUG");
@@ -1366,6 +1533,9 @@ namespace Knockbox.Game
                 {
                     // 손이 붙는 순간: 양쪽 짧은 번쩍임, 작은 고리, 약한 흔들림.
                     int grabber = 1 - e.Fighter;
+                    // 싹쓸이로 잡혀 끌려오는 중이면 손에 닿는 순간(UpdateSweepReel)으로 미룬다.
+                    if ((grabber == 0 || grabber == 1) && sweepReeling[grabber])
+                        break;
                     Fighter(grabber).Flash(2f * Frame);
                     fx.RingBurst(onBody, palette.flash, 0.2f, 1.0f, 0.12f);
                     AddTrauma(0.12f);
@@ -1549,6 +1719,22 @@ namespace Knockbox.Game
                     sfxPlayer.Play(Sfx.FragShatter, .55f + amount * .2f);
                     break;
                 }
+                case SimEventType.SweepGrab:
+                {
+                    // 싹쓸이 잡기(2026-12-08 카드 4단계, 같은 날 사용자 요청으로 Rounds 스킬처럼 → "디테일이 너무 많다" 피드백으로 A안):
+                    // 몸 중심에서 끌어오는 거리(Strength = 몸 반 크기 + 반경)까지, 판정과 같은 지형 교차(FighterCombat.SweepReach)로
+                    // 벽에 막히는 데까지만 잡기 색 반투명 원판과 테두리 한 줄을 시전 자리에 팡 띄웠다가 몸으로 빨아들인다
+                    // (같은 날 피드백으로 펼침 제거·빨아들이기). 범위로 잡힌 상대·조각도 같은 박자로 끌려온다. 판정과 무관한 연출만.
+                    var at = V(e.Position);
+                    var arena = runner.World.Arena;
+                    float body = runner.World.Config.HalfBody;
+                    int points = BuildSweepOutline(e.Position, e.Strength, arena);
+                    fx.SweepField(e.Fighter, at, body, e.Strength, sweepAngleScratch, sweepReachScratch, points, palette.gripReady);
+                    terrainBreakView.MarkSweep(e.Fighter, e.Tick, e.Strength);
+                    BeginSweepReel(e.Fighter, e.Strength);
+                    sfxPlayer.Play(Sfx.Dash, .45f, 1.35f);
+                    break;
+                }
                 case SimEventType.MeteorBlast:
                 {
                     // 유성화(2026-12-08 카드 3단계): 실제 폭발 반경(Strength)까지 부풀었다가 식는 불덩이. 판정과 무관한 연출만.
@@ -1604,9 +1790,14 @@ namespace Knockbox.Game
                     sfxPlayer.Play(Sfx.FragPick, .52f);
                     break;
                 case SimEventType.FragmentThrow:
+                    // 조각마다 손끝 부스러기는 바로, 흔들림·소리는 PresentShardThrows가 선수별로 모아 한 번만.
                     fx.Shards(V(e.Position), -V(e.Direction), 55f, 3, CurrentTheme.terrain, 2.3f, .065f, .15f);
-                    AddTrauma(.10f, e.Direction.X);
-                    sfxPlayer.Play(Sfx.FragThrow, .8f);
+                    if (e.Fighter == 0 || e.Fighter == 1)
+                    {
+                        thrownShards[e.Fighter]++;
+                        thrownAt[e.Fighter] += V(e.Position);
+                        thrownDir[e.Fighter] += V(e.Direction);
+                    }
                     break;
                 case SimEventType.ThrowLanded:
                 {
@@ -1754,6 +1945,38 @@ namespace Knockbox.Game
             postFx.Pulse(0.6f, 0.25f);
             boundaryView.Pulse(1f);
             sfxPlayer.Play(Sfx.KoScatter, .8f);
+        }
+
+        /// <summary>
+        /// 이번 프레임에 모은 조각 던지기를 선수별로 낸다. 한 개는 예전 그대로(흔들림 0.10, 던지는 소리).
+        /// 여러 개(다중 들기 묶음 던지기)는 개수에 비례해 바깥으로 퍼지는 고리·앞쪽 파편·큰 흔들림·짧은 확대, 소리는 한 번만 낮고 묵직하게.
+        /// </summary>
+        void PresentShardThrows()
+        {
+            for (int k = 0; k < 2; k++)
+            {
+                int count = thrownShards[k];
+                if (count == 0)
+                    continue;
+                var at = thrownAt[k] / count;
+                var dir = thrownDir[k];
+                thrownShards[k] = 0;
+                thrownAt[k] = thrownDir[k] = Vector2.zero;
+                if (count == 1)
+                {
+                    AddTrauma(.10f, dir.x);
+                    sfxPlayer.Play(Sfx.FragThrow, .8f);
+                    continue;
+                }
+                var ahead = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector2.right;
+                float weight = Mathf.InverseLerp(2f, 8f, count);
+                fx.RingBurst(at, palette.flash, 0.3f, 1.4f + 1.4f * weight, 0.16f);
+                fx.Shards(at, ahead, 40f + 25f * weight, 4 + count, CurrentTheme.terrain, 11f + 4f * weight, .09f, .3f);
+                AddTrauma(.16f + .14f * weight, dir.x);
+                Punch(.012f + .012f * weight, 6f * Frame);
+                sfxPlayer.Play(Sfx.FragThrow, 1f, Mathf.Lerp(.9f, .72f, weight));
+                sfxPlayer.Play(Sfx.Throw, .55f, .85f);
+            }
         }
 
         void AddTrauma(float amount, float horizontalDirection = 0)

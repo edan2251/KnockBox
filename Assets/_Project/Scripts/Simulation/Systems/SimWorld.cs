@@ -306,17 +306,18 @@ namespace Knockbox.Simulation
             TerrainDestruction.AfterFighters(ref s, prev0, prev1, Config, Arena, Events);
             // 유성화(2026-12-08 카드 3단계): 이번 틱의 박힘·파편 폭발을 모아 지형을 부수고 선수마다 한 번 피해를 준다(파워업 설정만).
             TerrainDestruction.ResolveBlasts(ref s, Config, Arena, Events);
-            FighterCombat.ReleaseOrphanHold(ref s.Fighter0, s.Fighter1, 0, s.Tick, Events);
-            FighterCombat.ReleaseOrphanHold(ref s.Fighter1, s.Fighter0, 1, s.Tick, Events);
+            FighterCombat.ReleaseOrphanHold(ref s.Fighter0, s.Fighter1, 0, Config, s.Tick, Events);
+            FighterCombat.ReleaseOrphanHold(ref s.Fighter1, s.Fighter0, 1, Config, s.Tick, Events);
             FighterCombat.SettleThrowDamage(ref s.Fighter0, 0, Config, s.Tick, Events);
             FighterCombat.SettleThrowDamage(ref s.Fighter1, 1, Config, s.Tick, Events);
         }
 
         bool ReleaseGrabAtBoundary(ref SimState s, Vec2 previous0, Vec2 previous1, ref MoveContacts contacts0, ref MoveContacts contacts1)
         {
-            if (s.Fighter0.Action == ActionState.Holding && s.Fighter1.Action == ActionState.Held)
+            // 돌진 잡기(카드 4단계): 상대를 잡은 채 포획 돌진 중인 쪽도 잡고 있는 쪽이다(FighterCombat.HoldsOpponent).
+            if (FighterCombat.HoldsOpponent(s.Fighter0, Config) && s.Fighter1.Action == ActionState.Held)
                 return ReleaseGrabAtBoundary(ref s.Fighter0, ref s.Fighter1, s.Fighter0.Position - previous0, contacts0, ref contacts1, 1, s.Tick);
-            if (s.Fighter1.Action == ActionState.Holding && s.Fighter0.Action == ActionState.Held)
+            if (FighterCombat.HoldsOpponent(s.Fighter1, Config) && s.Fighter0.Action == ActionState.Held)
                 return ReleaseGrabAtBoundary(ref s.Fighter1, ref s.Fighter0, s.Fighter1.Position - previous1, contacts1, ref contacts0, 0, s.Tick);
             return false;
         }
@@ -332,7 +333,7 @@ namespace Knockbox.Simulation
             var heldVelocity = held.Velocity;
             holder.ThrowPending = false;
             holder.RestartAction(ActionState.Airborne);
-            FighterCombat.ReleaseOrphanHold(ref held, holder, heldIndex, tick, Events);
+            FighterCombat.ReleaseOrphanHold(ref held, holder, heldIndex, Config, tick, Events);
             if (heldContacts.HitBoundary)
                 held.Velocity = heldVelocity;
             return true;
@@ -354,6 +355,9 @@ namespace Knockbox.Simulation
             if (!down0 && !down1)
                 return;
             int koHitstop = Config.Combat.KoHitstop;
+            // 다중 들기(카드 4단계, 카드 연결 규칙 13): 쓰러진 선수가 든 상대·조각을 모두 놓는다. 다중 들기가 아니면 예전 그대로다.
+            if (down0) TerrainDestruction.ReleaseAllHeld(ref s, 0, Config, Arena, Events);
+            if (down1) TerrainDestruction.ReleaseAllHeld(ref s, 1, Config, Arena, Events);
             s.Fighter0.HitstopTicks = koHitstop;
             s.Fighter1.HitstopTicks = koHitstop;
             if (down0)

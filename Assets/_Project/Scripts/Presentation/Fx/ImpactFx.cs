@@ -100,6 +100,50 @@ namespace Knockbox.Presentation
         readonly SpriteRenderer[] puffRenderers = new SpriteRenderer[PuffCapacity];
         readonly PuffMark[] puffs = new PuffMark[PuffCapacity];
         int nextPuff;
+
+        // 싹쓸이 잡기 범위(2026-12-08 사용자 요청, Rounds 스킬 참고 → 같은 날 "디테일이 너무 많다" 피드백으로 A안 →
+        // 같은 날 "펼쳐지는 게 게임스럽지 않다, 팡 나타났다가 플레이어 쪽으로 사악 들어가게" 피드백으로 빨아들이기 →
+        // 같은 날 "바닥에 딱 맞지 않는다·빨려 들 때 연해지는 게 어색하다" 피드백으로 윤곽 다듬기·진해지기):
+        // 반투명한 평평한 원판과 매끈한 테두리 한 줄. 지형에 막히는 데까지만 그려 바닥·벽에 딱 붙는다(윤곽의 꺾임·끊김은 부르는 쪽이
+        // 광선을 더 쏴서 꼭짓점을 넣는다). 시전 자리에 처음부터 다 큰 크기로 흰 테두리와 함께 팡 나타나고(아주 살짝 조여 들며 색이 돌아옴),
+        // 잠깐 멈춘 뒤 둘레의 점마다 선수 몸(지금 그림 위치)으로 가속하며 빨려 들어간다. 몸에 가까운 점일수록 먼저 출발해 먼 쪽이 꼬리처럼
+        // 뒤따라오므로, 선수가 움직였으면 시전 자리에서 몸으로 늘어진 물방울 모양이 된다. 원판은 커지거나 새 자리를 덮지 않고, 좁아질수록
+        // 진해지며(같은 양이 모이는 느낌) 몸 그림 안쪽에서 끝나 몸에 가려 사라진다. 범위 안에서 주운 조각·상대의 그림도 같은 규칙(SweepPull)으로 끌려온다.
+        /// <summary>범위 윤곽의 기본 광선 수(고른 각도). 부르는 쪽이 지형 꺾임에 점을 더해 SweepFieldMaxPoints까지 넘긴다.</summary>
+        public const int SweepFieldRays = 96;
+        public const int SweepFieldMaxPoints = 256;
+        const int SweepFieldCapacity = 2;
+        const float SweepPop = .05f, SweepHold = .05f, SweepSuck = .2f;
+        // 빨아들이는 시간 중 가장 먼 점이 늦게 출발하는 몫(나머지가 각 점이 움직이는 시간).
+        const float SweepStagger = .45f;
+        const float SweepPopScale = 1.05f, SweepPopFill = .3f;
+        // 다 빨려 들었을 때의 원판 불투명도, 끝점의 몸 반 크기 대비 비율(몸 그림 안쪽이라 몸에 가려진다).
+        const float SweepDenseFill = .45f, SweepCoreRatio = .55f;
+        public const float SweepFieldLife = SweepPop + SweepHold + SweepSuck;
+        const float SweepEdgeWidth = .08f, SweepFillAlpha = .16f;
+        // 지형 바로 위·떨어진 조각(지형 칸 6) 아래: 선수·조각이 원판 위에 그려지고, 벽에서 잘린 원판은 지형을 덮지 않는다.
+        const int SweepFieldOrder = 5;
+        struct SweepFieldMark
+        {
+            public Vector2 Origin;
+            public Vector2 Center;
+            public float Body;
+            public float MaxReach;
+            public float Age;
+            public Color Color;
+            public int Count;
+        }
+        readonly SweepFieldMark[] sweepFields = new SweepFieldMark[SweepFieldCapacity];
+        readonly float[] sweepAngle = new float[SweepFieldCapacity * SweepFieldMaxPoints];
+        readonly float[] sweepReach = new float[SweepFieldCapacity * SweepFieldMaxPoints];
+        readonly Vector2[] sweepPoints = new Vector2[SweepFieldMaxPoints];
+        readonly Vector2[] sweepNormals = new Vector2[SweepFieldMaxPoints];
+        // 정점: 0 가운데, 1~N 원판 둘레(= 테두리 안쪽), N+1~2N 테두리 안쪽, 2N+1~3N 테두리 바깥. 점 수가 범위마다 달라 앞부분만 쓴다.
+        readonly Vector3[] sweepVertices = new Vector3[1 + 3 * SweepFieldMaxPoints];
+        readonly Color[] sweepColors = new Color[1 + 3 * SweepFieldMaxPoints];
+        readonly int[] sweepTriangles = new int[9 * SweepFieldMaxPoints];
+        readonly Mesh[] sweepMeshes = new Mesh[SweepFieldCapacity];
+        readonly MeshRenderer[] sweepRenderers = new MeshRenderer[SweepFieldCapacity];
         SpriteRenderer flash;
         PaletteAsset palette;
         FxRandom random = new FxRandom(0x1A7Cu);
@@ -154,6 +198,13 @@ namespace Knockbox.Presentation
                 puffRenderers[i].enabled = false;
                 puffs[i].Age = puffs[i].Life = 1f;
             }
+            for (int k = 0; k < SweepFieldCapacity; k++)
+            {
+                if (sweepRenderers[k] == null)
+                    CreateSweepMesh(k);
+                sweepRenderers[k].enabled = false;
+                sweepFields[k].Age = SweepFieldLife;
+            }
             flash = ShapeLibrary.Create(transform, "ScreenFlash", shapes.Square, SortingLayers.Fx, 100, palette.flash);
             ShapeLibrary.SetSize(flash, 120f, 80f);
             flash.enabled = false;
@@ -191,6 +242,12 @@ namespace Knockbox.Presentation
             {
                 puffs[i].Age = puffs[i].Life;
                 puffRenderers[i].enabled = false;
+            }
+            for (int k = 0; k < SweepFieldCapacity; k++)
+            {
+                sweepFields[k].Age = SweepFieldLife;
+                if (sweepRenderers[k] != null)
+                    sweepRenderers[k].enabled = false;
             }
             flash.enabled = false;
             ActiveCount = 0;
@@ -362,6 +419,171 @@ namespace Knockbox.Presentation
             // 지연된 덩이는 Tick에서 처음 나타날 때 켠다(그 전 프레임에 엉뚱한 크기로 보이지 않게).
             puffRenderers[nextPuff].enabled = false;
             nextPuff = (nextPuff + 1) % PuffCapacity;
+        }
+
+        /// <summary>
+        /// 싹쓸이 범위를 띄운다. 윤곽 점 k는 origin에서 각도 angles[k](라디안, 한 바퀴 오름차순) 방향으로 reach[k]만큼(지형에 막히면 그 앞까지).
+        /// body는 몸 반 크기, maxReach는 막힘이 없을 때의 최대 거리(빨려 드는 박자의 기준). 같은 선수의 앞 범위는 새 범위로 바뀐다.
+        /// </summary>
+        public void SweepField(int owner, Vector2 origin, float body, float maxReach, float[] angles, float[] reach, int count, Color color)
+        {
+            if (owner < 0 || owner >= SweepFieldCapacity || count < 3 || sweepMeshes[owner] == null)
+                return;
+            count = Mathf.Min(count, SweepFieldMaxPoints);
+            ref var f = ref sweepFields[owner];
+            f.Origin = f.Center = origin;
+            f.Body = body;
+            f.MaxReach = Mathf.Max(maxReach, body);
+            f.Age = 0f;
+            f.Color = color;
+            f.Count = count;
+            int first = owner * SweepFieldMaxPoints;
+            for (int k = 0; k < count; k++)
+            {
+                sweepAngle[first + k] = angles[k];
+                sweepReach[first + k] = Mathf.Max(reach[k], body * .9f);
+            }
+            // 점 수에 맞춘 삼각형: 원판 부채꼴 + 테두리 띠.
+            int n = count, next = 0;
+            for (int k = 0; k < n; k++)
+            {
+                int k1 = (k + 1) % n;
+                sweepTriangles[next++] = 0; sweepTriangles[next++] = 1 + k1; sweepTriangles[next++] = 1 + k;
+                int inA = 1 + n + k, inB = 1 + n + k1, outA = 1 + 2 * n + k, outB = 1 + 2 * n + k1;
+                sweepTriangles[next++] = inA; sweepTriangles[next++] = outB; sweepTriangles[next++] = outA;
+                sweepTriangles[next++] = inA; sweepTriangles[next++] = inB; sweepTriangles[next++] = outB;
+            }
+            var mesh = sweepMeshes[owner];
+            mesh.Clear();
+            mesh.SetVertices(sweepVertices, 0, 1 + 3 * n);
+            mesh.SetColors(sweepColors, 0, 1 + 3 * n);
+            mesh.SetTriangles(sweepTriangles, 0, 9 * n, 0);
+        }
+
+        /// <summary>
+        /// 싹쓸이 범위가 뜬 지 age초에, 선수 몸에서 distance만큼 떨어진 것이 몸 쪽으로 얼마나 끌려왔는가(0 제자리 ~ 1 도착).
+        /// 범위 둘레·주운 조각·잡힌 상대의 그림이 같은 박자로 움직이게 하는 공통 규칙이다. reach는 그 싹쓸이의 최대 거리.
+        /// 가까운 것이 먼저 출발하고, 각자는 가속(t²)하며 들어온다. 판정과 무관하다.
+        /// </summary>
+        public static float SweepPull(float age, float distance, float reach)
+        {
+            float s = (age - SweepPop - SweepHold) / SweepSuck;
+            float delay = SweepStagger * Mathf.Clamp01(distance / Mathf.Max(reach, .01f));
+            float t = Mathf.Clamp01((s - delay) / (1f - SweepStagger));
+            return t * t;
+        }
+
+        /// <summary>빨아들일 끝점을 그 선수 몸의 지금 그림 위치로 옮긴다(움직이거나 돌진해도 몸으로 들어간다. 원판의 출발 모양은 시전 자리에 그대로).</summary>
+        public void FollowSweepField(int owner, Vector2 center)
+        {
+            if (owner >= 0 && owner < SweepFieldCapacity && sweepFields[owner].Age < SweepFieldLife)
+                sweepFields[owner].Center = center;
+        }
+
+        int TickSweepFields(float dt)
+        {
+            int active = 0;
+            for (int owner = 0; owner < SweepFieldCapacity; owner++)
+            {
+                ref var f = ref sweepFields[owner];
+                var renderer = sweepRenderers[owner];
+                if (f.Age >= SweepFieldLife || renderer == null || f.Count < 3)
+                {
+                    if (renderer != null && renderer.enabled)
+                        renderer.enabled = false;
+                    continue;
+                }
+                // 팡: 처음부터 다 큰 크기, 흰 테두리·진한 원판이 아주 살짝 조여 들며 잡기 색으로 돌아온다(펼쳐지지 않는다).
+                // 잠깐 멈춤(범위 안을 읽을 틈). 빨아들이기: 점마다 SweepPull 박자로 몸에 들어가며, 흐려지지 않고 좁아질수록 진해진다.
+                float pop = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(f.Age / SweepPop));
+                float scale = Mathf.Lerp(SweepPopScale, 1f, pop);
+                int n = f.Count, first = owner * SweepFieldMaxPoints;
+                float pulled = 0f;
+                for (int k = 0; k < n; k++)
+                {
+                    float angle = sweepAngle[first + k];
+                    var dir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                    var outer = f.Origin + dir * (scale * sweepReach[first + k]);
+                    var inner = f.Center + dir * (f.Body * SweepCoreRatio);
+                    float pull = SweepPull(f.Age, Vector2.Distance(outer, f.Center), f.MaxReach);
+                    sweepPoints[k] = Vector2.LerpUnclamped(outer, inner, pull);
+                    pulled += pull;
+                }
+                pulled /= n;
+                // 부채꼴 가운데: 처음엔 시전 자리(윤곽이 그 자리에서 보이는 모양이라 빈틈 없음), 빨려 든 만큼 몸 쪽으로.
+                var fan = Vector2.LerpUnclamped(f.Origin, f.Center, pulled);
+                var edge = Color.Lerp(palette != null ? palette.flash : f.Color, f.Color, pop);
+                float fill = Mathf.Lerp(Mathf.Lerp(SweepPopFill, SweepFillAlpha, pop), SweepDenseFill, pulled);
+                BuildSweepMesh(owner, n, fan, f.Color, edge, fill);
+                renderer.enabled = true;
+                f.Age += dt;
+                active++;
+            }
+            return active;
+        }
+
+        /// <summary>원판(가운데에서 둘레로 부채꼴)과 안쪽으로 그은 테두리 띠의 정점을 이번 모양으로 채운다.</summary>
+        void BuildSweepMesh(int owner, int n, Vector2 center, Color color, Color edgeColor, float fillAlpha)
+        {
+            // 꼭짓점마다 양옆 변의 바깥 법선을 더한 방향으로 테두리 폭만큼 안쪽(바닥·벽에서 꺾이는 곳은 길이를 늘려 폭을 유지, 지나치게 뾰족하면 줄임).
+            for (int k = 0; k < n; k++)
+            {
+                var before = sweepPoints[k] - sweepPoints[(k + n - 1) % n];
+                var after = sweepPoints[(k + 1) % n] - sweepPoints[k];
+                var a = new Vector2(before.y, -before.x).normalized;
+                var b = new Vector2(after.y, -after.x).normalized;
+                var normal = (a + b).normalized;
+                if (normal.sqrMagnitude < .5f)
+                    normal = (sweepPoints[k] - center).normalized;
+                float miter = Mathf.Max(.45f, Vector2.Dot(normal, b.sqrMagnitude > .5f ? b : a));
+                sweepNormals[k] = normal * (SweepEdgeWidth / miter);
+            }
+            var fill = color;
+            fill.a = fillAlpha;
+            var edge = edgeColor;
+            edge.a = 1f;
+            sweepVertices[0] = center;
+            sweepColors[0] = fill;
+            for (int k = 0; k < n; k++)
+            {
+                var outer = sweepPoints[k];
+                var inner = outer - sweepNormals[k];
+                // 테두리가 가운데를 넘어가지 않게(몸 가까이 오므라든 끝).
+                if (Vector2.Dot(inner - center, outer - center) <= 0f)
+                    inner = center;
+                sweepVertices[1 + k] = inner;
+                sweepColors[1 + k] = fill;
+                sweepVertices[1 + n + k] = inner;
+                sweepColors[1 + n + k] = edge;
+                sweepVertices[1 + 2 * n + k] = outer;
+                sweepColors[1 + 2 * n + k] = edge;
+            }
+            var mesh = sweepMeshes[owner];
+            mesh.SetVertices(sweepVertices, 0, 1 + 3 * n);
+            mesh.SetColors(sweepColors, 0, 1 + 3 * n);
+            mesh.RecalculateBounds();
+        }
+
+        void CreateSweepMesh(int owner)
+        {
+            var go = new GameObject($"SweepField{owner}");
+            go.transform.SetParent(transform, false);
+            // 정점·삼각형은 범위를 띄울 때(SweepField) 그 점 수로 채운다.
+            var mesh = new Mesh { name = $"SweepField{owner}" };
+            mesh.MarkDynamic();
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            // 몸 메시(SlimeBodyView)처럼 무광 재질에 흰 텍스처를 씌워 정점 색만 보이게 한다.
+            var source = ShapeLibrary.ActiveMaterial;
+            var material = source != null ? new Material(source) : new Material(Shader.Find("Sprites/Default"));
+            material.hideFlags = HideFlags.DontSave;
+            material.mainTexture = Texture2D.whiteTexture;
+            renderer.sharedMaterial = material;
+            renderer.sortingLayerName = SortingLayers.Terrain;
+            renderer.sortingOrder = SweepFieldOrder;
+            renderer.enabled = false;
+            sweepMeshes[owner] = mesh;
+            sweepRenderers[owner] = renderer;
         }
 
         /// <summary>FxRandom 범위값(표시 전용, 판정과 무관).</summary>
@@ -588,6 +810,8 @@ namespace Knockbox.Presentation
                 sr.enabled = true;
                 active++;
             }
+
+            active += TickSweepFields(dt);
 
             // 시간이 흐르지 않은 프레임(일시정지, 캡처 직전)에는 번쩍임을 진행하지 않는다.
             if (flash.enabled && (dt > 0f || !flashShown))

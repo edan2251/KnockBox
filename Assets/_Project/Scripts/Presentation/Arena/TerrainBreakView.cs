@@ -35,6 +35,22 @@ namespace Knockbox.Presentation
         readonly Vector3[] segmentBase = new Vector3[SegmentPool];
         readonly Vector3[] fragmentBase = new Vector3[Fragments];
         readonly (Vector2 Offset, Vector2 Pull)[] heldPoses = new (Vector2, Vector2)[2];
+        // 빨려 들어오기(2026-12-08 카드 4단계 연출 피드백): 다중 들기 선수가 바닥·공중 조각을 주우면 그림만 원래 자리에서 손으로
+        // 가속하며 날아오고(지나간 자리 줄 자국), 도착하면 잠깐 밝아진다. 상태는 줍는 틱에 이미 손에 있으므로 판정과 무관하다.
+        const float FlyInBase = .07f, FlyInPerUnit = .035f, FlyInMax = .2f, FlyInMinDistance = .35f, ArriveFlash = .1f, SweepTrailLag = .04f;
+        readonly Vector2[] flyFrom = new Vector2[Fragments];
+        readonly float[] flyFromAngle = new float[Fragments];
+        readonly float[] flyAge = new float[Fragments];
+        readonly float[] flyLife = new float[Fragments];
+        readonly int[] flyTick = new int[Fragments];
+        // 싹쓸이로 주운 조각(그 선수의 SweepGrab 사건과 같은 틱): 범위가 팡 뜨고 멈춘 동안 제자리에 있다가, 범위 둘레와 같은
+        // 규칙(ImpactFx.SweepPull: 몸에 가까운 것부터 가속하며)으로 손에 빨려 들어온다.
+        readonly int[] sweepTick = { -1, -1 };
+        readonly float[] sweepReach = new float[2];
+        readonly int[] sweptCount = new int[2];
+        readonly bool[] flySwept = new bool[Fragments];
+        readonly float[] flyArrived = new float[Fragments];
+        float frameDt;
 
         int drawingBox;
         readonly float[] shownReach = new float[Impacts];
@@ -54,6 +70,19 @@ namespace Knockbox.Presentation
 
         /// <summary>이번 프레임에 그린 파편 중심과 당김을 슬라임 몸에도 적용한다.</summary>
         public (Vector2 Offset, Vector2 Pull) HeldPose(int fighter) => heldPoses[fighter];
+
+        /// <summary>선수 holder가 tick에 싹쓸이했음을 알린다(MatchPresenter의 SweepGrab 사건). 그 틱에 주운 조각은 범위 연출에 맞춰 늦게 날아온다.</summary>
+        public void MarkSweep(int holder, int tick, float reach)
+        {
+            if (holder != 0 && holder != 1)
+                return;
+            sweepTick[holder] = tick;
+            sweepReach[holder] = reach;
+            sweptCount[holder] = 0;
+        }
+
+        /// <summary>선수 holder의 마지막 싹쓸이로 빨려 오는 조각 수(손에 도착하는 순간 연출을 낼지 정한다).</summary>
+        public int SweptCount(int holder) => holder == 0 || holder == 1 ? sweptCount[holder] : 0;
 
         /// <summary>이번 프레임에 그린 조각 slot의 가운데(보간된 그림 위치). 그리지 않았으면 거짓(유성 꼬리, 2026-12-08).</summary>
         public bool TryFragmentCenter(int slot, out Vector2 center)
@@ -85,6 +114,7 @@ namespace Knockbox.Presentation
                     fillShape[i] = fragmentFill[i].gameObject.AddComponent<ConvexTerrainSprite>();
                 }
                 fragmentFill[i].enabled = false;
+                flyTick[i] = -1;
             }
             for (int k = 0; k < SegmentPool; k++)
             {
@@ -103,7 +133,9 @@ namespace Knockbox.Presentation
             for (int p = 0; p < Pieces; p++) appliedKeys[p] = 0;
             seamArena = null;
             for (int i = 0; i < Impacts; i++) { shownReach[i] = 0f; impactKey[i] = 0; }
-            for (int i = 0; i < Fragments; i++) fragmentKey[i] = 0;
+            for (int i = 0; i < Fragments; i++) { fragmentKey[i] = 0; flyLife[i] = 0f; flyTick[i] = -1; }
+            sweepTick[0] = sweepTick[1] = -1;
+            sweptCount[0] = sweptCount[1] = 0;
         }
 
         public void Render(ArenaView view, ArenaDef arena, in SimState previous, in SimState current, float alpha, Color terrain, SimConfig config, float dt,
@@ -142,6 +174,8 @@ namespace Knockbox.Presentation
             for (int k = used; k < SegmentPool; k++)
                 if (segments[k].enabled) segments[k].enabled = false;
             heldPoses[0] = heldPoses[1] = default;
+            frameDt = dt;
+            drawingBox = -1;
             for (int i = 0; i < Fragments; i++)
                 RenderFragment(i, arena, previous, current, alpha, terrain, config, active, input0, input1);
         }
@@ -500,6 +534,7 @@ namespace Knockbox.Presentation
             if (!shown)
             {
                 fragmentKey[i] = 0;
+                flyLife[i] = 0f;
                 return;
             }
             uint key = f.ShapeKey();
@@ -526,6 +561,7 @@ namespace Knockbox.Presentation
             float angle;
             // 팽창 파편(2026-12-08): 던진 조각은 판정과 같은 크기 배율로 그린다(카드가 없으면 1).
             float swell = 1f;
+            float glow = 0f;
             int body = arena.FragmentBody(i);
             var pf = previous.Terrain.Enabled ? previous.Terrain.GetFragment(i) : default;
             if (FragmentMode.InHand(f.Mode))
@@ -566,9 +602,11 @@ namespace Knockbox.Presentation
                 var center = Vector2.LerpUnclamped(new Vector2(holderBefore.Position.X, holderBefore.Position.Y),
                     new Vector2(holderNow.Position.X, holderNow.Position.Y), alpha);
                 heldPoses[f.Holder] = (at - center, pull);
+                glow = FlyIn(i, f, pf, body, previous, current, config, terrain, ref at, ref angle);
             }
             else
             {
+                flyLife[i] = 0f;
                 var b = PropState.At(current.Props, body);
                 // 방금 생긴(또는 다시 놓인) 조각은 직전 위치가 경기장 밖 쉬는 자리라 보간하지 않는다.
                 bool continuous = key == fragmentKey[i] && pf.Mode != FragmentMode.None && !FragmentMode.InHand(pf.Mode) && body < previous.Props.Count;
@@ -602,7 +640,91 @@ namespace Knockbox.Presentation
             // 외곽선 없이 지형 색 덩어리. 조각마다 아주 조금 다른 명암으로 서로 구분된다.
             // 결과 화면 점수 숫자 조각은 그 숫자 색(P1·P2·중립 글자), 지형 조각은 지형 색.
             var baseColor = f.Tint == 1 ? palette.FighterBody(0) : f.Tint == 2 ? palette.FighterBody(1) : f.Tint == 3 ? PaletteAsset.Scaled(PaletteAsset.Neutral, .86f) : terrain;
-            fragmentFill[i].color = PaletteAsset.Scaled(baseColor, i % 3 == 0 ? 0.93f : i % 3 == 1 ? 1f : 0.88f);
+            var fill = PaletteAsset.Scaled(baseColor, i % 3 == 0 ? 0.93f : i % 3 == 1 ? 1f : 0.88f);
+            fragmentFill[i].color = glow > 0f ? Color.Lerp(fill, palette.flash, glow) : fill;
+        }
+
+        /// <summary>
+        /// 빨려 들어오기: 다중 들기 선수가 방금 주운 조각이면 그림 위치를 원래 자리 → 손으로 가속해 옮기고 줄 자국을 긋는다.
+        /// 반환값은 도착 직후 밝힘 정도(0~1). 같은 틱을 여러 프레임 그려도 시작은 한 번만, 되감기로 줍기가 취소되면 바로 끝난다.
+        /// </summary>
+        float FlyIn(int i, in TerrainFragment f, in TerrainFragment pf, int body, in SimState previous, in SimState current, SimConfig config,
+            Color terrain, ref Vector2 at, ref float angle)
+        {
+            bool picked = !FragmentMode.InHand(pf.Mode) && (pf.Mode == FragmentMode.Loose || pf.Mode == FragmentMode.Flying)
+                && body < previous.Props.Count && Augments.HoldsMany(current.GetFighter(f.Holder).Augments, config);
+            if (picked && flyTick[i] != current.Tick)
+            {
+                var from = PropState.At(previous.Props, body);
+                flyTick[i] = current.Tick;
+                flyFrom[i] = ToView(from.Position);
+                flyFromAngle[i] = Angle(from.Rotation);
+                float distance = Vector2.Distance(flyFrom[i], at);
+                bool swept = sweepTick[f.Holder] == current.Tick;
+                flySwept[i] = swept;
+                flyArrived[i] = -1f;
+                flyAge[i] = 0f;
+                flyLife[i] = swept ? ImpactFx.SweepFieldLife : distance < FlyInMinDistance ? 0f : Mathf.Min(FlyInMax, FlyInBase + distance * FlyInPerUnit);
+                if (swept)
+                    sweptCount[f.Holder]++;
+            }
+            if (flyLife[i] <= 0f)
+                return 0f;
+            flyAge[i] += frameDt;
+            if (flySwept[i])
+                return SweepIn(i, f.Holder, terrain, ref at, ref angle);
+            float t = flyAge[i] / flyLife[i];
+            if (t >= 1f)
+            {
+                float after = (flyAge[i] - flyLife[i]) / ArriveFlash;
+                if (after >= 1f)
+                    flyLife[i] = 0f;
+                return after >= 1f ? 0f : .55f * (1f - after);
+            }
+            var target = at;
+            float ease = t * t;
+            at = Vector2.LerpUnclamped(flyFrom[i], target, ease);
+            angle = Mathf.LerpAngle(flyFromAngle[i], angle, ease);
+            float tailT = Mathf.Max(0f, t - .3f);
+            var tail = Vector2.LerpUnclamped(flyFrom[i], target, tailT * tailT);
+            var streak = Color.Lerp(terrain, palette.flash, .35f);
+            streak.a = .55f;
+            Segment(tail, at, .07f + .05f * t, streak);
+            return 0f;
+        }
+
+        /// <summary>
+        /// 싹쓸이로 주운 조각: 범위가 팡 뜨고 멈춘 동안은 주운 자리에 그대로(무엇이 범위 안이었는지 보이게), 그다음 범위 둘레와 같은
+        /// 박자로 손에 빨려 들어오며 짧은 줄 자국을 남긴다. 손에 닿는 순간부터 잠깐 밝아진다(반환값).
+        /// </summary>
+        float SweepIn(int i, int holder, Color terrain, ref Vector2 at, ref float angle)
+        {
+            if (flyArrived[i] >= 0f)
+            {
+                float after = (flyAge[i] - flyArrived[i]) / ArriveFlash;
+                if (after >= 1f)
+                    flyLife[i] = 0f;
+                return after >= 1f ? 0f : .55f * (1f - after);
+            }
+            var target = at;
+            float reach = sweepReach[holder];
+            float distance = Vector2.Distance(flyFrom[i], target);
+            float pull = ImpactFx.SweepPull(flyAge[i], distance, reach);
+            if (pull >= 1f)
+            {
+                flyArrived[i] = flyAge[i];
+                return .55f;
+            }
+            at = Vector2.LerpUnclamped(flyFrom[i], target, pull);
+            angle = Mathf.LerpAngle(flyFromAngle[i], angle, pull);
+            if (pull > 0f)
+            {
+                var tail = Vector2.LerpUnclamped(flyFrom[i], target, ImpactFx.SweepPull(flyAge[i] - SweepTrailLag, distance, reach));
+                var streak = Color.Lerp(terrain, palette.flash, .35f);
+                streak.a = .55f;
+                Segment(tail, at, .07f + .05f * pull, streak);
+            }
+            return 0f;
         }
     }
 }

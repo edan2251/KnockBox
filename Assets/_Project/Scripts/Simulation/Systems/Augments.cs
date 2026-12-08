@@ -267,6 +267,74 @@ namespace Knockbox.Simulation
             return pierce >= 2 ? p.PierceWidth2 : pierce == 1 ? p.PierceWidth1 : 0f;
         }
 
+        // 카드 4단계(2026-12-08): 다중 들기 기반, 싹쓸이 잡기, 돌진 잡기 ---------------------------------------------
+
+        /// <summary>
+        /// 다중 들기 기반이 켜지는 설정: 파워업 카드 경기이면서 슬라임 조작·같은 기준 잡기·커서 들기(Main). 여럿을 들면 몸 둘레 자리(CarryAim)가 필요하다.
+        /// 이 설정이 아니면 싹쓸이 잡기·돌진 잡기는 효과가 없다.
+        /// </summary>
+        static bool MultiHoldConfig(SimConfig config) =>
+            config.Match.PowerCards && config.Combat.Grip.SlimeHandling && config.Combat.Grip.SharedReach && config.Combat.Destruct.CursorCarry;
+
+        /// <summary>
+        /// 공용 속성 "들 수 있는 수"(카드 연결 규칙 2층): 참이면 상대와 파편 여럿을 함께 든다(파편 자리 수까지). 거짓이면 예전처럼 하나만 든다.
+        /// 싹쓸이 잡기·돌진 잡기가 이 속성을 켠다. 든 것을 놓는 때(피격·KO·라운드 끝)와 던지는 방법은 다중 들기 기반이 정한다.
+        /// </summary>
+        public static bool HoldsMany(in AugmentState held, SimConfig config) =>
+            MultiHoldConfig(config)
+            && (held.Stacks(CardCollectionRules.SweepGrab) > 0 || held.Stacks(CardCollectionRules.LungeGrab) > 0);
+
+        /// <summary>싹쓸이 잡기(공용 속성 "잡기 범위"): 잡기 판정 첫 틱에 몸 가장자리에서 모두 잡는 거리(1장 SweepRadius1, 2장 SweepRadius2). 없으면 0.</summary>
+        public static float SweepRadius(in AugmentState held, SimConfig config)
+        {
+            if (!MultiHoldConfig(config))
+                return 0f;
+            int sweep = held.Stacks(CardCollectionRules.SweepGrab);
+            ref readonly var p = ref config.Combat.PowerCards;
+            return sweep >= 2 ? p.SweepRadius2 : sweep == 1 ? p.SweepRadius1 : 0f;
+        }
+
+        /// <summary>
+        /// 교체 자리 "박치기 명중 처리"(카드 연결 규칙 9). 자리를 쓰는 카드를 우선순위 높은 순(같으면 번호 작은 순)으로 적고, 가진 카드 중 첫 번째가 켜진다.
+        /// 지금은 돌진 잡기 하나뿐이다. 자리를 다툴 카드가 생기면 LungeHitSlotCount를 늘리고 이 목록에 우선순위대로 더한다
+        /// (시뮬레이션 규칙상 정적 배열 대신 switch로 적는다).
+        /// </summary>
+        const int LungeHitSlotCount = 1;
+
+        static int LungeHitSlot(int rank)
+        {
+            switch (rank)
+            {
+                case 0: return CardCollectionRules.LungeGrab;
+                default: return 0;
+            }
+        }
+
+        /// <summary>"박치기 명중 처리" 자리를 차지한 카드 번호(없으면 0).</summary>
+        public static int LungeHitSlotOwner(in AugmentState held, SimConfig config)
+        {
+            if (!MultiHoldConfig(config))
+                return 0;
+            for (int i = 0; i < LungeHitSlotCount; i++)
+                if (held.Stacks(LungeHitSlot(i)) > 0)
+                    return LungeHitSlot(i);
+            return 0;
+        }
+
+        /// <summary>돌진 잡기: 박치기 명중 처리가 피해 대신 포획으로 바뀌었는가(자리를 이 카드가 차지함).</summary>
+        public static bool LungeCaptures(in AugmentState held, SimConfig config) =>
+            LungeHitSlotOwner(held, config) == CardCollectionRules.LungeGrab;
+
+        /// <summary>돌진 잡기(공용 속성 "박치기 출발 속도"): 1장 LungeGrabSpeed1, 2장 LungeGrabSpeed2. 카드가 없으면 1.</summary>
+        public static float LungeLaunchScale(in AugmentState held, SimConfig config)
+        {
+            if (!MultiHoldConfig(config))
+                return 1f;
+            int grab = held.Stacks(CardCollectionRules.LungeGrab);
+            ref readonly var p = ref config.Combat.PowerCards;
+            return grab == 0 ? 1f : ByStacks(grab, p.LungeGrabSpeed1, p.LungeGrabSpeed2);
+        }
+
         /// <summary>
         /// 사건에 반응하는 트리거(④): 고정 순서 Priority 높은 순 → Id 작은 순. 한 틱 안에서 트리거가 새 트리거를 일으키지 않는다(연쇄 깊이 상한 1).
         /// 지금 효과는 에너지 환급뿐이다. 환급은 OnEnergyRefund 사건이지만 깊이 상한 때문에 여기서 다시 처리하지 않는다.
