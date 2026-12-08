@@ -93,6 +93,9 @@ namespace Knockbox.Presentation
         [SerializeField] SpriteRenderer[] ghosts = new SpriteRenderer[GhostCount];
         readonly float[] ghostAge = new float[GhostCount];
         readonly float[] ghostLife = new float[GhostCount];
+        // 포획 돌진(돌진 잡기, 2026-12-08 연출 피드백): 그 동안 남긴 잔상은 잡기 색(gripReady)으로 물들여 공격 돌진과 구분한다.
+        readonly bool[] ghostGrab = new bool[GhostCount];
+        const float CaptureGhostTint = .6f;
         [SerializeField] LimbRig rig;
 
         Vector2 scale = Vector2.one;
@@ -680,6 +683,19 @@ namespace Knockbox.Presentation
             return result;
         }
 
+        /// <summary>충전 강조 색: 평소 energySoft·energy, 돌진 잡기를 가지면 잡기 색 계열(포획 돌진 외곽선·잔상과 같은 색).</summary>
+        void ChargeColors(in FighterState f, SimConfig config, out Color soft, out Color main)
+        {
+            if (Augments.LungeCaptures(f.Augments, config))
+            {
+                main = palette.gripReady;
+                soft = PaletteAsset.Scaled(palette.gripReady, .8f);
+                return;
+            }
+            soft = palette.energySoft;
+            main = palette.energy;
+        }
+
         void UpdateColors(in FighterState f, float dt, SimConfig config)
         {
             // 물드는 동안 슬라임 몸은 바탕색 위에 아래부터 새 색을 그리고, 스프라이트 몸(슬라임이 아닌 경기)은 색을 섞는다.
@@ -699,12 +715,15 @@ namespace Knockbox.Presentation
             if (outlineFlashLeft > 0f)
                 line = palette.flash;
             else if (power >= config.Combat.Charge.PowerThreshold)
-                line = palette.hit;
+                // 포획 돌진은 피해가 없으므로 위험색(빨강) 대신 잡기 색으로 "잡으러 온다"를 알린다.
+                line = FighterCombat.CaptureLunge(f, config) ? palette.gripReady : palette.hit;
             else if (Charging(f, config))
             {
                 int stage = ChargeStage(f, config);
                 // 08 5절: 1단계 energySoft → 2단계 energy → 3단계(최대 충전)는 흰색과 energy 사이로 깜박인다.
-                line = stage == 1 ? palette.energySoft : stage == 2 ? palette.energy : (f.ActionTick / 4) % 2 == 0 ? palette.flash : palette.energy;
+                // 돌진 잡기를 가지면(2026-12-08 사용자 요청) 같은 단계를 잡기 색(gripReady)으로: 1단계는 조금 어둡게, 3단계는 흰색과 깜박임.
+                ChargeColors(f, config, out var soft, out var main);
+                line = stage == 1 ? soft : stage == 2 ? main : (f.ActionTick / 4) % 2 == 0 ? palette.flash : main;
             }
             else
                 line = palette.ink;
@@ -719,7 +738,10 @@ namespace Knockbox.Presentation
             if (flashLeft > 0f)
                 glow.color = PaletteAsset.WithAlpha(palette.flash, 0.4f);
             else if (Charging(f, config) && ChargeStage(f, config) >= 2)
-                glow.color = PaletteAsset.WithAlpha(palette.energy, 0.3f);
+            {
+                ChargeColors(f, config, out _, out var main);
+                glow.color = PaletteAsset.WithAlpha(main, 0.3f);
+            }
             else
                 glow.color = PaletteAsset.WithAlpha(risen, f.Action == ActionState.KO ? 0f : BodyGlowAlpha * (1f + 1.2f * Mathf.Clamp01(GlowBoost)));
             float boost = Mathf.Clamp01(GlowBoost);
@@ -820,9 +842,15 @@ namespace Knockbox.Presentation
             }
             if (f.Action == ActionState.Lunge)
             {
-                // 돌진: 두 팔을 진행 방향으로 뻗는다.
+                // 돌진: 두 팔을 진행 방향으로 뻗는다. 포획 돌진은 두 손을 위아래로 벌려 붙잡으러 가는 모양.
                 var v = new Vector2(f.Velocity.X, f.Velocity.Y);
                 var dir = v.sqrMagnitude > 1e-4f ? v.normalized : new Vector2(facing, 0f);
+                if (FighterCombat.CaptureLunge(f, config))
+                {
+                    var side = new Vector2(-dir.y, dir.x) * (dir.x >= 0f ? 1f : -1f);
+                    rig.SetHands(front + dir * 0.6f + side * 0.3f, back + dir * 0.55f - side * 0.3f, LimbRig.ArmLayers.Natural);
+                    return;
+                }
                 rig.SetHands(front + dir * 0.55f, back + dir * 0.5f + new Vector2(0f, -0.08f), LimbRig.ArmLayers.Natural);
                 return;
             }
@@ -1007,8 +1035,9 @@ namespace Knockbox.Presentation
             }
         }
 
-        void EmitGhost(float life)
+        void EmitGhost(float life, bool grab = false)
         {
+            ghostGrab[ghostNext] = grab;
             var ghost = ghosts[ghostNext];
             ghost.transform.position = body.transform.position;
             ghost.transform.rotation = pose.rotation;
@@ -1030,7 +1059,7 @@ namespace Knockbox.Presentation
                 if (trailTimer <= 0f)
                 {
                     float power = f.Action == ActionState.Lunge ? speedNow * FighterCombat.Aggression(f, config) : speedNow * 0.6f;
-                    EmitGhost(TrailLifeBase + power * TrailLifePerPower);
+                    EmitGhost(TrailLifeBase + power * TrailLifePerPower, FighterCombat.CaptureLunge(f, config));
                     trailTimer = TrailInterval;
                 }
             }
@@ -1044,7 +1073,8 @@ namespace Knockbox.Presentation
                     ghostEmitTimer = GhostInterval;
                 }
             }
-            var color = palette.FighterBody(index);
+            var plain = palette.FighterBody(index);
+            var grabbing = Color.Lerp(plain, palette.gripReady, CaptureGhostTint);
             for (int i = 0; i < GhostCount; i++)
             {
                 if (!ghosts[i].enabled)
@@ -1055,6 +1085,7 @@ namespace Knockbox.Presentation
                     ghosts[i].enabled = false;
                     continue;
                 }
+                var color = ghostGrab[i] ? grabbing : plain;
                 color.a = GhostAlpha * (1f - ghostAge[i] / ghostLife[i]);
                 ghosts[i].color = color;
             }

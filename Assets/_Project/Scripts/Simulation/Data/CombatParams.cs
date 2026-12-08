@@ -392,6 +392,24 @@ namespace Knockbox.Simulation
         public int MeteorWallsMax;
         public float MeteorSwellRadius;
         public float MeteorRadiusMax;
+        /// <summary>
+        /// 싹쓸이 잡기(2026-12-08 카드 4단계): 잡기 판정 첫 틱에 몸 가장자리에서 이 거리(칸, 1장·2장) 안의 상대와 주인 없는 바닥 파편을 모두 잡는다.
+        /// 거리는 몸 중심 사이에서 두 반 크기(상대는 몸, 파편은 꼭짓점 거리)를 뺀 값이다. 0은 효과 없음.
+        /// </summary>
+        public float SweepRadius1;
+        public float SweepRadius2;
+        /// <summary>
+        /// 돌진 잡기(2026-12-08 카드 4단계): 박치기 출발 속도 배율(1장·2장)과, 몸 반 크기에 더하는 포획 여유(칸). 경로가 이 폭 안에 닿은 상대·파편을 잡는다.
+        /// </summary>
+        public float LungeGrabSpeed1;
+        public float LungeGrabSpeed2;
+        public float LungeGrabReach;
+        /// <summary>
+        /// 다중 들기(2026-12-08 카드 4단계 기반): 여럿을 들 때 몸 둘레에서 서로 벌려 드는 간격(64방향 칸, 순서마다)과,
+        /// 한 번에 던질 때 조준에서 벌어지는 부채꼴의 최대 칸(1칸 = 5.625도). 순서는 든 상대 → 파편 자리 순이다.
+        /// </summary>
+        public int HoldSpreadSteps;
+        public int HoldThrowFanSteps;
 
         public static PowerCardParams Default => new PowerCardParams
         {
@@ -427,6 +445,16 @@ namespace Knockbox.Simulation
             MeteorWallsMax = 3,
             MeteorSwellRadius = .25f,
             MeteorRadiusMax = 4f,
+            // 카드 4단계(2026-12-08) 시작값: 싹쓸이 반경 2.0/3.0·돌진 잡기 2장 출발 속도 ×1.2는 카드 개발 안내 6절 계획값, 나머지는 플레이테스트로 정할 값.
+            // 2026-12-08 사용자 요청("360도 메리트가 너무 강하다, 원래 잡기 거리 아니면 살짝 큰 범위로"): 예전 2·3에서 줄임.
+            // 1장은 Main 잡기 상자가 앞으로 닿는 거리(BrawlParams 상자 중심 0.6 + 폭 절반 0.44 − 몸 반 크기 0.36), 2장은 조금 큰 1.0.
+            SweepRadius1 = .68f,
+            SweepRadius2 = 1f,
+            LungeGrabSpeed1 = 1f,
+            LungeGrabSpeed2 = 1.2f,
+            LungeGrabReach = .2f,
+            HoldSpreadSteps = 7,
+            HoldThrowFanSteps = 1,
         };
 
         public readonly void Visit<T>(ref T v) where T : struct, IStateVisitor
@@ -460,6 +488,13 @@ namespace Knockbox.Simulation
             v.Value(nameof(MeteorWallsMax), MeteorWallsMax);
             v.Value(nameof(MeteorSwellRadius), MeteorSwellRadius);
             v.Value(nameof(MeteorRadiusMax), MeteorRadiusMax);
+            v.Value(nameof(SweepRadius1), SweepRadius1);
+            v.Value(nameof(SweepRadius2), SweepRadius2);
+            v.Value(nameof(LungeGrabSpeed1), LungeGrabSpeed1);
+            v.Value(nameof(LungeGrabSpeed2), LungeGrabSpeed2);
+            v.Value(nameof(LungeGrabReach), LungeGrabReach);
+            v.Value(nameof(HoldSpreadSteps), HoldSpreadSteps);
+            v.Value(nameof(HoldThrowFanSteps), HoldThrowFanSteps);
         }
     }
 

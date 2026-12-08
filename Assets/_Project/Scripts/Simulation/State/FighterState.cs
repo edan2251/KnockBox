@@ -100,6 +100,12 @@ namespace Knockbox.Simulation
         /// 0이 아닐 때만 체크섬에 넣는다(기존 기록 유지).
         /// </summary>
         public byte PierceWalls;
+        /// <summary>
+        /// 다중 들기(2026-12-08 카드 4단계): 상대가 파편과 한 묶음으로 던져지는 중이면 1. 잡은 쪽이 상대를 든 채 파편과 함께 던지기를 누를 때 정하고,
+        /// 붙잡힘·던져짐이 끝나면 0. 1인 동안 같은 묶음의 파편은 이 상대를 맞히지 않는다(같은 묶음끼리는 부딪히지 않음).
+        /// PierceWalls 뒤 정렬 빈자리라 상태 크기(스냅숏)는 그대로이고, 0이 아닐 때만 체크섬에 넣는다(기존 기록 유지).
+        /// </summary>
+        public byte BundleThrown;
 
         public int Health;
         /// <summary>남은 히트스탑 틱. 0보다 크면 이 파이터는 위치, 속도, 행동 타이머가 멈춘다.</summary>
@@ -315,6 +321,8 @@ namespace Knockbox.Simulation
                 v.Value(nameof(GrabLockTicks), (int)GrabLockTicks);
             if (PierceWalls != 0)
                 v.Value(nameof(PierceWalls), (int)PierceWalls);
+            if (BundleThrown != 0)
+                v.Value(nameof(BundleThrown), (int)BundleThrown);
             if (SlamDirection.X != 0f || SlamDirection.Y != 0f)
             {
                 v.Value("SlamDirection.X", SlamDirection.X);

@@ -28,6 +28,18 @@ namespace Knockbox.Tests.EditMode
             return CardCollectionRules.Apply(config, cardDraft: true, powerCards: power);
         }
 
+        /// <summary>
+        /// 싹쓸이 규칙 검사용: 반경을 예전 기본값(1장 2·2장 3)으로 둔다. 2026-12-08 사용자 요청으로 기본 반경을 원래 잡기 거리 수준으로
+        /// 줄였지만, 360도·벽 막힘·놓기 같은 규칙은 수치와 무관해 넓은 반경의 배치를 그대로 쓴다. 기본값은 SweepGrab_DefaultRadius_… 가 본다.
+        /// </summary>
+        static SimConfig WideSweep(SimConfig config)
+        {
+            var combat = config.Combat;
+            combat.PowerCards.SweepRadius1 = 2f;
+            combat.PowerCards.SweepRadius2 = 3f;
+            return new SimConfig(config.Movement, config.Match, combat, config.Rules, config.Augments);
+        }
+
         /// <summary>바닥(y −8 아래), 양옆 벽, 천장, 그리고 x 2~3에 바닥부터 y −3까지 얇은 벽.</summary>
         static ArenaDef WallArena(SimConfig config, bool wall = true)
         {
@@ -1045,7 +1057,7 @@ namespace Knockbox.Tests.EditMode
 
         // 카드 연결 규칙(Notion "카드 연결 규칙") 검사 — 규칙마다 하나 ----------------------------------------------------------
         // 두 카드씩 짝지은 조합 검사를 늘리지 않고 공용 규칙이 지켜지는지를 본다. 이름의 번호는 Notion 1층 규칙 번호다.
-        // 규칙 9~13(교체 자리·휴면·지속 효과·누적 카운터·생성물 한도)은 해당하는 카드가 생길 때 여기에 하나씩 더한다.
+        // 규칙 10~12(휴면·지속 효과·누적 카운터)는 해당하는 카드가 생길 때 여기에 하나씩 더한다. 규칙 9·13은 카드 4단계(돌진 잡기·다중 들기)에서 더했다.
         // 규칙 16(결정론·옛 기록)은 아래 묶음 결정론 검사와 StateChecksumTests가 맡는다.
 
         [Test]
@@ -1317,7 +1329,510 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(0, w.State.Fighter1.PierceWalls, "관통 벽 수를 세지 않음");
         }
 
+        // 카드 4단계(2026-12-08): 다중 들기 기반, 싹쓸이 잡기(1005), 돌진 잡기(1010) ---------------------------------------------
+
+        const float LooseHalf = 0.2f;
+
+        /// <summary>쉬는 정사각형 조각(반 크기 0.2)을 자리 slot의 at에 놓는다.</summary>
+        static void PutLoose(SimWorld w, int slot, Vec2 at)
+        {
+            ref var s = ref w.State;
+            var f = new TerrainFragment { Mode = FragmentMode.Loose, Holder = -1, VertexCount = 4, Ticks = 100 };
+            f.SetVertex(0, new Vec2(-LooseHalf, -LooseHalf));
+            f.SetVertex(1, new Vec2(LooseHalf, -LooseHalf));
+            f.SetVertex(2, new Vec2(LooseHalf, LooseHalf));
+            f.SetVertex(3, new Vec2(-LooseHalf, LooseHalf));
+            s.Terrain.SetFragment(slot, f);
+            ref var body = ref PropState.Get(ref s.Props, w.Arena.FragmentBody(slot));
+            body = new PropBody { Position = at, Rotation = new Vec2(1f, 0f), LastToucher = -1 };
+            TerrainDestruction.Sync(s, w.Arena);
+        }
+
+        /// <summary>선수 holder가 at에서 오른쪽으로 던진 조각을 자리 slot에 놓는다(PlaceShot과 같은 몸 상태).</summary>
+        static void PlaceShotAt(SimWorld w, int slot, Vec2 at, int holder)
+        {
+            ref var s = ref w.State;
+            var f = new TerrainFragment { Mode = FragmentMode.Shot, Holder = (sbyte)holder, VertexCount = 4 };
+            f.SetVertex(0, new Vec2(-ShotHalf, -ShotHalf));
+            f.SetVertex(1, new Vec2(ShotHalf, -ShotHalf));
+            f.SetVertex(2, new Vec2(ShotHalf, ShotHalf));
+            f.SetVertex(3, new Vec2(-ShotHalf, ShotHalf));
+            s.Terrain.SetFragment(slot, f);
+            ref var body = ref PropState.Get(ref s.Props, w.Arena.FragmentBody(slot));
+            body = new PropBody
+            {
+                Position = at, Rotation = new Vec2(1f, 0f), Velocity = new Vec2(w.Config.Combat.Grab.ThrowSpeed, 0f), LastToucher = holder,
+                SleepTicks = w.Config.Combat.Props.SleepTicks, HitCooldown0 = 2, HitCooldown1 = 2,
+            };
+            TerrainDestruction.Sync(s, w.Arena);
+        }
+
+        static InputFrame AimIn(InputButtons buttons, int aim) => new InputFrame(0, 0, buttons, AimDirections.Encode(aim));
+
+        static void StepAs(SimWorld w, int index, InputFrame input)
+        {
+            if (index == 0) w.Step(input, default);
+            else w.Step(default, input);
+        }
+
+        /// <summary>선수 index가 든 조각 수(손에 든 것과 당기는 것).</summary>
+        static int HeldCount(SimWorld w, int index)
+        {
+            int n = 0;
+            for (int i = 0; i < TerrainState.FragmentCapacity; i++)
+            {
+                var f = w.State.Terrain.GetFragment(i);
+                if (FragmentMode.InHand(f.Mode) && f.Holder == index) n++;
+            }
+            return n;
+        }
+
+        /// <summary>선수 index가 조준 aim으로 좌클릭을 한 틱 눌렀다 떼고, 잡기 판정이 끝날 때까지 진행한다. 그동안 싹쓸이 사건 수.</summary>
+        static int GrabOnce(SimWorld w, int index, int aim)
+        {
+            int sweeps = 0;
+            StepAs(w, index, AimIn(InputButtons.Grab, aim));
+            sweeps += Count(w, SimEventType.SweepGrab, index);
+            for (int guard = 0; guard < 60; guard++)
+            {
+                StepAs(w, index, AimIn(InputButtons.None, aim));
+                sweeps += Count(w, SimEventType.SweepGrab, index);
+                var a = w.State.GetFighter(index).Action;
+                if (a != ActionState.Grab && a != ActionState.GripReady) break;
+            }
+            return sweeps;
+        }
+
+        struct Release
+        {
+            public int Throws, ShardHitsOnOther;
+            public bool OtherThrown;
+            /// <summary>던진 조각이 던진 사람 출발 위치에서 조준(오른쪽)으로 가장 멀리 간 거리.</summary>
+            public float ShotTravel;
+        }
+
+        /// <summary>선수 index가 조준 aim으로 새로 눌러 든 것을 모두 던지고 ticks틱 진행한다.</summary>
+        static Release ThrowAll(SimWorld w, int index, int aim, int ticks)
+        {
+            var r = new Release();
+            float from = w.State.GetFighter(index).Position.X;
+            for (int i = 0; i < ticks; i++)
+            {
+                StepAs(w, index, AimIn(i == 0 ? InputButtons.Grab : InputButtons.None, aim));
+                for (int k = 0; k < TerrainState.FragmentCapacity && k < w.Arena.FragmentBodyCount; k++)
+                    if (w.State.Terrain.GetFragment(k).Mode == FragmentMode.Shot)
+                        r.ShotTravel = SimMath.Max(r.ShotTravel, PropState.At(w.State.Props, w.Arena.FragmentBody(k)).Position.X - from);
+                r.Throws += Count(w, SimEventType.FragmentThrow, index);
+                r.ShardHitsOnOther += Count(w, SimEventType.FragmentHit, 1 - index);
+                r.OtherThrown |= w.State.GetFighter(1 - index).Action == ActionState.Thrown;
+            }
+            return r;
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void SweepGrab_GrabsOpponentBehindAndShardsInRadius_ThenThrowsAllAtOnce(int stacks)
+        {
+            var config = WideSweep(PowerConfig());
+            var p = config.Combat.PowerCards;
+            float h = config.HalfBody;
+            // 상대는 등 뒤(조준 반대쪽) 몸 가장자리에서 1.5, 조각 둘은 조준 쪽 바닥에 가장자리에서 1.0(1장 반경 안)·3.0(2장 반경 안). 잡기 자세에서 몸이 0.4쯤 나간다.
+            var w = World(config, WallArena(config, wall: false), -6f, -6f - 2f * h - 1.5f);
+            w.State.Fighter0.Augments = Cards(CardCollectionRules.SweepGrab, stacks);
+            for (int i = 0; i < 5; i++) w.Step(default, default);
+            PutLoose(w, 0, new Vec2(-6f + h + 1.0f, Floor + LooseHalf));
+            PutLoose(w, 1, new Vec2(-6f + h + 3.0f, Floor + LooseHalf));
+            int hp = w.State.Fighter1.Health;
+            int sweeps = GrabOnce(w, 0, 0);
+            Assert.AreEqual(stacks > 0 ? 1 : 0, sweeps, "잡기 판정에서 한 번 끌어옴");
+            Assert.AreEqual(stacks > 0, w.State.Fighter1.Action == ActionState.Held, "등 뒤 상대도 반경 안이면 잡음");
+            if (stacks == 0)
+            {
+                Assert.LessOrEqual(HeldCount(w, 0), 1, "카드 없으면 예전처럼 하나만");
+                return;
+            }
+            Assert.AreEqual(ActionState.Holding, w.State.Fighter0.Action);
+            Assert.AreEqual(stacks, HeldCount(w, 0), "1장 반경 2·2장 반경 3 안의 조각을 모두 듦");
+            Assert.AreEqual(hp, w.State.Fighter1.Health, "잡기만으로는 피해 없음");
+            w.Step(AimIn(InputButtons.None, 0), default);
+            if (stacks == 2)
+                Assert.AreNotEqual(w.State.Terrain.GetFragment(0).TargetAim, w.State.Terrain.GetFragment(1).TargetAim, "여럿은 몸 둘레에 벌려 듦");
+            Assert.AreEqual(Augments.SweepRadius(Cards(CardCollectionRules.SweepGrab, stacks), config), stacks == 2 ? p.SweepRadius2 : p.SweepRadius1);
+
+            // 새 좌클릭 한 번에 상대와 조각을 모두 던진다. 함께 던진 조각은 그 상대를 맞히지 않는다.
+            var r = ThrowAll(w, 0, 0, 40);
+            Assert.IsTrue(r.OtherThrown, "들고 있던 상대도 같은 눌림으로 던짐");
+            Assert.AreEqual(stacks, r.Throws, "든 조각을 모두 던짐");
+            Assert.Greater(r.ShotTravel, 4f, "함께 던진 조각끼리 손에서 부딪혀 끝나지 않고 날아감");
+            Assert.AreEqual(0, r.ShardHitsOnOther, "함께 던진 상대는 그 조각에 맞지 않음");
+            Assert.AreEqual(0, HeldCount(w, 0));
+        }
+
+        /// <summary>
+        /// 2026-12-08 사용자 결정 "판정도 벽에 막히게": 반경 안이어도 몸 중심에서 대상까지 지형이 막으면 끌어오지 않는다.
+        /// 표시(FighterCombat.SweepReach)도 같은 지형 교차로 벽 앞까지만 닿는다.
+        /// </summary>
+        [Test]
+        public void SweepGrab_WallBlocksReach_OnlyThingsInSightAreSwept()
+        {
+            var config = WideSweep(PowerConfig());
+            float h = config.HalfBody;
+            // 2장(반경 3). 오른쪽 벽은 몸 가장자리에서 1.2~1.5, 왼쪽 벽은 −1.2~−1.5(바닥부터 높이 3).
+            // 조각 A는 오른쪽 벽 앞(가장자리 0.8), 조각 B는 오른쪽 벽 뒤(1.9), 상대는 왼쪽 벽 뒤(가장자리 1.6).
+            const float x = -6f;
+            var arena = Arena(config,
+                new ArenaBox(TerrainKind.Solid, x + h + 1.2f, Floor, x + h + 1.5f, Floor + 3f),
+                new ArenaBox(TerrainKind.Solid, x - h - 1.5f, Floor, x - h - 1.2f, Floor + 3f));
+            var w = World(config, arena, x, x - 2f * h - 1.6f);
+            w.State.Fighter0.Augments = Cards(CardCollectionRules.SweepGrab, 2);
+            for (int i = 0; i < 5; i++) w.Step(default, default);
+            PutLoose(w, 0, new Vec2(x + h + 0.8f, Floor + LooseHalf));
+            PutLoose(w, 1, new Vec2(x + h + 1.9f, Floor + LooseHalf));
+            Assert.AreEqual(1, GrabOnce(w, 0, 0), "잡기 판정에서 한 번 끌어옴");
+            Assert.AreNotEqual(ActionState.Held, w.State.Fighter1.Action, "벽 뒤 상대는 반경 안이어도 잡지 않음");
+            Assert.AreEqual(1, HeldCount(w, 0), "벽 앞 조각만 듦");
+            Assert.AreEqual(FragmentMode.Loose, w.State.Terrain.GetFragment(1).Mode, "벽 뒤 조각은 그대로");
+
+            // 표시와 판정이 같은 지형 교차: 오른쪽으로는 벽 앞까지, 위로는 반경 끝까지 닿는다.
+            var at = w.State.Fighter0.Position;
+            float full = h + config.Combat.PowerCards.SweepRadius2;
+            float right = FighterCombat.SweepReach(at, new Vec2(1f, 0f), full, w.Arena);
+            Assert.AreEqual(x + h + 1.2f - at.X, right, 1e-3f, "벽 면에서 멈춤");
+            Assert.AreEqual(full, FighterCombat.SweepReach(at, new Vec2(0f, 1f), full, w.Arena), 1e-5f, "막힘이 없으면 반경 끝까지");
+        }
+
+        /// <summary>
+        /// 2026-12-08 사용자 요청 "360도 메리트가 너무 강하다, 원래 잡기 거리나 살짝 큰 범위로": 1장은 Main 잡기 상자가 앞으로 닿는
+        /// 거리(몸 가장자리에서 BoxOffset + BoxWidth/2 − 몸 반 크기 = 0.68), 2장은 그보다 조금 큰 1.0. 예전 반경 안이던 가장자리 1.5의 등 뒤 상대는 더 잡지 않는다.
+        /// </summary>
+        [Test]
+        public void SweepGrab_DefaultRadius_IsAboutGrabReach_AndNoLongerReachesFarBehind()
+        {
+            var config = PowerConfig();
+            var p = config.Combat.PowerCards;
+            ref readonly var g = ref config.Combat.Grab;
+            float h = config.HalfBody;
+            Assert.AreEqual(g.BoxOffset + g.BoxWidth * .5f - h, p.SweepRadius1, 1e-4f, "1장 = 원래 잡기 거리");
+            Assert.AreEqual(1f, p.SweepRadius2, 1e-4f, "2장 = 조금 큰 범위");
+
+            foreach (var (gap, caught) in new[] { (1.5f, false), (0.05f, true) })
+            {
+                var w = World(config, WallArena(config, wall: false), -6f, -6f - 2f * h - gap);
+                w.State.Fighter0.Augments = Cards(CardCollectionRules.SweepGrab, 2);
+                for (int i = 0; i < 5; i++) w.Step(default, default);
+                Assert.AreEqual(1, GrabOnce(w, 0, 0), "잡기 판정에서 한 번");
+                Assert.AreEqual(caught, w.State.Fighter1.Action == ActionState.Held, $"등 뒤 가장자리 {gap}");
+            }
+        }
+
+        [Test]
+        public void SweepGrab_WhiffStillSweeps_OnlyOnceAtJudgeTick_AndOldConfigsDoNothing()
+        {
+            var config = PowerConfig();
+            var w = World(config, WallArena(config, wall: false), -6f, 10f);
+            w.State.Fighter0.Augments = Cards(CardCollectionRules.SweepGrab, 1);
+            for (int i = 0; i < 5; i++) w.Step(default, default);
+            Assert.AreEqual(1, GrabOnce(w, 0, 0), "잡은 것이 없어도 잡기 판정 첫 틱에 한 번(연출 사건)");
+            Assert.AreNotEqual(ActionState.Holding, w.State.Fighter0.Action, "잡은 것 없음(헛잡기 규칙은 그대로)");
+            Assert.AreEqual(0, HeldCount(w, 0));
+
+            var two = Held(CardCollectionRules.SweepGrab, CardCollectionRules.SweepGrab, CardCollectionRules.LungeGrab, CardCollectionRules.LungeGrab);
+            foreach (var old in new[] { PowerConfig(power: false), PowerConfig(cursorCarry: false) })
+            {
+                Assert.IsFalse(Augments.HoldsMany(two, old), "다중 들기 없음");
+                Assert.AreEqual(0f, Augments.SweepRadius(two, old));
+                Assert.IsFalse(Augments.LungeCaptures(two, old));
+                Assert.AreEqual(0, Augments.LungeHitSlotOwner(two, old));
+                Assert.AreEqual(1f, Augments.LungeLaunchScale(two, old));
+            }
+            // 그 전 설정: 등 뒤 상대를 잡지 않는다.
+            var off = PowerConfig(power: false);
+            float h = off.HalfBody;
+            var w2 = World(off, WallArena(off, wall: false), -6f, -6f - 2f * h - 1.5f);
+            w2.State.Fighter0.Augments = two;
+            for (int i = 0; i < 5; i++) w2.Step(default, default);
+            Assert.AreEqual(0, GrabOnce(w2, 0, 0));
+            Assert.AreNotEqual(ActionState.Held, w2.State.Fighter1.Action);
+        }
+
+        struct Dash
+        {
+            public float LaunchSpeed, Reach;
+            public bool Captured, HeldAfter;
+            public int HpLoss, Shards, Hits;
+        }
+
+        /// <summary>
+        /// 선수 0이 1단 박치기(오른쪽)를 한다. 앞에 조각 하나(몸 가장자리에서 0.6)와 상대(가장자리 사이 1.5).
+        /// 박치기가 끝날 때까지의 출발 속도, 상대를 포획했는지, 끝난 뒤 들기 상태인지, 상대 체력 감소, 든 조각 수.
+        /// </summary>
+        static Dash LungeInto(int stacks, bool opponentAhead = true)
+        {
+            var config = PowerConfig();
+            float h = config.HalfBody;
+            var w = World(config, WallArena(config, wall: false), -8f, opponentAhead ? -8f + 2f * h + 1.5f : 12f);
+            w.State.Fighter0.Augments = Cards(CardCollectionRules.LungeGrab, stacks);
+            for (int i = 0; i < 5; i++) w.Step(default, default);
+            PutLoose(w, 0, new Vec2(-8f + h + 0.6f, Floor + LooseHalf));
+            int hp = w.State.Fighter1.Health;
+            var d = new Dash();
+            for (int i = 0; i < 20; i++) w.Step(AimIn(InputButtons.Charge, 0), default);
+            float start = w.State.Fighter0.Position.X;
+            w.Step(AimIn(InputButtons.None, 0), default);
+            Assert.AreEqual(ActionState.Lunge, w.State.Fighter0.Action);
+            for (int e = 0; e < w.Events.Count; e++)
+                if (w.Events[e].Type == SimEventType.LungeStart) d.LaunchSpeed = w.Events[e].Strength;
+            for (int i = 0; i < 60 && w.State.Fighter0.Action == ActionState.Lunge; i++)
+            {
+                w.Step(AimIn(InputButtons.None, 0), default);
+                d.Captured |= w.State.Fighter1.Action == ActionState.Held;
+                d.Hits += Count(w, SimEventType.Hit, 1);
+            }
+            d.Reach = w.State.Fighter0.Position.X - start;
+            w.Step(AimIn(InputButtons.None, 0), default);
+            d.HeldAfter = w.State.Fighter0.Action == ActionState.Holding && w.State.Fighter1.Action == ActionState.Held;
+            d.HpLoss = hp - w.State.Fighter1.Health;
+            d.Shards = HeldCount(w, 0);
+            if (d.HeldAfter)
+            {
+                // 박치기가 끝난 뒤 새 좌클릭으로 모두 던진다.
+                var r = ThrowAll(w, 0, 0, 40);
+                Assert.IsTrue(r.OtherThrown);
+                Assert.AreEqual(d.Shards, r.Throws);
+                Assert.AreEqual(0, r.ShardHitsOnOther, "함께 던진 상대는 그 조각에 맞지 않음");
+            }
+            return d;
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void LungeGrab_CapturesOpponentAndShardsOnPath_NoDamage_HoldsAfter(int stacks)
+        {
+            var p = PowerCardParams.Default;
+            var d = LungeInto(stacks);
+            TestContext.WriteLine($"stacks {stacks} speed {d.LaunchSpeed} captured {d.Captured} heldAfter {d.HeldAfter} loss {d.HpLoss} shards {d.Shards} hits {d.Hits}");
+            if (stacks == 0)
+            {
+                Assert.IsFalse(d.Captured, "카드 없으면 박치기는 예전처럼 부딪힘");
+                Assert.AreEqual(0, d.Shards);
+                return;
+            }
+            Assert.IsTrue(d.Captured, "경로의 상대를 붙잡음");
+            Assert.IsTrue(d.HeldAfter, "박치기가 끝나면 든 채로 들기 상태");
+            Assert.AreEqual(0, d.HpLoss, "직접 피해 없음");
+            Assert.AreEqual(0, d.Hits, "박치기 명중 없음(포획이 그 자리를 차지)");
+            Assert.AreEqual(1, d.Shards, "경로의 조각도 듦");
+            var one = LungeInto(1, opponentAhead: false);
+            var two = LungeInto(2, opponentAhead: false);
+            Assert.AreEqual(one.LaunchSpeed * p.LungeGrabSpeed2, two.LaunchSpeed, 1e-3f, "2장은 출발 속도 1.2배");
+            Assert.AreEqual(one.LaunchSpeed, LungeInto(0, opponentAhead: false).LaunchSpeed, 1e-3f, "1장은 출발 속도 그대로");
+            Assert.Greater(two.Reach, one.Reach, "2장은 더 멀리");
+        }
+
+        [Test]
+        public void Rule09_LungeHitSlot_CaptureTakesThePlace_SweepJoinsAtLaunch_NoDoubleGrab()
+        {
+            var config = WideSweep(PowerConfig());
+            float h = config.HalfBody;
+            Assert.AreEqual(CardCollectionRules.LungeGrab, Augments.LungeHitSlotOwner(Cards(CardCollectionRules.LungeGrab, 1), config), "자리를 돌진 잡기가 차지");
+            Assert.AreEqual(0, Augments.LungeHitSlotOwner(Cards(CardCollectionRules.SweepGrab, 2), config), "자리를 쓰지 않는 카드는 자리 주인이 아님");
+
+            // 돌진 잡기 + 싹쓸이: 박치기 출발이 "잡기 판정"이라 출발할 때 등 뒤 반경 안의 상대와 조각도 끌어온다. 잡기는 한 번만.
+            var w = World(config, WallArena(config, wall: false), -6f, -6f - 2f * h - 1.5f);
+            w.State.Fighter0.Augments = Held(CardCollectionRules.LungeGrab, CardCollectionRules.SweepGrab);
+            for (int i = 0; i < 5; i++) w.Step(default, default);
+            PutLoose(w, 0, new Vec2(-6f - h - 1.0f, Floor + LooseHalf));
+            for (int i = 0; i < 20; i++) w.Step(AimIn(InputButtons.Charge, 0), default);
+            int grabs = 0, sweeps = 0, hits = 0;
+            for (int i = 0; i < 60; i++)
+            {
+                w.Step(AimIn(InputButtons.None, 0), default);
+                grabs += Count(w, SimEventType.Grab, 1);
+                sweeps += Count(w, SimEventType.SweepGrab, 0);
+                hits += Count(w, SimEventType.Hit, 1);
+                if (w.State.Fighter0.Action != ActionState.Lunge && i > 0) break;
+            }
+            Assert.AreEqual(1, sweeps, "출발할 때 한 번 끌어옴");
+            Assert.AreEqual(1, grabs, "상대 포획은 한 번");
+            Assert.AreEqual(0, hits);
+            Assert.AreEqual(ActionState.Held, w.State.Fighter1.Action);
+            Assert.AreEqual(1, HeldCount(w, 0), "등 뒤 반경 안 조각도 듦");
+        }
+
+        [Test]
+        public void Rule13_MultiHold_HitOrKnockout_ReleasesEverything()
+        {
+            var config = WideSweep(PowerConfig());
+            float h = config.HalfBody;
+
+            // 피격: 든 조각을 모두 떨어뜨리고 상대도 풀려난다.
+            var w = World(config, WallArena(config, wall: false), -6f, -6f - 2f * h - 1.5f);
+            w.State.Fighter0.Augments = Cards(CardCollectionRules.SweepGrab, 2);
+            for (int i = 0; i < 5; i++) w.Step(default, default);
+            PutLoose(w, 1, new Vec2(-6f + h + 1.0f, Floor + LooseHalf));
+            PutLoose(w, 2, new Vec2(-6f + h + 2.0f, Floor + LooseHalf));
+            GrabOnce(w, 0, 0);
+            Assert.AreEqual(2, HeldCount(w, 0));
+            Assert.AreEqual(ActionState.Held, w.State.Fighter1.Action);
+            // 상대가 아닌 쪽(던져진 조각)에 맞는다(잡힌 상대는 칠 수 없다).
+            PlaceShotAt(w, 0, w.State.Fighter0.Position - new Vec2(1.2f, 0f), 1);
+            bool hit = false;
+            for (int i = 0; i < 10 && !hit; i++)
+            {
+                w.Step(default, default);
+                hit = Count(w, SimEventType.FragmentHit, 0) > 0;
+            }
+            Assert.IsTrue(hit, "던진 조각에 맞음");
+            w.Step(default, default);
+            Assert.AreEqual(0, HeldCount(w, 0), "맞으면 든 조각을 모두 떨어뜨림");
+            Assert.AreNotEqual(ActionState.Held, w.State.Fighter1.Action, "잡혀 있던 상대도 풀려남");
+
+            // KO: 쓰러진 선수가 든 상대·조각을 모두 놓는다.
+            var k = World(config, WallArena(config, wall: false), -6f, -6f - 2f * h - 1.5f);
+            k.State.Fighter0.Augments = Cards(CardCollectionRules.SweepGrab, 2);
+            for (int i = 0; i < 5; i++) k.Step(default, default);
+            PutLoose(k, 1, new Vec2(-6f + h + 1.0f, Floor + LooseHalf));
+            GrabOnce(k, 0, 0);
+            Assert.AreEqual(1, HeldCount(k, 0));
+            k.State.Fighter0.Health = 0;
+            k.Step(default, default);
+            Assert.AreEqual(MatchPhase.KO, k.State.Match.Phase);
+            Assert.AreEqual(0, HeldCount(k, 0), "KO면 든 조각을 놓음");
+            Assert.AreEqual(FragmentMode.Loose, k.State.Terrain.GetFragment(1).Mode);
+            Assert.AreNotEqual(ActionState.Held, k.State.Fighter1.Action, "KO면 잡힌 상대를 놓음");
+
+            // 라운드 끝: 새 라운드는 조각과 선수를 처음부터 만든다(든 것이 남지 않음).
+            int round = k.State.Match.Round;
+            for (int i = 0; i < 3000 && !(k.State.Match.Round != round && k.State.Match.Phase == MatchPhase.Fighting); i++)
+                k.Step(default, default);
+            if (k.State.Match.Round != round)
+            {
+                Assert.AreEqual(0, HeldCount(k, 0) + HeldCount(k, 1), "새 라운드에 든 조각 없음");
+                Assert.AreNotEqual(ActionState.Held, k.State.Fighter1.Action);
+                Assert.AreNotEqual(ActionState.Holding, k.State.Fighter0.Action);
+            }
+            else
+                TestContext.WriteLine($"새 라운드까지 진행하지 못함(단계 {k.State.Match.Phase}): 라운드 시작 초기화는 TerrainDestruction.Init이 맡는다");
+        }
+
+        [Test]
+        public void Rule01_MinedByOne_SweptAndThrownByTheOther_BlastBelongsToThrower()
+        {
+            // A(선수 0)가 채굴로 만든 조각을 B(선수 1)가 싹쓸이로 들어 유성화로 던지면 폭발은 B 것이다(대상과 주인, 규칙 1).
+            var config = WideSweep(PowerConfig());
+            float h = config.HalfBody;
+            var arena = WallArena(config);
+            var w = World(config, arena, -10f, -12f);
+            w.State.Fighter0.Augments = Cards(CardCollectionRules.ShardMining, 1);
+            w.State.Fighter1.Augments = Held(CardCollectionRules.SweepGrab, CardCollectionRules.Meteor);
+            Assert.AreEqual(1, MineInto(w), "A가 조각 하나를 캠");
+            int slot = -1;
+            for (int i = 0; i < TerrainState.FragmentCapacity; i++)
+                if (w.State.Terrain.GetFragment(i).Mode == FragmentMode.Loose) slot = i;
+            Assert.GreaterOrEqual(slot, 0);
+            var shard = PropState.At(w.State.Props, arena.FragmentBody(slot)).Position;
+            ref var a = ref w.State.Fighter0;
+            a.Position = new Vec2(-12f, Floor + h);
+            a.Velocity = Vec2.Zero;
+            a.RestartAction(ActionState.Airborne);
+            ref var b = ref w.State.Fighter1;
+            b.Position = new Vec2(shard.X - h - 1.0f, Floor + h);
+            b.Velocity = Vec2.Zero;
+            b.RestartAction(ActionState.Airborne);
+            for (int i = 0; i < 10; i++) w.Step(default, default);
+            int hp = w.State.Fighter0.Health;
+            GrabOnce(w, 1, 0);
+            Assert.AreEqual(1, HeldCount(w, 1), "B가 A의 조각을 듦");
+            int blastsB = 0, blastsA = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                StepAs(w, 1, AimIn(i == 0 ? InputButtons.Grab : InputButtons.None, 0));
+                for (int e = 0; e < w.Events.RuleCount; e++)
+                {
+                    var ev = w.Events.Rule(e);
+                    if (ev.Type != SimEventType.MeteorBlast) continue;
+                    if (ev.Fighter == 1) blastsB++; else blastsA++;
+                }
+            }
+            Assert.AreEqual(1, blastsB, "던진 B의 유성화로 벽에서 한 번 터짐");
+            Assert.AreEqual(0, blastsA, "캔 A의 것이 아님");
+            Assert.AreEqual(hp, w.State.Fighter0.Health, "멀리 있는 A는 맞지 않음");
+        }
+
+        [Test]
+        public void Rule07_LungeGrabMining_ShardsFromItsOwnBreakAreNotCaptured()
+        {
+            // 돌진 잡기의 3단 포획 돌진도 지형을 부수고 채굴이 반응한다(2026-12-08 사용자 결정). 그 박치기가 판 조각은 같은 박치기가 들지 않는다.
+            var config = PowerConfig();
+            var w = World(config, WallArena(config), -10f, -12f);
+            w.State.Fighter0.Augments = Held(CardCollectionRules.LungeGrab, CardCollectionRules.ShardMining);
+            Assert.AreEqual(1, MineInto(w), "포획 돌진도 채굴");
+            Assert.AreEqual(0, HeldCount(w, 0), "방금 판 조각은 들지 않음(연쇄 한 단계)");
+            Assert.AreEqual(1, Live(w.State.Terrain));
+        }
+
+        [Test]
+        public void Rule08_BundleShardsBlastSameTick_DamageOnce()
+        {
+            // 싹쓸이로 든 조각 셋이 유성화로 같은 틱에 같은 벽에서 터지면 피해는 한 번(같은 틱 겹침, 규칙 8).
+            // 칸 지형은 면이 고르지 않아 셋을 거의 같은 높이(0.05 간격)에 겹쳐 같은 칸 면에 닿게 한다.
+            var config = PowerConfig();
+            var p = config.Combat.PowerCards;
+            var w = World(config, WallArena(config), -12f, 1f);
+            w.State.Fighter0.Augments = Held(CardCollectionRules.SweepGrab, CardCollectionRules.Meteor);
+            w.Step(default, default);
+            int hp = w.State.Fighter1.Health;
+            for (int k = 0; k < 3; k++)
+                PlaceShotAt(w, k, new Vec2(-3f, Floor + 1.6f + k * 0.05f), 0);
+            int sameTick = 0, total = 0;
+            for (int i = 0; i < 20; i++)
+            {
+                int before = w.State.Fighter1.Health;
+                w.Step(default, default);
+                int blasts = Rules(w, SimEventType.MeteorBlast, 0);
+                total += blasts;
+                int loss = before - w.State.Fighter1.Health;
+                Assert.LessOrEqual(loss, p.MeteorDamage, "한 틱 폭발 피해는 한 번");
+                Assert.LessOrEqual(Count(w, SimEventType.Hit, 1), 1, "한 틱 명중(밀림)도 한 번");
+                if (blasts >= 2 && sameTick == 0)
+                {
+                    sameTick = blasts;
+                    Assert.AreEqual(p.MeteorDamage, loss, "같은 틱에 겹친 폭발: 피해 한 번");
+                }
+            }
+            Assert.AreEqual(3, total, "조각마다 터짐(발동 단위는 조각 하나)");
+            Assert.AreEqual(3, sameTick, "셋이 같은 틱에 터짐");
+            Assert.AreEqual(p.MeteorDamage, hp - w.State.Fighter1.Health, "피해는 한 번");
+        }
+
         // 묶음 결정론 ----------------------------------------------------------------------------------------
+
+        [Test]
+        public void StageFourCards_RollbackSevenFrames_StaysInSync()
+        {
+            var config = PowerConfig();
+            var arena = TerrainDestruction.PrepareArena(ArenaFiles.LoadByName(MatchRunner.BrawlArenaName), config);
+            var w = TestWorlds.Create(MatchPhase.Fighting, 23u, config, arena);
+            w.State.Fighter0.Augments = Held(CardCollectionRules.SweepGrab, CardCollectionRules.SweepGrab, CardCollectionRules.LungeGrab, CardCollectionRules.Meteor);
+            w.State.Fighter1.Augments = Held(CardCollectionRules.LungeGrab, CardCollectionRules.LungeGrab, CardCollectionRules.SweepGrab, CardCollectionRules.ShardMining);
+            PlaceShot(w, new Vec2(-14f, 2f), 1);
+            var sync = new SyncTest<SimWorld>(w, 7);
+            IInputSource p1 = new BrawlChaserBot(() => w, 0, 10), p2 = new BrawlBot(() => w, 1, 0xD44u);
+            int sweeps = 0, grabs = 0, pickups = 0, throws = 0;
+            for (int t = 0; t < 2400; t++)
+            {
+                sync.Advance(p1.Poll(t), p2.Poll(t));
+                sweeps += Count(w, SimEventType.SweepGrab, 0) + Count(w, SimEventType.SweepGrab, 1);
+                grabs += Count(w, SimEventType.Grab, 0) + Count(w, SimEventType.Grab, 1);
+                pickups += Count(w, SimEventType.FragmentPickup, 0) + Count(w, SimEventType.FragmentPickup, 1);
+                throws += Count(w, SimEventType.FragmentThrow, 0) + Count(w, SimEventType.FragmentThrow, 1);
+            }
+            TestContext.WriteLine($"sweep {sweeps} grab {grabs} pickup {pickups} throw {throws} phase {w.State.Match.Phase}");
+            Assert.Greater(grabs + sweeps, 0, "잡기가 일어남");
+            Assert.AreEqual(0, sync.MismatchCount, sync.FirstMismatch?.ToString());
+        }
 
         [Test]
         public void StageThreeCards_RollbackSevenFrames_StaysInSync()

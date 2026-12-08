@@ -108,6 +108,11 @@ namespace Knockbox.Simulation
         /// 연출은 이 사건만 보고 반경까지 퍼지는 고리를 그린다.
         /// </summary>
         MeteorBlast,
+        /// <summary>
+        /// 싹쓸이 잡기(2026-12-08 카드 4단계): 사건 "잡기 판정"에서 반경 안을 끌어옴(잡은 것이 없어도). Fighter는 잡는 선수, Position은 몸 중심,
+        /// Strength는 몸 중심에서 끌어오는 거리(몸 반 크기 + 반경). 연출 전용(판정은 이 사건을 읽지 않는다).
+        /// </summary>
+        SweepGrab,
     }
 
     /// <summary>

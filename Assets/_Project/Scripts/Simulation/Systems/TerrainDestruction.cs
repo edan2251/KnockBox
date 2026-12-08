@@ -425,8 +425,8 @@ namespace Knockbox.Simulation
                 return;
             ref readonly var d = ref config.Combat.Destruct;
             int held0 = HeldBy(s.Terrain, 0), held1 = HeldBy(s.Terrain, 1);
-            if (held0 >= 0) ThrowOrKeep(ref s, ref s.Fighter0, ref p0, held0, config, arena, events);
-            if (held1 >= 0) ThrowOrKeep(ref s, ref s.Fighter1, ref p1, held1, config, arena, events);
+            if (held0 >= 0) ThrowOrKeepAll(ref s, 0, ref p0, held0, config, arena, events);
+            if (held1 >= 0) ThrowOrKeepAll(ref s, 1, ref p1, held1, config, arena, events);
 
             // 같은 기준 잡기(Grip.SharedReach)는 누르는 순간 줍지 않는다: 잡기 판정 구간에 상대와 같은 기준으로 고른다(FindReach).
             // 헛잡기 후 손을 거두는 동안(GrabLockTicks)도 줍지 않는다.
@@ -467,9 +467,38 @@ namespace Knockbox.Simulation
                 reach.Fragment0 = BestReach(s, s.Fighter0, config, arena);
             if (!frozen1 && FighterCombat.IsGrabActive(s.Fighter1, config) && HeldBy(s.Terrain, 1) < 0)
                 reach.Fragment1 = BestReach(s, s.Fighter1, config, arena);
+            // 싹쓸이 잡기(2026-12-08 카드 4단계): 잡기 판정 첫 틱이면 반경 안의 줍기 조건 조각(놓임, 거의 멈춤)을 모두 후보로 둔다.
+            if (!frozen0 && FighterCombat.IsGrabActive(s.Fighter0, config))
+                reach.Sweep0 = SweepMask(s, s.Fighter0, FighterCombat.SweepNow(s.Fighter0, config), config, arena);
+            if (!frozen1 && FighterCombat.IsGrabActive(s.Fighter1, config))
+                reach.Sweep1 = SweepMask(s, s.Fighter1, FighterCombat.SweepNow(s.Fighter1, config), config, arena);
         }
 
-        /// <summary>상호작용 판정이 고른 파편을 줍는다(같은 기준 잡기). 손에 드는 방법은 누르는 순간 줍던 때와 같다.</summary>
+        /// <summary>몸 가장자리에서 sweep 안에 있는 줍기 조건 조각(놓임, 거의 멈춤)의 자리 비트. sweep이 0이면 0.</summary>
+        static int SweepMask(in SimState s, in FighterState f, float sweep, SimConfig config, ArenaDef arena)
+        {
+            if (sweep <= 0f)
+                return 0;
+            ref readonly var d = ref config.Combat.Destruct;
+            int mask = 0;
+            for (int i = 0; i < TerrainState.FragmentCapacity && i < arena.FragmentBodyCount; i++)
+            {
+                var frag = s.Terrain.GetFragment(i);
+                if (frag.Mode != FragmentMode.Loose)
+                    continue;
+                ref readonly var body = ref PropState.At(s.Props, arena.FragmentBody(i));
+                if (SimMath.Length(body.Velocity) >= d.SettleSpeed * 1.5f)
+                    continue;
+                if (FighterCombat.InSweep(f.Position, body.Position, FragmentRadius(frag), sweep, config, arena))
+                    mask |= 1 << i;
+            }
+            return mask;
+        }
+
+        /// <summary>
+        /// 상호작용 판정이 고른 파편을 줍는다(같은 기준 잡기). 손에 드는 방법은 누르는 순간 줍던 때와 같다.
+        /// 싹쓸이 잡기로 잡은 조각(Swept)은 자리 순서로 모두 든다. 둘이 싹쓸이로 같은 조각을 잡으면 가까운 쪽(같으면 틱 홀짝).
+        /// </summary>
         public static void PickUpReached(ref SimState s, in FragmentReach reach, SimConfig config, ArenaDef arena, SimEventBuffer events)
         {
             if (!Active(s, arena))
@@ -478,6 +507,29 @@ namespace Knockbox.Simulation
                 PickUp(ref s, ref s.Fighter0, 0, reach.Picked0, reach.Aim0, config, arena, events);
             if (reach.Picked1 >= 0)
                 PickUp(ref s, ref s.Fighter1, 1, reach.Picked1, reach.Aim1, config, arena, events);
+            int swept0 = reach.Swept0, swept1 = reach.Swept1;
+            if ((swept0 | swept1) == 0)
+                return;
+            int both = swept0 & swept1;
+            for (int i = 0; both != 0 && i < TerrainState.FragmentCapacity && i < arena.FragmentBodyCount; i++)
+            {
+                if ((both & (1 << i)) == 0)
+                    continue;
+                var center = PropState.At(s.Props, arena.FragmentBody(i)).Position;
+                if (FighterCombat.FirstIsCloser(s.Fighter0.Position, s.Fighter1.Position, center, s.Tick)) swept1 &= ~(1 << i);
+                else swept0 &= ~(1 << i);
+            }
+            PickUpMask(ref s, ref s.Fighter0, 0, swept0, reach.Aim0, config, arena, events);
+            PickUpMask(ref s, ref s.Fighter1, 1, swept1, reach.Aim1, config, arena, events);
+        }
+
+        static void PickUpMask(ref SimState s, ref FighterState f, int index, int mask, Vec2 aim, SimConfig config, ArenaDef arena, SimEventBuffer events)
+        {
+            for (int i = 0; mask != 0 && i < TerrainState.FragmentCapacity && i < arena.FragmentBodyCount; i++)
+            {
+                if ((mask & (1 << i)) != 0 && s.Terrain.GetFragment(i).Mode == FragmentMode.Loose)
+                    PickUp(ref s, ref f, index, i, aim, config, arena, events);
+            }
         }
 
         /// <summary>줍기 조건(Nearest와 같음: 놓인 조각, 거의 멈춤) 안에서 먼저 잡히는 조각. 같으면 앞 자리.</summary>
@@ -508,6 +560,64 @@ namespace Knockbox.Simulation
             float half = 0f;
             for (int i = 0; i < frag.VertexCount; i++) half = SimMath.Max(half, SimMath.Abs(frag.Vertex(i).X));
             return holder.Position + new Vec2(holder.Facing * (config.HalfBody + half * 0.9f), 0.28f);
+        }
+
+        /// <summary>
+        /// 든 조각 처리. 다중 들기(2026-12-08 카드 4단계, Augments.HoldsMany)면 든 것을 모두 한 번에 다룬다: 조준을 가운데로 번갈아 벌려 들고
+        /// (PowerCards.HoldSpreadSteps칸씩, 상대를 들고 있으면 상대가 가운데), 새 잡기 눌림 한 번에 모두 던진다(PowerCards.HoldThrowFanSteps칸 안의 부채꼴).
+        /// 들고 있던 상대도 같은 눌림으로 던져지고(들기 상태의 던지기 그대로), 함께 던진 조각은 그 상대를 맞히지 않는다(FighterState.BundleThrown).
+        /// 다중 들기가 아니면 첫 조각만 예전 그대로 다룬다.
+        /// </summary>
+        static void ThrowOrKeepAll(ref SimState s, int index, ref InputFrame input, int first, SimConfig config, ArenaDef arena, SimEventBuffer events)
+        {
+            ref var f = ref index == 0 ? ref s.Fighter0 : ref s.Fighter1;
+            if (!Augments.HoldsMany(f.Augments, config))
+            {
+                ThrowOrKeep(ref s, ref f, ref input, first, config, arena, events);
+                return;
+            }
+            ref var other = ref index == 0 ? ref s.Fighter1 : ref s.Fighter0;
+            ref readonly var p = ref config.Combat.PowerCards;
+            bool holding = f.Action == ActionState.Holding && other.Action == ActionState.Held;
+            // 들기 상태의 던지기 눌림은 BeginTick(들기)과 같은 조건이다. 그 눌림은 지우지 않고 BeginTick이 상대를 던지는 데 쓴다.
+            bool press = holding
+                ? f.HitstopTicks == 0 && !f.ThrowPending && ((InputFrame.Pressed(input.Buttons, f.PrevButtons) | f.PendingPresses) & InputButtons.Grab) != 0
+                : RequestsGrab(f, input);
+            int aim = input.HasAim ? AimDirections.Index(input.Aim) : FighterCombat.ClosestCarryAim(FighterCombat.AimOrMove(f, input));
+            int rank = holding ? 1 : 0;
+            bool thrown = false;
+            for (int i = 0; i < TerrainState.FragmentCapacity && i < arena.FragmentBodyCount; i++)
+            {
+                var frag = s.Terrain.GetFragment(i);
+                if (frag.Mode != FragmentMode.Held || frag.Holder != index || frag.CarryAim == 0 || !CanHold(f, config))
+                    continue;
+                frag.TargetAim = AimDirections.Encode(aim + Spread(rank, p.HoldSpreadSteps, AimDirections.Count / 2));
+                if (press)
+                {
+                    frag.TargetAim = AimDirections.Encode(aim + Spread(rank, 1, p.HoldThrowFanSteps));
+                    frag.Mode = FragmentMode.Windup;
+                    frag.Ticks = 0;
+                    thrown = true;
+                }
+                rank++;
+                s.Terrain.SetFragment(i, frag);
+            }
+            if (holding)
+            {
+                if (thrown)
+                    other.BundleThrown = 1;
+                return;
+            }
+            if (thrown)
+                Consume(ref f, ref input);
+            StripGrab(ref f, ref input);
+        }
+
+        /// <summary>순번 rank(0, 1, 2, …)가 조준에서 벌어지는 칸 수: 0, +step, −step, +2step, −2step, … (절댓값은 max까지).</summary>
+        internal static int Spread(int rank, int step, int max)
+        {
+            int k = (rank + 1) / 2;
+            return ((rank & 1) == 1 ? 1 : -1) * SimMath.Min(k * step, max);
         }
 
         static void ThrowOrKeep(ref SimState s, ref FighterState f, ref InputFrame input, int slot, SimConfig config, ArenaDef arena, SimEventBuffer events)
@@ -1686,7 +1796,128 @@ namespace Knockbox.Simulation
             ShatterScoreBodies(ref s, before1, 1, config, arena, events);
             SmashFragments(ref s, before0, s.Fighter0.Position, 0, config, arena, events);
             SmashFragments(ref s, before1, s.Fighter1.Position, 1, config, arena, events);
+            CaptureFragments(ref s, before0, before1, config, arena, events);
             StepFragments(ref s, config, arena, events);
+        }
+
+        /// <summary>
+        /// 돌진 잡기(2026-12-08 카드 4단계): 포획 돌진이 이번 틱 지나간 길(이동 전 → 이동 후 몸 중심, 몸 반 크기 + PowerCards.LungeGrabReach)에 닿은
+        /// 놓인·날아가는 조각을 모두 든다. 출발 틱에 싹쓸이 잡기가 있으면 반경 안의 줍기 조건 조각도 든다(사건 "잡기 판정").
+        /// 방금 생긴 조각(맞기 쉼 중, 예: 이번 박치기가 판 조각)은 들지 않는다(연쇄 한 단계, 카드 연결 규칙 7).
+        /// 둘이 같은 조각에 닿으면 가까운 쪽(같으면 틱 홀짝, 규칙 14). 이미 이번 틱에 다른 판정이 든 조각은 놓인 조각이 아니라 건너뛴다.
+        /// </summary>
+        static void CaptureFragments(ref SimState s, in FighterState before0, in FighterState before1, SimConfig config, ArenaDef arena, SimEventBuffer events)
+        {
+            if (arena.FragmentBodyCount == 0)
+                return;
+            int mask0 = CaptureMask(s, before0, s.Fighter0, 0, config, arena);
+            int mask1 = CaptureMask(s, before1, s.Fighter1, 1, config, arena);
+            if ((mask0 | mask1) == 0)
+                return;
+            int both = mask0 & mask1;
+            for (int i = 0; both != 0 && i < TerrainState.FragmentCapacity && i < arena.FragmentBodyCount; i++)
+            {
+                if ((both & (1 << i)) == 0)
+                    continue;
+                var center = PropState.At(s.Props, arena.FragmentBody(i)).Position;
+                if (FighterCombat.FirstIsCloser(s.Fighter0.Position, s.Fighter1.Position, center, s.Tick)) mask1 &= ~(1 << i);
+                else mask0 &= ~(1 << i);
+            }
+            CaptureMaskPickUp(ref s, ref s.Fighter0, 0, mask0, config, arena, events);
+            CaptureMaskPickUp(ref s, ref s.Fighter1, 1, mask1, config, arena, events);
+        }
+
+        static int CaptureMask(in SimState s, in FighterState before, in FighterState now, int index, SimConfig config, ArenaDef arena)
+        {
+            if (!(FighterCombat.CaptureLunge(before, config) || FighterCombat.CaptureLunge(now, config)) || !CanHold(now, config))
+                return 0;
+            ref readonly var d = ref config.Combat.Destruct;
+            float sweep = FighterCombat.CaptureLunge(now, config) ? FighterCombat.SweepNow(now, config) : 0f;
+            float reach = config.HalfBody + config.Combat.PowerCards.LungeGrabReach;
+            var from = before.Position;
+            var path = now.Position - from;
+            float pathSq = path.LengthSquared;
+            int mask = 0;
+            for (int i = 0; i < TerrainState.FragmentCapacity && i < arena.FragmentBodyCount; i++)
+            {
+                var frag = s.Terrain.GetFragment(i);
+                if (frag.Mode != FragmentMode.Loose && frag.Mode != FragmentMode.Flying)
+                    continue;
+                ref readonly var body = ref PropState.At(s.Props, arena.FragmentBody(i));
+                if (body.GetHitCooldown(index) > 0)
+                    continue;
+                float radius = FragmentRadius(frag);
+                if (sweep > 0f && frag.Mode == FragmentMode.Loose && SimMath.Length(body.Velocity) < d.SettleSpeed * 1.5f
+                    && FighterCombat.InSweep(now.Position, body.Position, radius, sweep, config, arena))
+                {
+                    mask |= 1 << i;
+                    continue;
+                }
+                float t = pathSq > 0f ? SimMath.Clamp(Vec2.Dot(body.Position - from, path) / pathSq, 0f, 1f) : 0f;
+                float limit = reach + radius;
+                if ((body.Position - (from + path * t)).LengthSquared <= limit * limit)
+                    mask |= 1 << i;
+            }
+            return mask;
+        }
+
+        static void CaptureMaskPickUp(ref SimState s, ref FighterState f, int index, int mask, SimConfig config, ArenaDef arena, SimEventBuffer events)
+        {
+            for (int i = 0; mask != 0 && i < TerrainState.FragmentCapacity && i < arena.FragmentBodyCount; i++)
+            {
+                if ((mask & (1 << i)) == 0)
+                    continue;
+                var center = PropState.At(s.Props, arena.FragmentBody(i)).Position;
+                var aim = SimMath.Normalize(center - f.Position);
+                if (aim.LengthSquared == 0f)
+                    aim = new Vec2(f.Facing, 0f);
+                PickUp(ref s, ref f, index, i, aim, config, arena, events);
+            }
+        }
+
+        /// <summary>
+        /// 쓰러진 선수가 든 것을 모두 놓는다(다중 들기, 카드 4단계, 카드 연결 규칙 13). 다중 들기가 아니면 예전처럼 아무것도 하지 않는다
+        /// (KO 단계는 선수 틱을 돌리지 않아 라운드가 끝날 때까지 든 채로 남았다).
+        /// </summary>
+        public static void ReleaseAllHeld(ref SimState s, int index, SimConfig config, ArenaDef arena, SimEventBuffer events)
+        {
+            var holder = s.GetFighter(index);
+            if (!Augments.HoldsMany(holder.Augments, config))
+                return;
+            ref var other = ref index == 0 ? ref s.Fighter1 : ref s.Fighter0;
+            if (other.Action == ActionState.Held && FighterCombat.HoldsOpponent(holder, config))
+            {
+                other.Velocity = Vec2.Zero;
+                other.RestartAction(ActionState.Airborne);
+                events.Add(new SimEvent(s.Tick, SimEventType.GrabRelease, 1 - index, other.Position, Vec2.Zero, 0f));
+            }
+            if (!Active(s, arena))
+                return;
+            for (int i = 0; i < TerrainState.FragmentCapacity && i < arena.FragmentBodyCount; i++)
+            {
+                var f = s.Terrain.GetFragment(i);
+                if (!FragmentMode.InHand(f.Mode) || f.Holder != index)
+                    continue;
+                Drop(ref s, i, ref f, holder, config, arena);
+                s.Terrain.SetFragment(i, f);
+            }
+        }
+
+        /// <summary>든 조각을 손 위치에서 떨어뜨린다(맞거나 잡히거나 박치기, 다중 들기의 KO).</summary>
+        static void Drop(ref SimState s, int slot, ref TerrainFragment f, in FighterState holder, SimConfig config, ArenaDef arena)
+        {
+            var at = HandPosition(holder, f, config);
+            var rotation = f.CarryAim != 0 ? AimDirections.Direction(AimDirections.Index(f.CarryAim)) : new Vec2(1f, 0f);
+            if (f.CarryAim == 0 && TerrainCollision.OverlapsSolid(at, 0.1f, arena))
+                at = holder.Position + new Vec2(0f, 0.28f);
+            f.Mode = FragmentMode.Loose;
+            f.Holder = -1;
+            f.Ticks = 0;
+            f.CarryAim = f.TargetAim = 0;
+            f.CarryPosition = default;
+            ref var b = ref PropState.Get(ref s.Props, arena.FragmentBody(slot));
+            Wake(ref b, at, rotation, holder.Velocity * 0.5f + new Vec2(0f, 3f), 0f, holder.Facing > 0 ? 0 : 1);
+            b.LastToucher = -1;
         }
 
         /// <summary>
@@ -1702,11 +1933,18 @@ namespace Knockbox.Simulation
         public static bool MinerLunge(in FighterState f, SimConfig config) =>
             f.Action == ActionState.Lunge && Augments.MiningStacks(f.Augments, config) > 0;
 
+        /// <summary>
+        /// 박치기가 조각을 부수지 않고 지나가는가: 파편 채굴(MinerLunge), 또는 돌진 잡기의 포획 돌진(2026-12-08 카드 4단계, 닿은 조각은 부수지 않고 든다).
+        /// PropInteraction도 이 박치기는 조각 몸과 닿지 않게 한다.
+        /// </summary>
+        public static bool PassesFragments(in FighterState f, SimConfig config) =>
+            MinerLunge(f, config) || FighterCombat.CaptureLunge(f, config);
+
         static void SmashFragments(ref SimState s, in FighterState before, Vec2 now, int index, SimConfig config, ArenaDef arena, SimEventBuffer events)
         {
             if (!Breaks(before) || arena.FragmentBodyCount == 0 || !Destroys(before, config))
                 return;
-            if (MinerLunge(before, config))
+            if (PassesFragments(before, config))
                 return;
             float half = config.HalfBody + 0.05f;
             bool smashed = false;
@@ -1802,21 +2040,10 @@ namespace Knockbox.Simulation
                 if (FragmentMode.InHand(f.Mode))
                 {
                     var holder = s.GetFighter(f.Holder);
-                    if (!CanHold(holder))
+                    if (!CanHold(holder, config))
                     {
                         // 맞거나 잡히거나 박치기하면 떨어뜨린다(당기던 조각도).
-                        var at = HandPosition(holder, f, config);
-                        var rotation = f.CarryAim != 0 ? AimDirections.Direction(AimDirections.Index(f.CarryAim)) : new Vec2(1f, 0f);
-                        if (f.CarryAim == 0 && TerrainCollision.OverlapsSolid(at, 0.1f, arena))
-                            at = holder.Position + new Vec2(0f, 0.28f);
-                        f.Mode = FragmentMode.Loose;
-                        f.Holder = -1;
-                        f.Ticks = 0;
-                        f.CarryAim = f.TargetAim = 0;
-                        f.CarryPosition = default;
-                        ref var b = ref PropState.Get(ref s.Props, arena.FragmentBody(i));
-                        Wake(ref b, at, rotation, holder.Velocity * 0.5f + new Vec2(0f, 3f), 0f, holder.Facing > 0 ? 0 : 1);
-                        b.LastToucher = -1;
+                        Drop(ref s, i, ref f, holder, config, arena);
                     }
                     else if (f.CarryAim != 0)
                     {
@@ -1921,9 +2148,11 @@ namespace Knockbox.Simulation
             int walls = hold ? PierceWallsOf(f.TargetAim) : 0;
             int lastPiece = hold ? PierceLastOf(f.TargetAim) : -1;
             int endBox = -1;
+            // 다중 들기(카드 4단계): 한 번에 던진 조각들은 손에서 겹친 채 출발하므로 같은 사람이 던진 조각끼리는 닿지 않는다(예전 설정은 그대로 닿음).
+            int sibling = own && Augments.HoldsMany(s.GetFighter(holder).Augments, config) ? holder : -1;
             // 깨어난 몸은 이미 이동이 끝났다. 겹친 면이 있을 때만 충돌 연출을 붙인다.
             if (end && f.Ticks <= d.ShotMaxTicks)
-                ShotSurface(s, arena, self, from, r, closedBoundary, out point, out normal, out endBox);
+                ShotSurface(s, arena, self, sibling, from, r, closedBoundary, out point, out normal, out endBox);
             for (int k = 1; k <= samples && !end; k++)
             {
                 at = from + step * ((float)k / samples);
@@ -1937,7 +2166,8 @@ namespace Knockbox.Simulation
                     endBox = -1;
                     break;
                 }
-                if (target >= 0 && target < 2)
+                // 다중 들기(카드 4단계): 함께 던진 상대(묶음 투척 중)는 같은 던지기의 조각에 맞지 않는다.
+                if (target >= 0 && target < 2 && !BundledWith(s.GetFighter(target)))
                 {
                     var p = s.GetFighter(target).Position;
                     float reach = config.HalfBody + r * 0.8f;
@@ -1948,7 +2178,7 @@ namespace Knockbox.Simulation
                         break;
                     }
                 }
-                end = ShotSurface(s, arena, self, at, r, closedBoundary, out point, out normal, out endBox);
+                end = ShotSurface(s, arena, self, sibling, at, r, closedBoundary, out point, out normal, out endBox);
                 // 지형에 닿음: 부술 수 있는 칸이면 관통은 판정 상자(반 크기 r)를 덮는 원 × 배율에 걸친 칸을 떼어 내고 계속 난다.
                 // 경계·구조물에 닿거나 더 뚫지 못하면 예전처럼 가루가 된다(유성은 그 자리에서 폭발).
                 if (!end || endBox < 0 || pierce <= 0f || !arena.IsPiece(endBox))
@@ -1962,7 +2192,7 @@ namespace Knockbox.Simulation
                         walls = SimMath.Min(walls + 1, MaxPierceWalls);
                         lastPiece = piece;
                     }
-                    end = ShotSurface(s, arena, self, at, r, closedBoundary, out point, out normal, out endBox);
+                    end = ShotSurface(s, arena, self, sibling, at, r, closedBoundary, out point, out normal, out endBox);
                 }
             }
             if (!end)
@@ -2013,7 +2243,8 @@ namespace Knockbox.Simulation
 
         // 첫 겹침의 순서와 판정 크기는 그대로 쓰고, 맞은 도형에서 돌가루가 시작할 면만 구한다.
         // box: 맞은 것이 지형이면 그 상자 번호, 경계·구조물·없음은 −1.
-        static bool ShotSurface(in SimState s, ArenaDef arena, int self, Vec2 at, float r, bool closedBoundary, out Vec2 point, out Vec2 normal, out int box)
+        // sibling: 이 선수가 던진 다른 조각은 지나간다(다중 들기 묶음, −1이면 없음).
+        static bool ShotSurface(in SimState s, ArenaDef arena, int self, int sibling, Vec2 at, float r, bool closedBoundary, out Vec2 point, out Vec2 normal, out int box)
         {
             box = TerrainCollision.FirstSolidOverlap(at, r, arena);
             if (box >= 0)
@@ -2041,8 +2272,11 @@ namespace Knockbox.Simulation
                     continue;
                 if (arena.IsFragmentBody(i))
                 {
-                    int mode = s.Terrain.GetFragment(i - arena.FragmentBody(0)).Mode;
+                    var other = s.Terrain.GetFragment(i - arena.FragmentBody(0));
+                    int mode = other.Mode;
                     if (mode == FragmentMode.None || FragmentMode.InHand(mode))
+                        continue;
+                    if (sibling >= 0 && mode == FragmentMode.Shot && other.Holder == sibling)
                         continue;
                 }
                 ref readonly var def = ref arena.GetProp(arena.DynamicProp(i));
@@ -2102,5 +2336,18 @@ namespace Knockbox.Simulation
 
         static bool CanHold(in FighterState f) =>
             f.HitstopTicks == 0 && (f.InMovementState || f.Action == ActionState.Charge);
+
+        /// <summary>
+        /// 든 조각을 계속 들 수 있는가. 다중 들기(2026-12-08 카드 4단계)는 상대를 든 동안·포획 돌진 중에도 들고, 히트스탑으로는 놓지 않는다
+        /// (맞거나 잡히면 상태가 바뀌어 놓는다). 다중 들기가 아니면 예전 그대로다.
+        /// </summary>
+        static bool CanHold(in FighterState f, SimConfig config) =>
+            Augments.HoldsMany(f.Augments, config)
+                ? f.InMovementState || f.Action == ActionState.Charge || f.Action == ActionState.Holding || FighterCombat.CaptureLunge(f, config)
+                : CanHold(f);
+
+        /// <summary>같은 던지기로 함께 날아가는 상대인가(들려 있거나 던져진 채 묶음 표시가 남음).</summary>
+        static bool BundledWith(in FighterState target) =>
+            target.BundleThrown != 0 && (target.Action == ActionState.Held || target.Action == ActionState.Thrown);
     }
 }

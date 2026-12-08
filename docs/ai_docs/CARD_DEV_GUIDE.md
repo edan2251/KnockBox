@@ -77,17 +77,17 @@
 | --- | --- | --- | --- |
 | 1·2 (끝) | 공통 기반, 거대화·파편 채굴·팽창 파편 | 카드 등록·상한·체력·비석 Ⅱ, 효과 3장 | 없음 |
 | 3 (끝) | 유성화(1006), 관통 투척(1007) | 투척물 확장 | 선수 `PierceWalls` 1바이트(정렬 빈자리), 파편은 던진 뒤 안 쓰는 `TargetAim` 재사용 |
-| 4 | 싹쓸이 잡기(1005), 돌진 잡기(1010) | 다중 들기 기반 위에 | 선수 "포획 돌진 중" 비트, 파편 묶음 표시 |
+| 4 (끝) | 싹쓸이 잡기(1005), 돌진 잡기(1010) | 다중 들기 기반 위에 | 선수 `BundleThrown` 1바이트(정렬 빈자리). "포획 돌진 중"은 저장하지 않고 행동(박치기)과 카드로 매번 판단 |
 | 5 | 투척 점멸(1009) | 모든 투척 경로가 끝난 뒤 | 선수 "점멸 대기" 1바이트 |
 
-3단계는 구현을 마쳤다. 현재 동작은 [현행 개발 명세](CURRENT_DEV_SPEC.md)가 원본이고, 아래 3-1·3-2는 계획 당시 기록이다(유성화는 "투척물 비행 끝"에 반응하도록 연결 규칙 6에 맞춰 바뀌었다).
+3·4단계는 구현을 마쳤다. 현재 동작은 [현행 개발 명세](CURRENT_DEV_SPEC.md)가 원본이고, 아래 3-1·3-2·4-0~4-2는 계획 당시 기록이다(유성화는 "투척물 비행 끝"에 반응하도록 연결 규칙 6에 맞춰 바뀌었다. 4단계에서 바뀐 점: 포획 돌진 표시를 저장하지 않음, 던질 때 부채꼴은 조준 ±1칸(5.6°), 헛잡기도 잡기 판정 사건은 남김(연출만), 같은 사람이 함께 던진 조각끼리는 닿지 않음).
 
 **3-1 유성화:** 던진 상대는 박힘이 성립하는 순간(`FighterCombat.TryThrowSlam` 호출부)에만 폭발 — 박힘 12 + 폭발 6, 박힘은 한 던지기에 한 번이라 폭발도 한 번. 파편은 지형에 닿은 자리에서 폭발(반경 안 상대 6), 상대 직격이면 8 + 6. 던진 사람 면역. 반경 안 일반 지형 칸을 부수고 부스러기만 남긴다. 같은 틱에 한 선수에게 겹친 폭발은 가장 큰 것 1회(박힘·직격은 따로 더함). 폭발 피해 `PowerCardParams.MeteorDamage`, 새 사건 `MeteorBlast`(연출은 이 사건만 그린다, 롤백 때 겹치지 않는지 확인). 시작값: 반경 1.5 / 2.2.
 
 **3-2 관통 투척:** 파편은 새로 만들지 않는다. 던진 사람(`TerrainFragment.Holder`)이 카드를 가졌으면 `StepShot`의 "지형에 닿으면 가루" 대신 그 자리 지형을 부수고 계속 난다(`Impact`가 몸 크기 대신 파편 반지름을 받게). 던져진 상대는 "한 비행에 파괴 기회 한 번"(`SpendLaunch`)을 이 비행만 풀고 벽마다 `PassThroughKeep`만큼 감속, 박힘 피해는 첫 번째만. 고정 경계·부서지지 않는 지형·최대 비행 시간에서 멈춘다. 2장은 통로 폭 ×1.5. 유성+관통(2026-12-08 피드백으로 바뀜): 벽마다 터지지 않고 비행이 끝나는 곳에서 한 번, 뚫은 벽(같은 지형 덩어리는 1) 수만큼 커진다.
 
 **4-0 다중 들기:** 여러 파편이 같은 `Holder`를 가리킨다(`HeldBy` 첫 하나 찾기 → 목록 처리). 상대를 잡은 채 파편도 든다. 던지기 한 번에 모두 던진다(파편은 조준 ±8° 부채꼴). 피격·KO·라운드 끝·잡기 풀기 때 모두 놓는다.
-**4-1 싹쓸이 잡기:** 잡기 판정 첫 틱에 반경(몸 가장자리 + 2.0 / 3.0) 안의 상대와 주인 없는 바닥 파편을 모두 잡는다. 헛잡기면 아무것도 끌려오지 않는다. 날아오는 파편·상대 손의 파편 제외.
+**4-1 싹쓸이 잡기:** 잡기 판정 첫 틱에 반경(몸 가장자리 + 2.0 / 3.0) 안의 상대와 주인 없는 바닥 파편을 모두 잡는다. 헛잡기면 아무것도 끌려오지 않는다. 날아오는 파편·상대 손의 파편 제외. 벽 너머(몸 중심 → 대상 선이 지형에 막힘)도 제외(2026-12-08 사용자 결정, 범위 표시도 벽에서 멈춤).
 **4-2 돌진 잡기:** 박치기 발사(`Launch`) 때 포획 돌진 표시. 첫 이동 구간부터 경로의 상대·주인 없는 파편을 잡는다. 직접 피해 0, 3단이면 지형은 부순다(채굴도 발동). 돌진이 끝나면 들고 있고 던지기 입력으로 던진다. 상대 잡기 자세로 받아낼 수 있다. 2장은 출발 속도 +20%. 싹쓸이와 함께면 시작 때 한 번 끌어오고 경로에서 새로 닿은 대상만 더한다.
 
 **5 투척 점멸:** 던질 때 점멸 대기(묶음당 1). 그 묶음의 첫 유효 충돌(지형·상대·구조물) 틱에 던진 사람을 충돌 지점 진입 쪽 빈자리로(빈자리 없으면 소모하고 제자리). 같은 틱 여러 충돌은 먼저 닿은 순, 동률이면 던진 상대 → 파편 슬롯순. 도착 뒤 속도 0, 6틱 행동 불가, 재잡기 보호 유지. 피격·잡힘·KO·새 투척이면 대기 해제. 연출: 던진 사람과 투척물을 잇는 옅은 선, 도착 섬광.
@@ -98,19 +98,19 @@
 
 | 규칙 | 검사 | 지금 | 예전 조합 장면 |
 | --- | --- | --- | --- |
-| 1 대상과 주인 | `Meteor_ThrowersCardsDecide_NotTheOtherPlayers` | 있음 | A가 채굴한 파편을 B가 던짐 → 생성 개수는 A, 투척 효과는 B(4단계 다중 들기 때 장면 추가) |
+| 1 대상과 주인 | `Meteor_ThrowersCardsDecide_NotTheOtherPlayers`, `Rule01_MinedByOne_SweptAndThrownByTheOther_BlastBelongsToThrower` | 있음 | A가 채굴한 파편을 B가 싹쓸이로 들어 던짐 → 생성 개수는 A, 폭발은 B |
 | 2 주는 쪽·받는 쪽 | `GiantPlusMeteor_SlamAndBlastEighteen`, `Meteor_SameTickBlasts_…_GiantPushedLess` | 있음 | 거대화+유성: 150에서 18, 밀림 감소 |
 | 3 카드 번호는 `Augments`에서만 | `Rule03_CardIdsAreReadOnlyInAugments`(소스 검사) | 있음 | — |
 | 5 쌓이는 값의 상한·하한 | `Rule05_StackingValuesHaveCaps_MeteorRadiusAndWalls` | 있음 | 새 누적 값이 생기면 그 상한을 더한다(팽창 크기는 Notion "정할 것") |
 | 6 순간 발동은 발동 단위당 1회, 같은 대상은 같은 규칙 | `Rule06_MeteorFiresOnceWhereFlightEnds_ThrownAndShardAlike` | 있음 | 유성+관통 벽 두 겹(비행 끝 1회) · 유성+관통+점멸(점멸은 첫 충돌, 유성은 비행 끝) · 점멸 여러 대상(묶음당 1회)은 5단계 때 |
-| 7 연쇄는 한 단계 | `Rule07_CardEffectsDoNotChain` | 있음 | 돌진 잡기+채굴(원인 "박치기"면 발동 — Notion "정할 것")은 4단계 때 |
-| 8 같은 틱 겹침 | `Rule08_SameTick_LargestBlastOnce_KnockbackOnce` | 있음 | 싹쓸이 파편 3개가 같은 벽에 동시에(유성) → 피해 1회는 4단계 때 |
-| 9 교체 자리 하나 | — | 돌진 잡기(4단계) 때 | 돌진 잡기+싹쓸이(중복 포획 없음) |
+| 7 연쇄는 한 단계 | `Rule07_CardEffectsDoNotChain`, `Rule07_LungeGrabMining_ShardsFromItsOwnBreakAreNotCaptured` | 있음 | 돌진 잡기+채굴: 3단 포획 돌진도 채굴(2026-12-08 사용자 결정), 그 돌진이 판 조각은 들지 않음 |
+| 8 같은 틱 겹침 | `Rule08_SameTick_LargestBlastOnce_KnockbackOnce`, `Rule08_BundleShardsBlastSameTick_DamageOnce` | 있음 | 싹쓸이 파편 3개가 같은 벽에 동시에(유성) → 피해 1회 |
+| 9 교체 자리 하나 | `Rule09_LungeHitSlot_CaptureTakesThePlace_SweepJoinsAtLaunch_NoDoubleGrab` | 있음 | 돌진 잡기+싹쓸이(출발 때 한 번 끌어옴, 중복 포획 없음) |
 | 10 휴면 | — | 휴면을 만드는 카드 때 | — |
 | 11 지속 효과 | — | 첫 지속 효과 카드 때 | — |
 | 12 누적 카운터 | — | 첫 카운터 카드 때 | — |
-| 13 생성물 한도 | `ShardMining_FullSlots_OldestRestingFragmentGivesWay` | 있음 | 다중 들기 중 피격·라운드 끝 → 모두 놓음(4단계 자체 검사) |
-| 14 처리 순서 | 묶음 결정론(`StageTwoCards_…`·`StageThreeCards_RollbackSevenFrames_StaysInSync`) | 부분 | 순서 표는 Notion 2층 "처리 단계" |
+| 13 생성물 한도 | `ShardMining_FullSlots_OldestRestingFragmentGivesWay`, `Rule13_MultiHold_HitOrKnockout_ReleasesEverything` | 있음 | 다중 들기 중 피격·KO·라운드 끝 → 모두 놓음 |
+| 14 처리 순서 | 묶음 결정론(`StageTwoCards_…`·`StageThreeCards_…`·`StageFourCards_RollbackSevenFrames_StaysInSync`) | 부분 | 순서 표는 Notion 2층 "처리 단계" |
 | 16 결정론·옛 기록 | `StateChecksumTests`, `…_OldConfigs_…`, 롤백 7프레임 | 있음 | — |
 
 규칙 4(효과는 저장하지 않음)와 15(연출은 사건만)는 코드 검토로 확인한다.

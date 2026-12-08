@@ -105,28 +105,8 @@ namespace Knockbox.Simulation
         internal static bool ClearLine(Vec2 start, Vec2 end, ArenaDef arena, in PropState props, int excludeBody=-1)
         {
             var delta = end - start;
-            for (int i = 0; i < arena.BoxCount; i++)
-            {
-                if (arena.IsRemoved(i)) continue; // 리워크 3단계: 없어진 파괴 칸.
-                ref readonly var box = ref arena.GetBox(i);
-                float t;
-                if (!box.IsPolygon) t = Projectiles.SegmentBox(start, delta, box.MinX, box.MinY, box.MaxX, box.MaxY);
-                else
-                {
-                    float enter = 0f, exit = 1f;
-                    var polygon = box.Polygon;
-                    for (int v = 0; v < polygon.Count; v++)
-                    {
-                        var n = polygon.Normal(v);
-                        float distance = Vec2.Dot(n, start - polygon.Point(v)), speed = Vec2.Dot(n, delta);
-                        if (SimMath.Abs(speed) < 1e-8f) { if (distance > 0f) { enter = 2f; break; } }
-                        else if (speed < 0f) enter = SimMath.Max(enter, -distance / speed);
-                        else exit = SimMath.Min(exit, -distance / speed);
-                    }
-                    t = enter <= exit ? enter : 2f;
-                }
-                if (t < 1f - TieEpsilon) return false;
-            }
+            // 어느 상자든 끝 전에 들어가면 막힘(가장 먼저 들어가는 비율로 같은 판단).
+            if (Projectiles.SegmentTerrain(start, delta, arena) < 1f - TieEpsilon) return false;
             for (int i = 0; i < props.Count; i++)
             {
                 ref readonly var def = ref arena.GetProp(arena.DynamicProp(i));
