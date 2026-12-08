@@ -81,6 +81,8 @@ namespace Knockbox.Tests.EditMode
             if (path == "Fighter0.LungeStage" || path == "Fighter1.LungeStage") return false;
             // 헛잡기 후 손을 거두는 남은 틱(2026-12-06)도 0이 아닐 때만 해시한다.
             if (path == "Fighter0.GrabLockTicks" || path == "Fighter1.GrabLockTicks") return false;
+            // 유성화 + 관통 투척의 뚫은 벽 수(2026-12-08)도 0이 아닐 때만 해시한다.
+            if (path == "Fighter0.PierceWalls" || path == "Fighter1.PierceWalls") return false;
             // 박힘 피해 방향(2026-12-03)도 0이 아닐 때만 해시한다.
             if (IsSlamDirection(path)) return false;
             // 모놀리스 개편(2026-12-05)의 다섯째 카드 칸·경기 시작 선택도 0이 아닐 때만 해시한다.
@@ -120,7 +122,8 @@ namespace Knockbox.Tests.EditMode
                 bool arriving = path == "Fighter0.Arriving" || path == "Fighter1.Arriving"
                     || path == "Fighter0.PendingThrowDamage" || path == "Fighter1.PendingThrowDamage"
                     || path == "Fighter0.LungeStage" || path == "Fighter1.LungeStage" || IsSlamDirection(path) || IsDraftLeaf(path)
-                    || path == "Fighter0.GrabLockTicks" || path == "Fighter1.GrabLockTicks";
+                    || path == "Fighter0.GrabLockTicks" || path == "Fighter1.GrabLockTicks"
+                    || path == "Fighter0.PierceWalls" || path == "Fighter1.PierceWalls";
                 if (!arriving && !StateLeafIsActive(path, graphEnabled))
                     continue;
                 count++;

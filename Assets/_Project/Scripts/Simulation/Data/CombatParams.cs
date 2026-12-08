@@ -366,6 +366,32 @@ namespace Knockbox.Simulation
         public int SwellStepTicks2;
         public float SwellStepScale;
         public int SwellStepDamage;
+        /// <summary>
+        /// 유성화(2026-12-08 카드 3단계): 던진 상대가 박히는 순간, 던진 파편이 지형에 닿거나 상대를 직접 맞힌 순간 그 자리에서 한 번 폭발한다.
+        /// 폭발 피해(체력, 박힘·직격 피해에 더함), 폭발 반경(1장·2장, 칸 단위), 반경 안 상대를 밀어내는 넉백(박힘·직격으로 이미 맞은 상대는 밀지 않음).
+        /// 반경 안 지형 칸은 부스러기로 부서진다. 던진 사람은 면역. 고정 피해 묶음(FixedDamageParams)에 두지 않은 이유: 그 묶음은 박힘 규칙 설정마다
+        /// 해시되므로 필드를 더하면 카드 전 기록의 설정 체크섬이 바뀐다. 이 묶음은 파워업 설정에서만 해시된다.
+        /// </summary>
+        public int MeteorDamage;
+        public float MeteorRadius1;
+        public float MeteorRadius2;
+        public float MeteorKnockback;
+        /// <summary>
+        /// 관통 투척(2026-12-08 카드 3단계): 던진 상대·파편이 지나는 길의 부술 수 있는 지형을 연달아 뚫는다. 통로 폭 배율(1장·2장).
+        /// 던져진 상대는 몸 통로(몸 반 크기) × 배율, 파편은 판정 반지름 × 배율에 걸친 칸을 떼어 낸다. 0은 효과 없음.
+        /// </summary>
+        public float PierceWidth1;
+        public float PierceWidth2;
+        /// <summary>
+        /// 유성화 폭발 키우기(2026-12-08 피드백, 카드 시너지): 관통 투척과 함께면 폭발을 비행이 끝나는 곳으로 미루고, 그때까지 뚫은 벽(지형 덩어리)마다
+        /// 반경 +MeteorWallRadius·피해 +MeteorWallDamage(최대 MeteorWallsMax개, 파편은 3개까지 센다). 팽창 파편과 함께면 팽창 단계마다 반경 +MeteorSwellRadius.
+        /// 합친 반경은 MeteorRadiusMax까지(Main 36×20 맵을 한 번에 날리지 않게). 모두 플레이테스트로 정할 시작값.
+        /// </summary>
+        public float MeteorWallRadius;
+        public int MeteorWallDamage;
+        public int MeteorWallsMax;
+        public float MeteorSwellRadius;
+        public float MeteorRadiusMax;
 
         public static PowerCardParams Default => new PowerCardParams
         {
@@ -389,6 +415,18 @@ namespace Knockbox.Simulation
             SwellStepTicks2 = 8,
             SwellStepScale = .5f,
             SwellStepDamage = 2,
+            // 카드 3단계(2026-12-08) 시작값: 폭발 피해 6은 Notion 결정, 반경 1.5/2.2·넉백 10은 플레이테스트로 정할 시작값.
+            MeteorDamage = 6,
+            MeteorRadius1 = 1.5f,
+            MeteorRadius2 = 2.2f,
+            MeteorKnockback = 10f,
+            PierceWidth1 = 1f,
+            PierceWidth2 = 1.5f,
+            MeteorWallRadius = .4f,
+            MeteorWallDamage = 1,
+            MeteorWallsMax = 3,
+            MeteorSwellRadius = .25f,
+            MeteorRadiusMax = 4f,
         };
 
         public readonly void Visit<T>(ref T v) where T : struct, IStateVisitor
@@ -411,6 +449,17 @@ namespace Knockbox.Simulation
             v.Value(nameof(SwellStepTicks2), SwellStepTicks2);
             v.Value(nameof(SwellStepScale), SwellStepScale);
             v.Value(nameof(SwellStepDamage), SwellStepDamage);
+            v.Value(nameof(MeteorDamage), MeteorDamage);
+            v.Value(nameof(MeteorRadius1), MeteorRadius1);
+            v.Value(nameof(MeteorRadius2), MeteorRadius2);
+            v.Value(nameof(MeteorKnockback), MeteorKnockback);
+            v.Value(nameof(PierceWidth1), PierceWidth1);
+            v.Value(nameof(PierceWidth2), PierceWidth2);
+            v.Value(nameof(MeteorWallRadius), MeteorWallRadius);
+            v.Value(nameof(MeteorWallDamage), MeteorWallDamage);
+            v.Value(nameof(MeteorWallsMax), MeteorWallsMax);
+            v.Value(nameof(MeteorSwellRadius), MeteorSwellRadius);
+            v.Value(nameof(MeteorRadiusMax), MeteorRadiusMax);
         }
     }
 

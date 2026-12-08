@@ -946,7 +946,7 @@ namespace Knockbox.Simulation
                 if (slamRule)
                 {
                     // 박힘 피해 규칙(2026-12-03): 던진 힘으로 박힌 첫 면에서만 한 번 피해. 튕긴 뒤·맞아 날아간 몸의 벽꽝은 연출·반동·경직만.
-                    SlamOnSurfaces(ref f, contacts, wall, floor, ceiling, config);
+                    SlamOnSurfaces(ref f, contacts, wall, floor, ceiling, config, index, tick, events);
                 }
                 else
                 {
@@ -975,15 +975,16 @@ namespace Knockbox.Simulation
         }
 
         /// <summary>박힘 피해 규칙: 이번 틱에 닿은 벽·바닥·천장 중 던진 방향 쪽이고 박힘 기준 이상인 첫 면에서 던지기 피해를 준다.</summary>
-        static int SlamOnSurfaces(ref FighterState f, in MoveContacts contacts, float wall, float floor, float ceiling, SimConfig config)
+        static int SlamOnSurfaces(ref FighterState f, in MoveContacts contacts, float wall, float floor, float ceiling, SimConfig config,
+            int index, int tick, SimEventBuffer events)
         {
             int damage = 0;
             if (contacts.HitWall != 0)
-                damage = FighterCombat.TryThrowSlam(ref f, new Vec2(-contacts.HitWall, 0f), wall, config);
+                damage = FighterCombat.TryThrowSlam(ref f, new Vec2(-contacts.HitWall, 0f), wall, config, index, tick, events);
             if (damage == 0 && contacts.Landed)
-                damage = FighterCombat.TryThrowSlam(ref f, new Vec2(0f, 1f), floor, config);
+                damage = FighterCombat.TryThrowSlam(ref f, new Vec2(0f, 1f), floor, config, index, tick, events);
             if (damage == 0 && contacts.HitCeiling)
-                damage = FighterCombat.TryThrowSlam(ref f, new Vec2(0f, -1f), ceiling, config);
+                damage = FighterCombat.TryThrowSlam(ref f, new Vec2(0f, -1f), ceiling, config, index, tick, events);
             return damage;
         }
 
@@ -1182,7 +1183,7 @@ namespace Knockbox.Simulation
             int slam = 0;
             if (config.Rules.ThrowSlamOnly)
             {
-                slam = FighterCombat.TryThrowSlam(ref f, normal, SimMath.Max(contacts.BoundarySpeedX, contacts.BoundarySpeedY), config);
+                slam = FighterCombat.TryThrowSlam(ref f, normal, SimMath.Max(contacts.BoundarySpeedX, contacts.BoundarySpeedY), config, index, tick, events);
                 FighterCombat.EndThrowSlam(ref f);
             }
             if (topOnly)

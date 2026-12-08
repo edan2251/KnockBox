@@ -97,6 +97,17 @@ namespace Knockbox.Simulation
         FragmentShatter,
         /// <summary>2026-11-26: 박치기·날아가는 몸이 떨어진 파편을 부숨(피해 없음, 부순 몸이 짧게 멈춤). Fighter는 부순 선수, Direction은 진행 방향, Strength는 넓이.</summary>
         FragmentSmash,
+        /// <summary>
+        /// 파워업 카드 경기(2026-12-08 카드 3단계): 던진 힘으로 면(지형·무거운 구조물)에 박힘(박힘 피해가 들어간 순간). Fighter는 박힌 선수,
+        /// Position은 그때 몸 위치, Direction은 면에서 몸 쪽 법선, Strength는 박힘 피해. 경계(장외)에 박힌 것은 알리지 않는다. 유성화 폭발이 이 사건을 읽는다.
+        /// </summary>
+        ThrowSlam,
+        /// <summary>
+        /// 유성화 폭발(2026-12-08 카드 3단계). Fighter는 던진(폭발을 일으킨) 선수, Position은 폭발 중심, Direction은 날던 방향,
+        /// SurfaceNormal은 맞은 면의 법선(상대 직격이면 0), Strength는 폭발 반경, Target은 박힘·직격으로 이미 맞은 상대(없으면 NoFighter).
+        /// 연출은 이 사건만 보고 반경까지 퍼지는 고리를 그린다.
+        /// </summary>
+        MeteorBlast,
     }
 
     /// <summary>
@@ -123,9 +134,14 @@ namespace Knockbox.Simulation
         public readonly bool IsStrongBoundaryHit => Type == SimEventType.BoundaryHit && (Strength > 0f || TopThrowImpact);
         /// <summary>연출 대상 구조물 번호. -1은 없음. 경기 상태·기록 입력 형식에는 포함하지 않는다.</summary>
         public int PropIndex;
+        /// <summary>사건이 이미 맞힌 상대(MeteorBlast). 없으면 NoFighter. 경기 상태·기록 입력 형식에는 포함하지 않는다.</summary>
+        public sbyte Target;
+        /// <summary>판정용 사건의 정수 값(MeteorBlast: 이 폭발의 체력 피해). 경기 상태·기록 입력 형식에는 포함하지 않는다.</summary>
+        public int Amount;
 
         public SimEvent(int tick, SimEventType type, int fighter, Vec2 position, Vec2 direction, float strength)
         {
+            Target = NoFighter;
             Tick = tick;
             Type = type;
             Fighter = (sbyte)fighter;
@@ -135,6 +151,7 @@ namespace Knockbox.Simulation
             Strength = strength;
             TopThrowImpact = false;
             PropIndex = -1;
+            Amount = 0;
         }
 
         public override string ToString() => $"[{Tick}] {Type} P{Fighter + 1} {Position}";
@@ -145,7 +162,11 @@ namespace Knockbox.Simulation
     {
         public const int DefaultCapacity = 64;
 
+        /// <summary>판정에 쓰는 사건(박힘·유성 폭발)의 상한. 연출 사건이 넘쳐도 이 목록은 버리지 않는다.</summary>
+        public const int RuleCapacity = 32;
+
         readonly SimEvent[] items;
+        readonly SimEvent[] rules = new SimEvent[RuleCapacity];
 
         public SimEventBuffer(int capacity = DefaultCapacity)
         {
@@ -160,10 +181,27 @@ namespace Knockbox.Simulation
 
         public ref readonly SimEvent this[int index] => ref items[index];
 
+        /// <summary>
+        /// 이번 틱의 판정용 사건(2026-12-08 카드 3단계: ThrowSlam·MeteorBlast). 연출 목록(Count)은 64개가 넘으면 버리므로,
+        /// 같은 틱 안에서 판정이 다시 읽는 사건은 이 목록에 따로 둔다(상태가 아니며 Step마다 비운다).
+        /// </summary>
+        public int RuleCount { get; private set; }
+
+        public ref readonly SimEvent Rule(int index) => ref rules[index];
+
         public void Clear()
         {
             Count = 0;
             Dropped = 0;
+            RuleCount = 0;
+        }
+
+        /// <summary>판정용 사건을 더한다(연출 목록에도 함께 넣는다). 판정 목록이 차면 연출 목록에만 남는다.</summary>
+        public void AddRule(in SimEvent e)
+        {
+            if (RuleCount < rules.Length)
+                rules[RuleCount++] = e;
+            Add(e);
         }
 
         public void Add(in SimEvent e)
@@ -184,6 +222,19 @@ namespace Knockbox.Simulation
                 items[i].Position = SpiderMovement.ToWorld(items[i].Position, g);
                 items[i].Direction = SpiderMovement.ToWorld(items[i].Direction, g);
                 items[i].SurfaceNormal = SpiderMovement.ToWorld(items[i].SurfaceNormal, g);
+            }
+        }
+
+        /// <summary>start 이후에 쌓인 판정용 사건도 같은 방식으로 월드 좌표로 돌린다.</summary>
+        public void RotateRulesSince(int start, int g)
+        {
+            if (g == 0)
+                return;
+            for (int i = start; i < RuleCount; i++)
+            {
+                rules[i].Position = SpiderMovement.ToWorld(rules[i].Position, g);
+                rules[i].Direction = SpiderMovement.ToWorld(rules[i].Direction, g);
+                rules[i].SurfaceNormal = SpiderMovement.ToWorld(rules[i].SurfaceNormal, g);
             }
         }
     }

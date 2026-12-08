@@ -294,6 +294,82 @@ namespace Knockbox.Game
         /// 리워크 3단계: 공유 맵의 칸 상태를 그리는 상태로 맞추고(발 디딤 찾기도 같은 상태를 본다), 없어진 칸을 숨기고 파편을 그린다.
         /// 칸이 새로 깨지면 그 칸의 그림자를 빼고 배경 그림자를 다시 굽는다.
         /// </summary>
+        // 유성 꼬리(2026-12-08 피드백 "유성 꼬리도 만들어주세요"): 0·1 = 던져진 선수, 2~ = 던진 조각 자리. 표시 전용.
+        const float MeteorTrailSpacing = .2f;
+        readonly Vector2[] meteorTrailFrom = new Vector2[2 + TerrainState.FragmentCapacity];
+        readonly bool[] meteorTrailOn = new bool[2 + TerrainState.FragmentCapacity];
+
+        /// <summary>
+        /// 유성화 카드로 던진 상대(박힘 기준 속도 이상일 때만, 그때 박히면 터진다)와 던진 조각이 날아가는 동안 불씨를 남긴다.
+        /// 지금 그리는 상태에서 매 프레임 판단하고 시뮬레이션은 읽기만 한다. 2장이면 불씨가 굵고 많다.
+        /// </summary>
+        void RenderMeteorTrails(SimWorld world, in SimState s, bool stage, float dt)
+        {
+            var config = world.Config;
+            // 연출 시간이 흐르지 않는 프레임(일시정지)에는 불씨를 쌓지 않는다.
+            bool allowed = !stage && config.Match.PowerCards && world.Arena != null && dt > 0f;
+            for (int k = 0; k < 2; k++)
+            {
+                var f = s.GetFighter(k);
+                float radius = allowed ? Augments.MeteorRadius(s.GetFighter(1 - k).Augments, config) : 0f;
+                bool on = radius > 0f && f.Action == ActionState.Thrown
+                    && SimMath.Length(f.Velocity) >= config.Combat.Grab.ThrownSplatSpeed;
+                EmitMeteorTrail(k, on, Fighter(k).transform.localPosition, radius, V(f.Velocity), config.HalfBody * 2f, config);
+            }
+            for (int i = 0; i < TerrainState.FragmentCapacity; i++)
+            {
+                float radius = 0f;
+                var center = Vector2.zero;
+                var velocity = Vector2.zero;
+                if (allowed && s.Terrain.Enabled)
+                {
+                    var f = s.Terrain.GetFragment(i);
+                    if (f.Mode == FragmentMode.Shot && (f.Holder == 0 || f.Holder == 1) && terrainBreakView.TryFragmentCenter(i, out center))
+                    {
+                        radius = Augments.MeteorRadius(s.GetFighter(f.Holder).Augments, config);
+                        int body = world.Arena.FragmentBody(i);
+                        if (body < s.Props.Count)
+                            velocity = V(PropState.At(s.Props, body).Velocity);
+                    }
+                }
+                EmitMeteorTrail(2 + i, radius > 0f, center, radius, velocity, .7f, config);
+            }
+        }
+
+        void EmitMeteorTrail(int source, bool on, Vector2 at, float radius, Vector2 velocity, float size, SimConfig config)
+        {
+            if (!on)
+            {
+                meteorTrailOn[source] = false;
+                return;
+            }
+            var from = meteorTrailOn[source] ? meteorTrailFrom[source] : at;
+            meteorTrailOn[source] = true;
+            meteorTrailFrom[source] = at;
+            var core = PaletteAsset.CardFxColors.MeteorCore;
+            var fire = PaletteAsset.CardFxColors.MeteorFire;
+            // 2장(반경이 1장보다 크다)이면 불씨가 굵고 촘촘하다.
+            float strength = Mathf.Clamp(radius / Mathf.Max(.01f, config.Combat.PowerCards.MeteorRadius1), 1f, 1.6f);
+            var back = velocity.sqrMagnitude > 1e-4f ? -velocity.normalized : Vector2.zero;
+            // 머리: 몸·조각을 감싸는 짧은 불덩이(매 프레임 새로 덮는다).
+            fx.Puff(at, Vector2.zero, size * .9f * strength, size * 1.15f * strength, .07f, core, fire, palette.hit, .55f);
+            float distance = Vector2.Distance(from, at);
+            int count = Mathf.Clamp(Mathf.CeilToInt(distance / (MeteorTrailSpacing / strength)), 1, 4);
+            for (int n = 0; n < count; n++)
+            {
+                var p = Vector2.Lerp(from, at, (n + 1f) / count) + new Vector2(fx.Random(-.08f, .08f), fx.Random(-.08f, .08f)) * size;
+                var drift = back * fx.Random(.6f, 1.6f) + new Vector2(fx.Random(-.5f, .5f), fx.Random(-.5f, .5f));
+                float s0 = size * fx.Random(.45f, .65f) * strength;
+                fx.Puff(p, drift, s0, s0 * .25f, fx.Random(.2f, .3f) * strength, core, fire, palette.hit, 1f, 1.5f);
+            }
+            if (fx.Random(0f, 1f) < .25f * strength)
+            {
+                var smoke = PaletteAsset.CardFxColors.MeteorSmoke;
+                fx.Puff(at + back * size * .6f, back + Vector2.up * .4f, size * .4f, size * 1.1f, fx.Random(.35f, .5f),
+                    smoke, smoke, palette.uiEmpty, .35f, 1f, .05f);
+            }
+        }
+
         void RenderTerrainBreaks(SimWorld world, in SimState previous, in SimState current, float alpha, float dt)
         {
             var arena = world.Arena;
@@ -654,6 +730,7 @@ namespace Knockbox.Game
                     carry1.Offset, carry1.Pull);
             }
             ApplyPredictionCorrection(stage, current);
+            RenderMeteorTrails(world, current, stage, dt);
             aimLine.Render(runner, alpha);
             if (world.InFreeSpace || world.InPractice) UpdateResultsKnockout(current, world.Config);
             else UpdateKnockout(current, world.Config);
@@ -1243,7 +1320,7 @@ namespace Knockbox.Game
                     // 먼지 원 2~4개(세게 떨어질수록 많이).
                     // 거대화(2026-12-08 카드 2단계): 쿵 — 먼지를 더 넓게, 센 착지는 화면을 살짝 더 흔들고 소리를 크게(표시 전용).
                     int giant = e.Fighter == 0 || e.Fighter == 1
-                        ? Augments.CardStacks(runner.World.State.GetFighter(e.Fighter).Augments, CardCollectionRules.Giant, runner.World.Config) : 0;
+                        ? Augments.GiantStacks(runner.World.State.GetFighter(e.Fighter).Augments, runner.World.Config) : 0;
                     dust.Burst(feet, (e.Strength > 20f ? 4 : e.Strength > 10f ? 3 : 2) + giant, (1.5f + e.Strength * 0.05f) * (1f + .25f * giant), 0f);
                     if (e.Strength > 24f && cameraRig != null)
                         cameraRig.AddTrauma(0.18f + .06f * giant);
@@ -1470,6 +1547,52 @@ namespace Knockbox.Game
                     fx.RingBurst(V(e.Position), CurrentTheme.terrain, 0.25f, 0.9f + amount * 0.4f, 0.16f);
                     AddTrauma(0.08f + amount * 0.06f, e.Direction.X);
                     sfxPlayer.Play(Sfx.FragShatter, .55f + amount * .2f);
+                    break;
+                }
+                case SimEventType.MeteorBlast:
+                {
+                    // 유성화(2026-12-08 카드 3단계): 실제 폭발 반경(Strength)까지 부풀었다가 식는 불덩이. 판정과 무관한 연출만.
+                    // 같은 날 피드백("그냥 번쩍이는 고리라서 타격의 느낌")으로 고리 두 개 대신 섬광 → 불덩이 → 충격파 → 불티·연기 → 화면 순서로 쌓았다.
+                    var at = V(e.Position);
+                    float radius = e.Strength;
+                    var normal = V(e.SurfaceNormal);
+                    var up = normal.sqrMagnitude > 1e-4f ? normal : V(e.Direction).sqrMagnitude > 1e-4f ? -V(e.Direction) : Vector2.up;
+                    var core = PaletteAsset.CardFxColors.MeteorCore;
+                    var fire = PaletteAsset.CardFxColors.MeteorFire;
+                    var smoke = PaletteAsset.CardFxColors.MeteorSmoke;
+                    // 1) 섬광: 반경 크기의 흰 원이 한두 프레임.
+                    fx.Puff(at, Vector2.zero, radius * 1.1f, radius * 1.4f, .07f, palette.flash, palette.flash, core);
+                    if (FlashStrength > 0f)
+                        fx.Glow(at, fire, radius * 3.2f, .6f * FlashStrength, .32f);
+                    // 2) 불덩이: 가운데 큰 덩이와 둘레 덩이들이 반경(지름 2R)까지 부풀며 노랑 → 주황 → 빨강으로 식는다.
+                    fx.Puff(at, Vector2.zero, radius * .6f, radius * 2f, .4f, core, fire, palette.hit, 1f, 1.5f);
+                    int blobs = 6 + Mathf.RoundToInt(radius * 2f);
+                    for (int b = 0; b < blobs; b++)
+                    {
+                        float angle = (b + fx.Random(0f, .8f)) / blobs * Mathf.PI * 2f;
+                        var dir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                        fx.Puff(at + dir * radius * fx.Random(.2f, .45f), dir * radius * fx.Random(2.2f, 3.6f), radius * .3f,
+                            radius * fx.Random(.75f, 1.05f), fx.Random(.3f, .45f), core, fire, palette.hit, 1f, 2f, fx.Random(0f, .04f));
+                    }
+                    // 3) 충격파: 얇은 고리 하나가 반경 바깥까지 빠르게.
+                    fx.RingBurst(at, palette.flash, radius * .5f, radius * 2.4f, .18f);
+                    // 4) 불티(중력으로 떨어짐)와 연기(불덩이가 식은 뒤 천천히 오름).
+                    fx.Shards(at, up, 150f, 12 + Mathf.RoundToInt(radius * 2f), fire, 10f + radius * 2f, .11f, .6f);
+                    fx.Shards(at, up, 110f, 6, core, 14f, .07f, .35f);
+                    for (int k = 0; k < 6; k++)
+                    {
+                        var offset = new Vector2(fx.Random(-.6f, .6f), fx.Random(-.3f, .5f)) * radius;
+                        fx.Puff(at + offset, up * fx.Random(.4f, 1f) + new Vector2(fx.Random(-.4f, .4f), 0f), radius * .45f,
+                            radius * fx.Random(1.1f, 1.5f), fx.Random(.9f, 1.3f), smoke, smoke, palette.uiEmpty, .5f, 1.1f, fx.Random(.1f, .18f));
+                    }
+                    dust.Burst(at, 6, 3.2f, 0f);
+                    // 5) 화면: 확대 펀치, 큰 흔들림, 낮게 깐 파괴음.
+                    Punch(.035f, 10f * Frame);
+                    cameraRig?.Kick(-up, .26f, .03f, .22f);
+                    AddTrauma(.5f, e.Direction.X);
+                    sfxPlayer.Play(Sfx.WallBreak, 1f, .72f);
+                    sfxPlayer.Play(Sfx.HitStrong, .75f, .78f);
+                    sfxPlayer.Play(Sfx.FragShatter, .55f, .6f);
                     break;
                 }
                 case SimEventType.FragmentLand:

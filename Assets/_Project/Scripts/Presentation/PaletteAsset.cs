@@ -45,6 +45,17 @@ namespace Knockbox.Presentation
         public static Color Transparent => Color.clear;
         public static Color Black => Color.black;
         /// <summary>새 맵의 선택형 색상 프리셋. 기존 Palette 에셋의 3개 테마는 바꾸지 않는다.</summary>
+        /// <summary>
+        /// 카드 효과 연출의 고정 역할색(맵 테마·플레이어와 무관). 유성화(2026-12-08 피드백 "그냥 번쩍이는 고리라서 타격의 느낌"):
+        /// 피격 빨강·섬광 흰색만으로는 폭발로 읽히지 않아 불덩이가 식어 가는 단계(뜨거운 노랑 → 주황 → 연기)를 둔다.
+        /// </summary>
+        public static class CardFxColors
+        {
+            public static Color MeteorCore => Hex(0xFFE9A3);
+            public static Color MeteorFire => Hex(0xFF8A1F);
+            public static Color MeteorSmoke => Hex(0x3B3542);
+        }
+
         public static class MapThemeDefaults
         {
             public static Color LagoonTop => Hex(0x0B3442);

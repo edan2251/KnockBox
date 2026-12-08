@@ -14,6 +14,7 @@ namespace Knockbox.Presentation
         const int GlowCapacity = 10;
         const int RayCapacity = 48;
         const int CrackCapacity = 6;
+        const int PuffCapacity = 160;
         const int CrackLines = 7;
         const float ShardGravity = 22f;
         const float RingLife = 0.2f;
@@ -67,6 +68,23 @@ namespace Knockbox.Presentation
             public float Age;
         }
 
+        /// <summary>채운 원 한 덩이: 지름 From → To로 커지며 Hot → Mid → Cold로 식고 Rise만큼 떠오른다(불덩이·연기·유성 불씨).</summary>
+        struct PuffMark
+        {
+            public Vector2 Position;
+            public Vector2 Velocity;
+            public float From;
+            public float To;
+            public float Age;
+            public float Life;
+            public float Delay;
+            public float Alpha;
+            public float Rise;
+            public Color Hot;
+            public Color Mid;
+            public Color Cold;
+        }
+
         readonly SpriteRenderer[] shardRenderers = new SpriteRenderer[ShardCapacity];
         readonly SpriteRenderer[] streakRenderers = new SpriteRenderer[ShardCapacity];
         readonly Shard[] shards = new Shard[ShardCapacity];
@@ -79,6 +97,9 @@ namespace Knockbox.Presentation
         readonly Ray[] rays = new Ray[RayCapacity];
         readonly SpriteRenderer[] crackRenderers = new SpriteRenderer[CrackCapacity * CrackLines];
         readonly CrackMark[] cracks = new CrackMark[CrackCapacity];
+        readonly SpriteRenderer[] puffRenderers = new SpriteRenderer[PuffCapacity];
+        readonly PuffMark[] puffs = new PuffMark[PuffCapacity];
+        int nextPuff;
         SpriteRenderer flash;
         PaletteAsset palette;
         FxRandom random = new FxRandom(0x1A7Cu);
@@ -127,6 +148,12 @@ namespace Knockbox.Presentation
             }
             for (int i = 0; i < CrackCapacity; i++)
                 cracks[i].Age = CrackLife;
+            for (int i = 0; i < PuffCapacity; i++)
+            {
+                puffRenderers[i] = ShapeLibrary.Create(transform, "Puff", shapes.Circle, SortingLayers.Fx, 3, palette.flash);
+                puffRenderers[i].enabled = false;
+                puffs[i].Age = puffs[i].Life = 1f;
+            }
             flash = ShapeLibrary.Create(transform, "ScreenFlash", shapes.Square, SortingLayers.Fx, 100, palette.flash);
             ShapeLibrary.SetSize(flash, 120f, 80f);
             flash.enabled = false;
@@ -160,6 +187,11 @@ namespace Knockbox.Presentation
                 cracks[i].Age = CrackLife;
             for (int i = 0; i < crackRenderers.Length; i++)
                 crackRenderers[i].enabled = false;
+            for (int i = 0; i < PuffCapacity; i++)
+            {
+                puffs[i].Age = puffs[i].Life;
+                puffRenderers[i].enabled = false;
+            }
             flash.enabled = false;
             ActiveCount = 0;
         }
@@ -306,6 +338,34 @@ namespace Knockbox.Presentation
             glowRenderers[nextGlow].enabled = true;
             nextGlow = (nextGlow + 1) % GlowCapacity;
         }
+
+        /// <summary>
+        /// 채운 원 한 덩이(지름 from → to, delay초 뒤 나타나 life초 동안). 색은 hot → mid → cold로 식고, rise(유닛/초²)만큼 위로 떠오른다.
+        /// 유성화 폭발의 불덩이·연기와 날아가는 불씨에 쓴다(2026-12-08).
+        /// </summary>
+        public void Puff(Vector2 position, Vector2 velocity, float from, float to, float life, Color hot, Color mid, Color cold,
+            float alpha = 1f, float rise = 0f, float delay = 0f)
+        {
+            ref var p = ref puffs[nextPuff];
+            p.Position = position;
+            p.Velocity = velocity;
+            p.From = from;
+            p.To = to;
+            p.Age = 0f;
+            p.Life = Mathf.Max(0.01f, life);
+            p.Delay = delay;
+            p.Alpha = alpha;
+            p.Rise = rise;
+            p.Hot = hot;
+            p.Mid = mid;
+            p.Cold = cold;
+            // 지연된 덩이는 Tick에서 처음 나타날 때 켠다(그 전 프레임에 엉뚱한 크기로 보이지 않게).
+            puffRenderers[nextPuff].enabled = false;
+            nextPuff = (nextPuff + 1) % PuffCapacity;
+        }
+
+        /// <summary>FxRandom 범위값(표시 전용, 판정과 무관).</summary>
+        public float Random(float min, float max) => random.Range(min, max);
 
         /// <summary>클래시의 별 모양 폭발: 접점에서 뻗는 빛살 count개.</summary>
         public void Star(Vector2 position, int count, float length)
@@ -494,6 +554,39 @@ namespace Knockbox.Presentation
                 }
                 if (alive)
                     active++;
+            }
+
+            for (int i = 0; i < PuffCapacity; i++)
+            {
+                ref var p = ref puffs[i];
+                if (p.Age >= p.Life)
+                    continue;
+                var sr = puffRenderers[i];
+                if (p.Delay > 0f)
+                {
+                    p.Delay -= dt;
+                    active++;
+                    continue;
+                }
+                p.Age += dt;
+                if (p.Age >= p.Life)
+                {
+                    sr.enabled = false;
+                    continue;
+                }
+                p.Velocity.y += p.Rise * dt;
+                p.Velocity *= Mathf.Exp(-3f * dt);
+                p.Position += p.Velocity * dt;
+                float t = p.Age / p.Life;
+                float grow = 1f - (1f - t) * (1f - t) * (1f - t);
+                float size = Mathf.Lerp(p.From, p.To, grow);
+                var color = t < 0.35f ? Color.Lerp(p.Hot, p.Mid, t / 0.35f) : Color.Lerp(p.Mid, p.Cold, (t - 0.35f) / 0.65f);
+                color.a = p.Alpha * (t < 0.5f ? 1f : 1f - (t - 0.5f) / 0.5f);
+                sr.transform.localPosition = p.Position;
+                ShapeLibrary.SetSize(sr, size, size);
+                sr.color = color;
+                sr.enabled = true;
+                active++;
             }
 
             // 시간이 흐르지 않은 프레임(일시정지, 캡처 직전)에는 번쩍임을 진행하지 않는다.

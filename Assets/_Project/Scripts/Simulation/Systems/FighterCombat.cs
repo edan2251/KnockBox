@@ -1131,6 +1131,7 @@ namespace Knockbox.Simulation
             }
             victim.Velocity = direction * g.ThrowSpeed;
             int throwDamage = g.ThrowDamage;
+            victim.PierceWalls = 0;
             if (config.Rules.ThrowSlamOnly)
             {
                 // 2026-12-03 박힘 피해 규칙: 던지기 자체는 피해 0. 던진 힘으로 박힐 때만 한 번 준다(TryThrowSlam).
@@ -1168,6 +1169,18 @@ namespace Knockbox.Simulation
             f.Health = SimMath.Max(0, f.Health - damage);
             // 재그랩 보호(5.2)가 벽꽝을 맞았는지로 판단하므로 기존 합계에도 더한다.
             f.SplatDamageTaken += damage;
+            return damage;
+        }
+
+        /// <summary>
+        /// 위와 같고, 파워업 카드 경기(2026-12-08 카드 3단계)에서 박혔으면 판정용 사건 ThrowSlam을 남긴다(유성화 폭발이 같은 틱 끝에 읽는다).
+        /// 지형·무거운 구조물·경계(RescuePop)에 박힌 경우 이 판을 부른다. 경계 박힘도 비행을 끝내는 박힘이다(카드 연결 규칙 6, 2026-12-08).
+        /// </summary>
+        public static int TryThrowSlam(ref FighterState f, Vec2 normal, float speed, SimConfig config, int index, int tick, SimEventBuffer events)
+        {
+            int damage = TryThrowSlam(ref f, normal, speed, config);
+            if (damage > 0 && config.Match.PowerCards && events != null)
+                events.AddRule(new SimEvent(tick, SimEventType.ThrowSlam, index, f.Position, normal, damage));
             return damage;
         }
 
@@ -1485,7 +1498,7 @@ namespace Knockbox.Simulation
             defender.HitstopTicks = hitstop;
             if (strike.Body)
                 Rebound(ref attacker, snapAttacker, config);
-            events.Add(new SimEvent(tick, SimEventType.Hit, defenderIndex, strike.Point, strike.Direction, impact));
+            AddHit(new SimEvent(tick, SimEventType.Hit, defenderIndex, strike.Point, strike.Direction, impact), config, events);
         }
 
         /// <summary>
@@ -1509,7 +1522,7 @@ namespace Knockbox.Simulation
             defender.ComboHits = n + 1;
             EnterStun(ref defender, ActionState.Hitstun);
             defender.HitstopTicks = hitstop;
-            events.Add(new SimEvent(tick, SimEventType.Hit, defenderIndex, point, direction, damage));
+            AddHit(new SimEvent(tick, SimEventType.Hit, defenderIndex, point, direction, damage), config, events);
             if (lunging)
             {
                 // 돌진 중에 맞으면(4.1): 돌진이 끊기고 관성을 잃은 채 짧게 기절한다.
@@ -1519,6 +1532,18 @@ namespace Knockbox.Simulation
                 EnterStun(ref defender, ActionState.Stagger);
                 events.Add(new SimEvent(tick, SimEventType.LungeStun, defenderIndex, defender.Position, direction, c.Rock.LungeStunTicks));
             }
+        }
+
+        /// <summary>
+        /// 맞음 사건. 파워업 카드 경기는 판정 목록에도 넣는다: 같은 틱 끝의 유성 폭발이 "이번 틱에 이미 맞아 밀렸는지"를 읽어
+        /// 밀림을 한 틱에 한 번만 준다(카드 연결 규칙 8, 2026-12-08). 그 밖의 경기는 예전처럼 연출 목록에만.
+        /// </summary>
+        static void AddHit(in SimEvent e, SimConfig config, SimEventBuffer events)
+        {
+            if (config.Match.PowerCards)
+                events.AddRule(e);
+            else
+                events.Add(e);
         }
 
         /// <summary>몸 충돌에서 이긴 쪽: 속도 × -0.25로 살짝 튕겨 나오고 돌진(대시)이 끝난다.</summary>

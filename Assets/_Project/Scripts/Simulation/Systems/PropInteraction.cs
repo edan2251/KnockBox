@@ -437,7 +437,7 @@ namespace Knockbox.Simulation
         {
             ref readonly var c = ref config.Combat;
             if (config.Rules.ThrowSlamOnly)
-                FighterCombat.TryThrowSlam(ref f, n, speed, config);
+                FighterCombat.TryThrowSlam(ref f, n, speed, config, index, tick, events);
             else
                 f.Health = SimMath.Max(0, f.Health - c.WallSplatDamage);
             float along = Vec2.Dot(f.Velocity, n);

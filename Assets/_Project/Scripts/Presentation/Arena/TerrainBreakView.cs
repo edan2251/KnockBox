@@ -55,6 +55,14 @@ namespace Knockbox.Presentation
         /// <summary>이번 프레임에 그린 파편 중심과 당김을 슬라임 몸에도 적용한다.</summary>
         public (Vector2 Offset, Vector2 Pull) HeldPose(int fighter) => heldPoses[fighter];
 
+        /// <summary>이번 프레임에 그린 조각 slot의 가운데(보간된 그림 위치). 그리지 않았으면 거짓(유성 꼬리, 2026-12-08).</summary>
+        public bool TryFragmentCenter(int slot, out Vector2 center)
+        {
+            bool shown = slot >= 0 && slot < Fragments && fragmentFill[slot] != null && fragmentFill[slot].enabled;
+            center = shown ? (Vector2)fragmentBase[slot] : default;
+            return shown;
+        }
+
         /// <summary>온라인 예측에서 손에 든 파편도 그 선수 그림과 같은 거리만큼 보정한다.</summary>
         public void OffsetCarried(in TerrainState terrain, Vector2 offset0, Vector2 offset1)
         {

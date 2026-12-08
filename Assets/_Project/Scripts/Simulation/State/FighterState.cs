@@ -93,6 +93,13 @@ namespace Knockbox.Simulation
         public int WallJumpLockTicks;
         /// <summary>벽 점프 직후 무시하는 입력 방향(떠난 벽 쪽).</summary>
         public sbyte WallJumpLockDirection;
+        /// <summary>
+        /// 유성화 + 관통 투척(2026-12-08 피드백 "마지막 벽에서 폭발"): 이 비행에서 박힘·폭발을 미루고 뚫고 지나간 벽 수(위 2비트, 최대 3)와
+        /// 마지막으로 뚫은 지형 덩어리 자리 + 1(아래 6비트). 같은 덩어리를 여러 번 파도 한 벽으로 센다(카드 연결 규칙의 기록 "뚫은 벽 수").
+        /// 비행이 끝나는 곳의 폭발이 벽 수만큼 커진다(TerrainDestruction.ResolveBlasts). 던질 때·폭발할 때·폭발에 맞았을 때 0. 앞 칸 뒤 정렬 빈자리라 상태 크기(스냅숏)는 그대로이고,
+        /// 0이 아닐 때만 체크섬에 넣는다(기존 기록 유지).
+        /// </summary>
+        public byte PierceWalls;
 
         public int Health;
         /// <summary>남은 히트스탑 틱. 0보다 크면 이 파이터는 위치, 속도, 행동 타이머가 멈춘다.</summary>
@@ -306,6 +313,8 @@ namespace Knockbox.Simulation
                 v.Value(nameof(LungeStage), (int)LungeStage);
             if (GrabLockTicks != 0)
                 v.Value(nameof(GrabLockTicks), (int)GrabLockTicks);
+            if (PierceWalls != 0)
+                v.Value(nameof(PierceWalls), (int)PierceWalls);
             if (SlamDirection.X != 0f || SlamDirection.Y != 0f)
             {
                 v.Value("SlamDirection.X", SlamDirection.X);

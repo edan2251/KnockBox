@@ -202,6 +202,12 @@ namespace Knockbox.Simulation
             return mining >= 2 ? p.MineShards2 : mining == 1 ? p.MineShards1 : 0;
         }
 
+        /// <summary>파편 채굴 장수. 채굴 카드를 가진 선수의 박치기는 조각을 통과하고(TerrainDestruction.MinerLunge), 2장은 큰 칸을 나눠 더 캔다.</summary>
+        public static int MiningStacks(in AugmentState held, SimConfig config) => CardStacks(held, CardCollectionRules.ShardMining, config);
+
+        /// <summary>거대화 장수(표시 전용: 착지 먼지·흔들림 크기). 판정은 MaxHealth·KnockbackScale·Movement를 쓴다.</summary>
+        public static int GiantStacks(in AugmentState held, SimConfig config) => CardStacks(held, CardCollectionRules.Giant, config);
+
         /// <summary>팽창 파편: 던진 파편의 속도 배율(던진 사람이 카드를 가졌을 때).</summary>
         public static float ShotSpeedScale(in AugmentState held, SimConfig config) =>
             CardStacks(held, CardCollectionRules.SwellingShard, config) == 0 ? 1f : ByStacks(1, config.Combat.PowerCards.SwellSpeed, 0f);
@@ -224,6 +230,42 @@ namespace Knockbox.Simulation
         /// <summary>팽창 파편: 맞힌 상대에게 더하는 체력 피해 = 단계 × SwellStepDamage(카드가 없으면 0).</summary>
         public static int ShotDamageBonus(in AugmentState held, int ticks, SimConfig config) =>
             ShotStage(held, ticks, config) * config.Combat.PowerCards.SwellStepDamage;
+
+        /// <summary>유성화(카드 3단계): 던진 사람이 가진 장수의 폭발 반경(1장 MeteorRadius1, 2장 MeteorRadius2). 카드가 없으면 0(폭발 없음).</summary>
+        public static float MeteorRadius(in AugmentState held, SimConfig config)
+        {
+            int meteor = CardStacks(held, CardCollectionRules.Meteor, config);
+            ref readonly var p = ref config.Combat.PowerCards;
+            return meteor >= 2 ? p.MeteorRadius2 : meteor == 1 ? p.MeteorRadius1 : 0f;
+        }
+
+        /// <summary>
+        /// 유성화 폭발 반경(2026-12-08 시너지): 기본 반경(radius, 장수로 정함) + 팽창 단계 × MeteorSwellRadius + 뚫은 벽 수(최대 MeteorWallsMax) × MeteorWallRadius,
+        /// 최대 MeteorRadiusMax(기본 반경이 더 크면 기본 반경). 기본 반경이 0이면 0(폭발 없음).
+        /// </summary>
+        public static float MeteorBlastRadius(float radius, int swellStage, int walls, SimConfig config)
+        {
+            if (radius <= 0f)
+                return 0f;
+            ref readonly var p = ref config.Combat.PowerCards;
+            float grown = radius + SimMath.Max(0, swellStage) * p.MeteorSwellRadius + SimMath.Clamp(walls, 0, p.MeteorWallsMax) * p.MeteorWallRadius;
+            return SimMath.Min(grown, SimMath.Max(radius, p.MeteorRadiusMax));
+        }
+
+        /// <summary>유성화 폭발 피해: MeteorDamage + 뚫은 벽 수(최대 MeteorWallsMax) × MeteorWallDamage.</summary>
+        public static int MeteorBlastDamage(int walls, SimConfig config)
+        {
+            ref readonly var p = ref config.Combat.PowerCards;
+            return p.MeteorDamage + SimMath.Clamp(walls, 0, p.MeteorWallsMax) * p.MeteorWallDamage;
+        }
+
+        /// <summary>관통 투척(카드 3단계): 던진 사람이 가진 장수의 통로 폭 배율(1장 PierceWidth1, 2장 PierceWidth2). 카드가 없으면 0(관통 없음).</summary>
+        public static float PierceWidth(in AugmentState held, SimConfig config)
+        {
+            int pierce = CardStacks(held, CardCollectionRules.PierceThrow, config);
+            ref readonly var p = ref config.Combat.PowerCards;
+            return pierce >= 2 ? p.PierceWidth2 : pierce == 1 ? p.PierceWidth1 : 0f;
+        }
 
         /// <summary>
         /// 사건에 반응하는 트리거(④): 고정 순서 Priority 높은 순 → Id 작은 순. 한 틱 안에서 트리거가 새 트리거를 일으키지 않는다(연쇄 깊이 상한 1).

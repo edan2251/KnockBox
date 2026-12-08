@@ -502,6 +502,25 @@
 
 ## 현재 승인 범위
 
+- **2026-12-08 카드 연결 규칙 3단계 확인(사용자 지시: Notion "카드 연결 규칙"의 "3단계 확인 목록"대로 유성화·관통 투척 대조, 어긋나면 규칙에 맞춰 고치고 어려운 것은 예외 후보로 보고, "정할 것"은 결정 대기, CARD_DEV_GUIDE 연결·6절 규칙 단위 검사, 커밋 없음).** [현행 명세](../CURRENT_DEV_SPEC.md)의 유성화·"함께 가졌을 때", [카드 개발 안내 6절](../CARD_DEV_GUIDE.md#규칙-단위-검사)
+  - 규칙에 맞춰 고친 것(판정): (규칙 1·6) 유성화를 "투척물 비행 끝"에 반응하게 — 경기장 끝 경계 박힘(`RescuePop`도 `ThrowSlam` 사건), 파편의 경계·구조물 닿음·맵 밖으로 나감(맵 끝)·최대 비행 시간에서도 폭발. 관통 벽 수를 던진 상대·파편 모두 그린 지형 상자 단위로 셈(`TerrainChunk`; 던진 상대는 칸마다, 파편은 칸 조각 자리를 6비트로 잘라 세던 것). (규칙 7) 폭발에 맞은 관통 비행은 미뤄 둔 유성을 터뜨리지 않음. (규칙 8) 같은 틱 폭발은 가장 큰 것 하나, 같은 틱 다른 공격에 맞았으면 폭발은 체력만(파워업 카드 경기의 `Hit` 사건을 판정 목록에도 넣음, 목록 16 → 32). (규칙 3) 카드 번호를 `Augments` 밖에서 읽던 3곳(채굴 2, 거대화 착지 표시 1)을 `Augments.MiningStacks`·`GiantStacks`로.
+  - 검사: `CardEffectTests`에 규칙마다 하나인 `Rule03`·`Rule05`(기존 상한 검사 이름 변경)·`Rule06`·`Rule07`·`Rule08` 묶음, 두꺼운 벽 검사를 "한 벽"으로. 6절 조합 검사표를 규칙 단위 표로 바꿈.
+  - Notion: "카드 연결 규칙"의 처리 단계 표를 코드 순서(`SimWorld.StepFighters`)에 맞춰 고침, 기록 "폭발 사용함" 줄 지움(그런 기록 없이 비행 끝에 한 번), 확인 목록 체크. 유성화·관통 투척 페이지의 효과·변경 기록 갱신.
+  - 예외(고치지 않음, 사용자 승인 "Add as exception"으로 Notion 예외 목록에 올림): 유성 꼬리(`RenderMeteorTrails`)와 거대화 착지 먼지가 사건이 아니라 상태(카드 장수·비행 상태)를 읽음(규칙 15). 날아가는 동안 매 프레임 그리는 표시는 순간 사건만으로 위치를 알 수 없음. 표시 전용이라 판정·결정론과 무관.
+  - 정할 것(사용자 결정 대기): 팽창 크기 상한(폭발 반경은 상한 4로 이미 묶임), 원인 "박치기"에 돌진 잡기 포함 여부.
+  - 수행·통과: 컴파일 오류 없음. `CardEffectTests`·`StateChecksumTests` 58/58. 마지막 코드 수정 뒤 EditMode 전체 1,433개 중 1,431 통과, 실패 1(이전부터 있던 `PresentationCode_HasNoHardcodedColors`, `SlimeBodyView.cs:636`), 건너뜀 1(명시 실행용 `BotEvalMeasure.Run_Commands`). 미확인(사용자): 경계 박힘·맵 끝 폭발의 손맛, 두 PC 온라인.
+
+- **2026-12-08 유성화 연출·카드 시너지 수정(사용자 피드백: "유성 꼬리도", "폭발한다는 느낌", 관통+유성 "마지막 벽에서 폭발", 팽창 "커진만큼 폭발도 커져야"; 추천안 승인 "추천안대로 진행").** [현행 명세](../CURRENT_DEV_SPEC.md)의 "함께 가졌을 때"
+  - 연출(표시 전용): `ImpactFx.Puff`(채운 원이 커지며 식는 입자; 기존 입자 종류로는 부풀었다 식는 불덩이·연기를 못 그려 같은 클래스에 추가), 유성 폭발을 섬광 → 불덩이 → 충격파 → 불티·연기 → 화면 순서로, 유성 꼬리(`MatchPresenter.RenderMeteorTrails`, 조각 위치는 `TerrainBreakView.TryFragmentCenter`), 불꽃 색 `PaletteAsset.CardFxColors`(맵 테마와 무관한 고정 역할색).
+  - 판정: 관통+유성은 폭발을 비행 끝으로 미루고 뚫은 벽마다 키움, 팽창+유성은 단계만큼 반경 가산(상한 4). 새 칸 `PowerCardParams.MeteorWallRadius·MeteorWallDamage·MeteorWallsMax·MeteorSwellRadius·MeteorRadiusMax`, `FighterState.PierceWalls`(정렬 빈자리), `SimEvent.Amount`(폭발마다 다른 피해를 판정에 넘김). 파편 벽 수는 던진 뒤 쓰지 않는 `TargetAim`에 담음. 이번 세션에 넣었던 `TerrainState.ShotSpent`는 필요 없어 지움(커밋 전). 관통+유성 파편이 바깥 지형까지 뚫고 맵 밖에서 터지던 것을 맵 끝에서 터지게 함.
+  - 수행·통과: 컴파일 오류 없음. `CardEffectTests` 37/37(새 시험: 마지막 곳 누적 폭발·두꺼운 벽·반경 상한·팽창 반경, 롤백 7프레임 동기 포함). 관련 5개 묶음 180/182 중 실패는 이전부터 있던 `PresentationCode_HasNoHardcodedColors`와 맵 끝 폭발 수정 전 한 건(수정 후 통과). EditMode 전체 1429개: 실패는 이전부터 있던 `PresentationCode_HasNoHardcodedColors`와 `StateChecksumTests.Visit_ListsEveryLeafFieldOnce`(새 칸 `PierceWalls`를 0이 아닐 때만 해시하는 칸 목록에 넣지 않았던 것) 둘. 시험의 해당 목록에 `PierceWalls`를 `GrabLockTicks`와 같은 방식으로 추가한 뒤 `StateChecksumTests`·`CardEffectTests`·`PresentationRulesTests` 58개 중 57 통과(남은 실패는 이전부터 있던 하나). 전체 실행 뒤 바꾼 것은 이 시험 목록과 일시정지 프레임에 꼬리를 쌓지 않는 표시 코드뿐이라 전체는 다시 돌리지 않음. 미확인(사용자): 꼬리·폭발 손맛, 시작값, 두 PC 온라인.
+
+- **2026-12-08 파워업 카드 3단계: 유성화(1006)·관통 투척(1007) 구현(기획 세션이 맡긴 작업: 카드 효과·비석·시험·문서·Notion 갱신, 커밋 없음).** [현행 명세](../CURRENT_DEV_SPEC.md)의 "효과 계산(3단계)", [플레이테스트](../../team/PLAYTEST.md)의 "파워업 카드 3단계 확인"
+  - 새 파일 `TerrainDestruction.Throws.cs`(partial): 두 카드의 폭발·관통 처리. 파편 비행·몸 충격·칸 파괴에 걸쳐 있어 한곳에 모아 4·5단계 카드가 붙을 자리로 둠. 새 칸: `PowerCardParams`의 `MeteorDamage`·`MeteorRadius1/2`·`MeteorKnockback`·`PierceWidth1/2`, `TerrainState.ShotSpent`(파편 비행마다 폭발 한 번, 기존 빈 자리), `SimEvent.Target`(폭발이 이미 직접 맞힌 선수), `SimEventBuffer`의 규칙 목록(`AddRule`, 표시 버퍼 64개가 넘쳐도 판정 사건은 빠지지 않게), 사건 `ThrowSlam`·`MeteorBlast`. 표시: `MatchPresenter`의 폭발 고리.
+  - 6장 안내와 다른 점: 폭발 피해 6을 `FixedDamage.Explosion`이 아니라 `PowerCardParams.MeteorDamage`에 둠(FixedDamage는 카드 전 설정에서도 체크섬에 들어가 그 전 체크섬이 바뀌기 때문). 시작값: 반경 1.5/2.2(6장), 밀림 10·통로 폭 ×1/×1.5·벽마다 ×0.5(기존 관통 감속)는 이번에 정한 시작값.
+  - 비석(`CardFaceCatalog.asset`)은 Notion 속성과 이미 같아 바꾸지 않음. Notion 두 페이지: 상태 "구현됨", 수치(1장/2장), 수치표, 겹칠 때 결정, 변경 기록.
+  - 수행·통과: 컴파일 오류 없음. `CardEffectTests` 33/33(유성화·관통 0/1/2장 비교, 6장 조합표의 유성화·관통 줄, 예전 설정 무효, Brawl 맵 7프레임 롤백 동기 2400틱). 관련 `CardCollectionFlowTests`·`CardPickStageTests`·`TerrainDestructionTests` 141/141. EditMode 전체 1425개 중 1423 통과·1 실패·1 건너뜀(명시 실행 전용 `BotEvalMeasure`). 실패는 이번 변경 전부터 있던 `PresentationRulesTests.PresentationCode_HasNoHardcodedColors`(SlimeBodyView.cs:636)뿐이고, 스냅숏 크기·체크섬·리플레이·Fusion 검사는 모두 통과. 미확인(사용자): Play 손맛·연출, 봇이 두 카드를 쓰는 판단(봇 변경 없음), 두 PC 온라인.
+
 - **2026-12-08 파워업 카드 개발 안내 문서(사용자 요청: 카드 수십 장을 세션을 나눠 개발).** [카드 개발 안내](../CARD_DEV_GUIDE.md)
   - 새 파일 `docs/ai_docs/CARD_DEV_GUIDE.md`: 새 검토·구현 세션이 코드 탐색 없이 시작하도록 Notion 위치, 코드 지도, 지킬 것, 카드 하나의 흐름, 세션 지시문 예시, 남은 단계(3~5) 계획을 한곳에 모음. 현행 명세는 현재 동작, PROGRESS는 기록이라 순서·위치 안내를 맡을 문서가 없었다. 세션 그룹 노트의 계획 초안(3~5단계)을 저장소로 옮김. `ai_docs/README.md`에 연결.
 

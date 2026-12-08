@@ -183,7 +183,7 @@ namespace Knockbox.Simulation
 
             // 3) 돌린 좌표계에서 기존 이동
             bool wasGrounded = f.Grounded;
-            int start = events.Count;
+            int start = events.Count, ruleStart = events.RuleCount;
             ToLocal(ref f, g);
             sbyte facing = f.Facing;
             FighterMovement.IntegrateCore(ref f, local, pressed, config, arena.Rotated(g), index, tick, events, out scratch);
@@ -191,6 +191,7 @@ namespace Knockbox.Simulation
             ToWorld(ref f, g);
             UpdateFacing(ref f, local.MoveX, g);
             events.RotateSince(start, g);
+            events.RotateRulesSince(ruleStart, g);
             // 점프로 떠나면 방향 기억 삭제(다시 붙을 때 키가 눌려 있으면 새로 누른 것).
             if (wasGrounded && (pressed & InputButtons.Jump) != 0 && !f.Grounded)
                 f.SurfaceCirc = 0;
@@ -203,7 +204,7 @@ namespace Knockbox.Simulation
             var rotated = arena.Rotated(g);
             var otherLocal = other;
             otherLocal.Position = ToLocal(other.Position, g);
-            int start = events.Count;
+            int start = events.Count, ruleStart = events.RuleCount;
             ToLocal(ref f, g);
             sbyte facing = f.Facing;
             FighterMovement.ResolveContactsCore(ref f, otherLocal, scratch, config, rotated, index, tick, events);
@@ -226,6 +227,7 @@ namespace Knockbox.Simulation
             }
             ToWorld(ref f, g);
             events.RotateSince(start, g);
+            events.RotateRulesSince(ruleStart, g);
             if (stick.X == 0f && stick.Y == 0f)
             {
                 // 지형 조각 위에 서 있으면 기억해 둔다(그 조각의 중력장 안에서 모서리를 감아 돌 때 속도를 함께 돌림).

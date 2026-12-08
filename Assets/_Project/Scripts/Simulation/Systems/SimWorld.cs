@@ -304,6 +304,8 @@ namespace Knockbox.Simulation
                 FighterCombat.ResolveFragmentReach(ref s.Fighter0, ref s.Fighter1, frozen0, frozen1, Config, s.Tick, ref reach);
             TerrainDestruction.PickUpReached(ref s, reach, Config, Arena, Events);
             TerrainDestruction.AfterFighters(ref s, prev0, prev1, Config, Arena, Events);
+            // 유성화(2026-12-08 카드 3단계): 이번 틱의 박힘·파편 폭발을 모아 지형을 부수고 선수마다 한 번 피해를 준다(파워업 설정만).
+            TerrainDestruction.ResolveBlasts(ref s, Config, Arena, Events);
             FighterCombat.ReleaseOrphanHold(ref s.Fighter0, s.Fighter1, 0, s.Tick, Events);
             FighterCombat.ReleaseOrphanHold(ref s.Fighter1, s.Fighter0, 1, s.Tick, Events);
             FighterCombat.SettleThrowDamage(ref s.Fighter0, 0, Config, s.Tick, Events);

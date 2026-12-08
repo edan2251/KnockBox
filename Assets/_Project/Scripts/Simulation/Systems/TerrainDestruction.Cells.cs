@@ -386,7 +386,7 @@ namespace Knockbox.Simulation
         /// - 던지기 칸은 큰 조각(칸 모양), 나머지와 3단은 부스러기.
         /// </summary>
         static bool CellImpact(ref SimState s, int index, int kind, int role, int slot, Vec2 p, Vec2 into, Vec2 dir, Vec2 center, Vec2 velocity,
-            SimConfig config, ArenaDef arena, SimEventBuffer events, Scratch sc, out bool opened)
+            SimConfig config, ArenaDef arena, SimEventBuffer events, Scratch sc, out bool opened, float pierceWidth = 0f)
         {
             opened = false;
             if (role != RoleOpen && role != RoleThrow)
@@ -426,9 +426,12 @@ namespace Knockbox.Simulation
             var side = new Vec2(-dir.Y, dir.X);
             float mid = Vec2.Dot(side, center);
             float corridor = SimMath.Max(0.1f, config.HalfBody - CorridorInset);
+            // 관통 투척(2026-12-08 카드 3단계): 통로는 몸 반 크기 × 배율(2장은 넓다), 정면에 가까우면 얇거나 패인 자리가 아니어도 뚫는다.
+            if (pierceWidth > 0f)
+                corridor = config.HalfBody * pierceWidth;
             float near = Vec2.Dot(dir, p) - 0.05f;
             bool thin = ConnectedThickness(arena, region, side, mid, corridor, dir, near, sc) <= d.ThinPierce;
-            bool pierce = cos >= d.PierceCos && (weakened || thin);
+            bool pierce = cos >= d.PierceCos && (weakened || thin || pierceWidth > 0f);
             {
                 float depth = pierce ? d.PierceDepth : d.CellDentDepth;
                 float w = pierce || role != RoleThrow ? corridor : d.PierceHalfWidth;
@@ -455,7 +458,7 @@ namespace Knockbox.Simulation
             // 파편 채굴(2026-12-08 카드 2단계, 같은 날 피드백 "파괴된 만큼"): 3단이 떼어 낸 칸마다(큰 것부터, 최대 MinedShards) 부스러기 대신 그 칸 모양 조각으로 남긴다.
             // 한 비행의 파괴 기회는 한 번(SpendLaunch)이라 한 돌진에 한 번만이다.
             int mine = role == RoleOpen && (index == 0 || index == 1) ? Augments.MinedShards(s.GetFighter(index).Augments, config) : 0;
-            int mineStacks = mine > 0 ? Augments.CardStacks(s.GetFighter(index).Augments, CardCollectionRules.ShardMining, config) : 0;
+            int mineStacks = mine > 0 ? Augments.MiningStacks(s.GetFighter(index).Augments, config) : 0;
             int minedOut = 0;
             var apex = p - dir * d.ApexBack;
             // 떼어 낼 칸을 먼저 모두 없애고 맵에 반영한 뒤 조각을 만든다(조각이 막 떨어진 이웃 칸과 겹친다고 보지 않게).

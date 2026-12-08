@@ -792,9 +792,18 @@ namespace Knockbox.Simulation
             int kind = f.Action == ActionState.Thrown ? KindThrown : f.Action == ActionState.Lunge ? KindLunge : KindKnock;
             int role = RoleOf(kind, SimMath.Length(f.Velocity), f, config);
             var velocity = f.Velocity;
-            if (!Impact(ref s, index, kind, role, f.Position, velocity, config, arena, events, out bool opened))
+            // 관통 투척(2026-12-08 카드 3단계): 던진 사람이 카드를 가졌으면 정면 충격은 늘 뚫고(통로 폭 × 배율), 이 비행의 파괴 기회를 쓰지 않는다.
+            // 뚫었으면 바로 다음 벽도 부술 수 있고, 패이기만 했으면 기존 재충격 대기(ImpactCooldownTicks)만 둔다.
+            float pierce = kind == KindThrown ? ThrownPierce(s, f, index, config, arena) : 0f;
+            if (!Impact(ref s, index, kind, role, f.Position, velocity, config, arena, events, out bool opened, out int piece, pierce))
                 return;
-            SpendLaunch(ref s, index, role);
+            if (pierce > 0f)
+            {
+                if (opened)
+                    SetCooldown(ref s, index, 0);
+            }
+            else
+                SpendLaunch(ref s, index, role);
             if (!opened || f.Action == ActionState.Lunge)
                 return;
             // 뚫고 지나감: 속도는 PassThroughKeep만. 던져진 몸은 벽꽝과 같은 충돌 피해를 받는다(뚫었다고 덜 아프지 않게,
@@ -803,9 +812,15 @@ namespace Knockbox.Simulation
             if (config.Rules.ThrowSlamOnly)
             {
                 // 박힘 피해 규칙(2026-12-03): 던진 힘으로 뚫었으면 박힌 것과 같은 피해를 한 번(그 비행의 첫 박힘만).
+                // 관통 투척으로 여러 벽을 뚫어도 박힘은 첫 벽 한 번이다(이후는 던진 힘이 지워져 있다).
+                // 관통 + 유성화(2026-12-08 피드백 "마지막 벽에서 폭발"): 뚫고 나서도 다음 벽을 뚫을 힘(박힘 기준 속도)이 남으면 박힘·폭발을 미루고
+                // 뚫은 벽 수만 센다(같은 지형 덩어리는 한 벽). 마지막 벽이나 더 뚫지 못한 면에서 박히고, 비행이 끝나는 곳에서 센 만큼 커진 폭발이 한 번 난다(ResolveBlasts).
                 float hit = SimMath.Length(velocity);
-                if (hit > 0f)
-                    FighterCombat.TryThrowSlam(ref f, velocity * (-1f / hit), hit, config);
+                if (hit > 0f && pierce > 0f && DefersMeteor(s, f, index, config)
+                    && hit * config.Combat.Destruct.PassThroughKeep >= config.Combat.Grab.ThrownSplatSpeed)
+                    f.PierceWalls = CountPierce(f.PierceWalls, TerrainChunk(arena, piece));
+                else if (hit > 0f)
+                    FighterCombat.TryThrowSlam(ref f, velocity * (-1f / hit), hit, config, index, s.Tick, events);
             }
             else if (f.Action == ActionState.Thrown && c.Body.Enabled)
             {
@@ -883,9 +898,11 @@ namespace Knockbox.Simulation
             return d.LungeReach3;
         }
 
-        static bool Impact(ref SimState s, int index, int kind, int role, Vec2 from, Vec2 velocity, SimConfig config, ArenaDef arena, SimEventBuffer events, out bool opened)
+        static bool Impact(ref SimState s, int index, int kind, int role, Vec2 from, Vec2 velocity, SimConfig config, ArenaDef arena, SimEventBuffer events, out bool opened,
+            out int pieceSlot, float pierceWidth = 0f)
         {
             opened = false;
+            pieceSlot = -1;
             ref readonly var d = ref config.Combat.Destruct;
             float half = config.HalfBody;
             var delta = velocity * SimConfig.Dt;
@@ -904,6 +921,7 @@ namespace Knockbox.Simulation
             }
             if (slot < 0)
                 return false;
+            pieceSlot = slot;
             var sc = new Scratch();
             var piece = s.Terrain.GetPiece(slot);
             int n = arena.HasCells ? SourcePoints(arena.GetBox(arena.PieceBox(slot)), sc.A) : PiecePoints(arena, piece, sc.A, sc);
@@ -928,7 +946,7 @@ namespace Knockbox.Simulation
                 return false;
             }
             if (arena.HasCells)
-                return CellImpact(ref s, index, kind, role, slot, p, into, dir, center, velocity, config, arena, events, sc, out opened);
+                return CellImpact(ref s, index, kind, role, slot, p, into, dir, center, velocity, config, arena, events, sc, out opened, pierceWidth);
             // 각도 배율: 정면 1, 45° 약 0.85, 스치듯 0.5(속도 제곱의 법선 성분은 45°에서 반으로 떨어져 어색했다).
             float cos = vn / SimMath.Max(speedNow, 1e-4f);
             float reachHit = BaseReach(kind, speedNow, config) * (d.AngleFloor + (1f - d.AngleFloor) * cos);
@@ -1659,7 +1677,7 @@ namespace Knockbox.Simulation
                     continue;
                 var before = index == 0 ? before0 : before1;
                 int role = RoleOf(KindLunge, ev.Strength, s.GetFighter(index), config);
-                if (Impact(ref s, index, KindLunge, role, before.Position, ev.Direction * ev.Strength, config, arena, events, out _))
+                if (Impact(ref s, index, KindLunge, role, before.Position, ev.Direction * ev.Strength, config, arena, events, out _, out _))
                     SpendLaunch(ref s, index, role);
             }
             SoftenDentBounce(ref s, before0, 0, config, events);
@@ -1682,7 +1700,7 @@ namespace Knockbox.Simulation
         /// 던져지거나 맞아 날아가는 몸은 그대로 부순다. 파워업 설정이 아니면 0장이라 예전 그대로다.
         /// </summary>
         public static bool MinerLunge(in FighterState f, SimConfig config) =>
-            f.Action == ActionState.Lunge && Augments.CardStacks(f.Augments, CardCollectionRules.ShardMining, config) > 0;
+            f.Action == ActionState.Lunge && Augments.MiningStacks(f.Augments, config) > 0;
 
         static void SmashFragments(ref SimState s, in FighterState before, Vec2 now, int index, SimConfig config, ArenaDef arena, SimEventBuffer events)
         {
@@ -1892,12 +1910,33 @@ namespace Knockbox.Simulation
             var point = from;
             var normal = Vec2.Zero;
             bool closedBoundary = arena.HasBoundary && !config.Combat.Rescue.ObjectsLeave;
+            var direction = SimMath.Normalize(velocity);
+            // 유성화·관통 투척(2026-12-08 카드 3단계): 던진 사람의 카드로 정한다(남이 캔 파편을 주워 던져도 던진 사람 기준).
+            int holder = f.Holder;
+            bool own = holder == 0 || holder == 1;
+            float meteor = own ? Augments.MeteorRadius(s.GetFighter(holder).Augments, config) : 0f;
+            float pierce = own && Active(s, arena) && arena.HasCells ? Augments.PierceWidth(s.GetFighter(holder).Augments, config) : 0f;
+            // 관통 + 유성화(2026-12-08 피드백 "마지막 벽에서 폭발"): 지형마다 터지지 않고 뚫은 지형 덩어리 수를 세어(TargetAim) 비행이 끝나는 곳에서 한 번 터진다.
+            bool hold = meteor > 0f && pierce > 0f;
+            int walls = hold ? PierceWallsOf(f.TargetAim) : 0;
+            int lastPiece = hold ? PierceLastOf(f.TargetAim) : -1;
+            int endBox = -1;
             // 깨어난 몸은 이미 이동이 끝났다. 겹친 면이 있을 때만 충돌 연출을 붙인다.
             if (end && f.Ticks <= d.ShotMaxTicks)
-                ShotSurface(s, arena, self, from, r, closedBoundary, out point, out normal);
+                ShotSurface(s, arena, self, from, r, closedBoundary, out point, out normal, out endBox);
             for (int k = 1; k <= samples && !end; k++)
             {
                 at = from + step * ((float)k / samples);
+                // 유성화: 맵 밖으로 나가는 순간 비행이 끝나 맵 끝에서 터진다(보이지 않는 곳에서 비행 시간 끝에 터지지 않게).
+                // 던진 상대가 경계에 박혀 터지는 것과 같은 규칙이다(카드 연결 규칙 1·6). 유성화가 없는 파편은 예전처럼 계속 난다.
+                if (meteor > 0f && !InMap(at, arena))
+                {
+                    end = true;
+                    point = new Vec2(SimMath.Clamp(at.X, -arena.HalfWidth, arena.HalfWidth), SimMath.Clamp(at.Y, -arena.HalfHeight, arena.HalfHeight));
+                    normal = Vec2.Zero;
+                    endBox = -1;
+                    break;
+                }
                 if (target >= 0 && target < 2)
                 {
                     var p = s.GetFighter(target).Position;
@@ -1909,29 +1948,57 @@ namespace Knockbox.Simulation
                         break;
                     }
                 }
-                end = ShotSurface(s, arena, self, at, r, closedBoundary, out point, out normal);
+                end = ShotSurface(s, arena, self, at, r, closedBoundary, out point, out normal, out endBox);
+                // 지형에 닿음: 부술 수 있는 칸이면 관통은 판정 상자(반 크기 r)를 덮는 원 × 배율에 걸친 칸을 떼어 내고 계속 난다.
+                // 경계·구조물에 닿거나 더 뚫지 못하면 예전처럼 가루가 된다(유성은 그 자리에서 폭발).
+                if (!end || endBox < 0 || pierce <= 0f || !arena.IsPiece(endBox))
+                    continue;
+                int piece = TerrainChunk(arena, arena.PieceSlot(endBox));
+                if (CarveCells(ref s, at, r * 1.42f * pierce, false, direction, arena, events))
+                {
+                    // 같은 지형 덩어리(그린 벽 하나)를 여러 번 파도 한 벽으로 센다(얇게 여러 번 떼어 내므로).
+                    if (hold && piece != lastPiece)
+                    {
+                        walls = SimMath.Min(walls + 1, MaxPierceWalls);
+                        lastPiece = piece;
+                    }
+                    end = ShotSurface(s, arena, self, at, r, closedBoundary, out point, out normal, out endBox);
+                }
             }
             if (!end)
             {
+                if (hold)
+                    f.TargetAim = PackPierce(walls, lastPiece);
                 ref var moving = ref PropState.Get(ref s.Props, self);
                 moving.Position = at;
                 moving.Velocity = velocity;
                 KeepShotOutOfPhysics(ref moving, config);
                 return;
             }
+            f.TargetAim = 0;
+            // 유성화: 비행이 끝난 곳에서 한 번(카드 연결 규칙 6 "투척물 비행 끝"): 지형·경계·구조물에 닿음, 맵 밖으로 나감, 최대 비행 시간, 상대 직격.
+            // 반경은 팽창 단계·뚫은 벽 수만큼 커진다(2026-12-08 시너지).
+            float blast = meteor > 0f
+                ? Augments.MeteorBlastRadius(meteor, Augments.ShotStage(s.GetFighter(holder).Augments, f.Ticks, config), walls, config) : 0f;
+            int blastDamage = Augments.MeteorBlastDamage(walls, config);
+            if (blast > 0f && struck < 0)
+                AddBlast(s.Tick, holder, point, direction, normal, blast, blastDamage, SimEvent.NoFighter, events);
             // 커진 파편은 넓이도 커진다: 타격 세기(히트스탑·연출, 상한 ShotDamageMax)와 부서지는 연출 크기에 쓴다.
             // 체력 피해는 고정값 + 팽창 단계마다 SwellStepDamage(2026-12-08 피드백).
             float area = FragmentArea(f) * swell * swell;
-            var direction = SimMath.Normalize(velocity);
             if (struck >= 0)
             {
                 ref var victim = ref struck == 0 ? ref s.Fighter0 : ref s.Fighter1;
                 int damage = SimMath.Clamp(SimMath.RoundToInt(area * d.ShotDamagePerArea), d.ShotDamageMin, d.ShotDamageMax);
                 // 박힘 규칙 경기(2026-12-03): 체력은 크기와 상관없이 고정값만 깎고, 크기로 계산한 값은 타격 세기(히트스탑·연출)로 쓴다.
                 int healthDamage = config.Rules.ThrowSlamOnly ? config.Combat.FixedDamage.Fragment + ShotDamageBonus(s, f, config) : -1;
-                if (FighterCombat.CanBeHit(victim, config))
+                bool hit = FighterCombat.CanBeHit(victim, config);
+                if (hit)
                     FighterCombat.ProjectileHit(ref victim, struck, damage, direction, d.ShotKnockback, at, config, s.Tick, events, healthDamage);
                 events.Add(new SimEvent(s.Tick, SimEventType.FragmentHit, struck, at, direction, area));
+                // 유성화 직격: 직격 피해에 폭발 피해를 더한다(밀림은 직격 한 번). 맞을 수 없는 상태였으면 반경 판정만 한다.
+                if (blast > 0f)
+                    AddBlast(s.Tick, holder, at, direction, Vec2.Zero, blast, blastDamage, hit ? struck : SimEvent.NoFighter, events);
             }
             else
                 events.Add(new SimEvent(s.Tick, SimEventType.FragmentShatter, f.Holder, point, direction, area) { SurfaceNormal = normal });
@@ -1945,9 +2012,10 @@ namespace Knockbox.Simulation
         static float ShotRadius(in TerrainFragment f) => SimMath.Clamp(FragmentRadius(f) * 0.6f, 0.15f, 0.6f);
 
         // 첫 겹침의 순서와 판정 크기는 그대로 쓰고, 맞은 도형에서 돌가루가 시작할 면만 구한다.
-        static bool ShotSurface(in SimState s, ArenaDef arena, int self, Vec2 at, float r, bool closedBoundary, out Vec2 point, out Vec2 normal)
+        // box: 맞은 것이 지형이면 그 상자 번호, 경계·구조물·없음은 −1.
+        static bool ShotSurface(in SimState s, ArenaDef arena, int self, Vec2 at, float r, bool closedBoundary, out Vec2 point, out Vec2 normal, out int box)
         {
-            int box = TerrainCollision.FirstSolidOverlap(at, r, arena);
+            box = TerrainCollision.FirstSolidOverlap(at, r, arena);
             if (box >= 0)
             {
                 ref readonly var b = ref arena.GetBox(box);

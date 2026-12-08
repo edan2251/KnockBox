@@ -240,7 +240,11 @@ namespace Knockbox.Simulation
         /// <summary>지금 상태로 지난 틱(오래된 조각부터 부서진다).</summary>
         public short Ticks;
         public short V0X, V0Y, V1X, V1Y, V2X, V2Y, V3X, V3Y, V4X, V4Y, V5X, V5Y;
-        /// <summary>AimDirections로 저장한 현재 방향과 목표 방향. 던지기를 누르면 목표 방향을 고정한다. 0은 회전 상태 없음.</summary>
+        /// <summary>
+        /// AimDirections로 저장한 현재 방향과 목표 방향. 던지기를 누르면 목표 방향을 고정한다. 0은 회전 상태 없음.
+        /// 던진 뒤(Shot)에는 둘 다 0이고 조준에 쓰지 않는다. 유성화 + 관통 투척(2026-12-08)일 때만 날아가는 동안 TargetAim에
+        /// 뚫은 지형 덩어리 수와 마지막 덩어리를 담는다(TerrainDestruction.PackShotPierce, 비행이 끝나면 0).
+        /// </summary>
         public byte CarryAim, TargetAim;
         public Vec2 CarryPosition;
 
