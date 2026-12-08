@@ -230,6 +230,7 @@ namespace Knockbox.Simulation
     [Serializable]
     public struct TerrainFragment
     {
+        public const byte BoxTint = 4;
         public const int MaxVertices = 6;
         public byte Mode;
         /// <summary>든(Held)·던진(Flying) 선수, 없으면 −1.</summary>

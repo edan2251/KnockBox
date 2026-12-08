@@ -139,7 +139,7 @@ namespace Knockbox.Presentation
         }
 
         public void Render(ArenaView view, ArenaDef arena, in SimState previous, in SimState current, float alpha, Color terrain, SimConfig config, float dt,
-            InputFrame input0 = default, InputFrame input1 = default)
+            InputFrame input0 = default, InputFrame input1 = default, Color? propColor = null)
         {
             bool pieces = arena != null && arena.PieceCount > 0;
             if (pieces)
@@ -166,7 +166,7 @@ namespace Knockbox.Presentation
             }
             used = 0;
             var crack = PaletteAsset.Scaled(terrain, 0.3f);
-            bool active = pieces && current.Terrain.Enabled;
+            bool active = (pieces || arena != null && arena.HasBreakableBoxes) && current.Terrain.Enabled;
             for (int i = 0; i < Impacts; i++)
                 RenderImpact(i, active ? current.Terrain.GetImpact(i) : TerrainImpact.Empty, view, arena, crack, config, dt);
             if (active && arena.HasCells)
@@ -177,7 +177,7 @@ namespace Knockbox.Presentation
             frameDt = dt;
             drawingBox = -1;
             for (int i = 0; i < Fragments; i++)
-                RenderFragment(i, arena, previous, current, alpha, terrain, config, active, input0, input1);
+                RenderFragment(i, arena, previous, current, alpha, terrain, config, active, input0, input1, propColor ?? terrain);
         }
 
         // 금 --------------------------------------------------------------------------------------
@@ -525,8 +525,16 @@ namespace Knockbox.Presentation
         static float Angle(Vec2 rotation) => Mathf.Atan2(rotation.Y, rotation.X) * Mathf.Rad2Deg;
         static Vector2 ToView(Vec2 point) => new Vector2(point.X, point.Y);
 
+        public static Color FragmentMaterialColor(Color material)
+        {
+            Color.RGBToHSV(material, out float h, out float s, out float v);
+            var color = Color.HSVToRGB(h, s, v >= .55f ? v * .72f : v + .30f);
+            color.a = material.a;
+            return color;
+        }
+
         void RenderFragment(int i, ArenaDef arena, in SimState previous, in SimState current, float alpha, Color terrain, SimConfig config, bool active,
-            in InputFrame input0, in InputFrame input1)
+            in InputFrame input0, in InputFrame input1, Color propColor)
         {
             var f = active && i < arena.FragmentBodyCount ? current.Terrain.GetFragment(i) : default;
             bool shown = active && f.Mode != FragmentMode.None && f.VertexCount >= 3;
@@ -637,9 +645,9 @@ namespace Knockbox.Presentation
             fragmentBase[i] = new Vector3(at.x, at.y, 0f) + offset;
             tr.SetPositionAndRotation(fragmentBase[i], rot);
             tr.localScale = new Vector3(size.x * swell, size.y * swell, 1f);
-            // 외곽선 없이 지형 색 덩어리. 조각마다 아주 조금 다른 명암으로 서로 구분된다.
-            // 결과 화면 점수 숫자 조각은 그 숫자 색(P1·P2·중립 글자), 지형 조각은 지형 색.
-            var baseColor = f.Tint == 1 ? palette.FighterBody(0) : f.Tint == 2 ? palette.FighterBody(1) : f.Tint == 3 ? PaletteAsset.Scaled(PaletteAsset.Neutral, .86f) : terrain;
+            bool material = f.Tint == 0 || f.Tint == TerrainFragment.BoxTint;
+            var baseColor = material ? FragmentMaterialColor(f.Tint == TerrainFragment.BoxTint ? propColor : terrain)
+                : f.Tint == 1 ? palette.FighterBody(0) : f.Tint == 2 ? palette.FighterBody(1) : PaletteAsset.Scaled(PaletteAsset.Neutral, .86f);
             var fill = PaletteAsset.Scaled(baseColor, i % 3 == 0 ? 0.93f : i % 3 == 1 ? 1f : 0.88f);
             fragmentFill[i].color = glow > 0f ? Color.Lerp(fill, palette.flash, glow) : fill;
         }

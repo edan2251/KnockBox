@@ -46,7 +46,7 @@ namespace Knockbox.Simulation
         /// <summary>라운드 시작 상태. 파괴 조각 맵이면 켜고(원래 지형이 자리 0부터), 아니면 꺼서 해시에서 뺀다.</summary>
         public static TerrainState Init(ArenaDef arena)
         {
-            var t = new TerrainState { Enabled = arena != null && arena.PieceCount > 0 };
+            var t = new TerrainState { Enabled = arena != null && (arena.PieceCount > 0 || arena.HasBreakableBoxes) };
             for (int i = 0; i < Slots; i++)
                 t.SetPiece(i, t.Enabled && !arena.HasCells && i < arena.PieceSourceCount ? new TerrainPiece { Source = (short)i } : TerrainPiece.Empty);
             for (int i = 0; i < TerrainState.ImpactCapacity; i++)
@@ -59,10 +59,26 @@ namespace Knockbox.Simulation
         /// <summary>경기 맵 준비. 설정이 꺼져 있으면 그대로 돌려준다.</summary>
         public static ArenaDef PrepareArena(ArenaDef arena, SimConfig config) => PrepareArena(arena, config, TerrainState.FragmentCapacity);
 
-        static ArenaDef PrepareArena(ArenaDef arena, SimConfig config, int fragments) =>
-            arena == null || !config.Combat.Destruct.Enabled ? arena
-            : config.Combat.Destruct.Cells ? PrepareCells(arena, config, fragments)
-            : arena.WithDestructiblePieces(Slots, fragments);
+        static ArenaDef PrepareArena(ArenaDef arena, SimConfig config, int fragments)
+        {
+            if (arena == null) return null;
+            if (arena.BoxAndBoundaryRules && !config.Combat.Destruct.BreakableBoxes) arena = arena.PreparationSource ?? arena;
+            if (!config.Combat.Destruct.Enabled) return arena;
+            if (!config.Combat.Destruct.Cells) return arena.WithDestructiblePieces(Slots, fragments);
+            if (arena.BoxAndBoundaryRules) return arena;
+            if (config.Combat.Destruct.BreakableBoxes) arena = arena.PreparationSource ?? arena;
+            var prepared = arena.PieceCount > 0 ? arena : PrepareCells(arena, config, fragments);
+            if (config.Combat.Destruct.BreakableBoxes)
+                prepared = prepared.WithBoxFractures(config, fragments);
+            return prepared;
+        }
+
+        internal static ArenaDef BoxCells(Vec2 half, SimConfig config)
+        {
+            var box = new ArenaBox(TerrainKind.Solid, -half.X, -half.Y, half.X, half.Y);
+            var local = new ArenaDef("box", new[] { box }, Vec2.Zero, Vec2.Zero);
+            return PrepareCells(local, config, 0, 64);
+        }
 
         /// <summary>
         /// 한 경기가 쓰는 맵 목록 전체를 준비한다(2026-11-26: 선수가 닿는 모든 지형). 경기 맵과 결과 공간은 조각 예비 몸까지,
@@ -80,17 +96,18 @@ namespace Knockbox.Simulation
         /// <summary>공유 맵 정의를 처음 모양(모든 원래 지형, 예비 몸 기본 모양)으로 되돌린다. 새 라운드의 시작 위치 땅 찾기 전에 부른다.</summary>
         public static void ResetArena(ArenaDef arena)
         {
-            if (arena != null && arena.PieceCount > 0)
-                Apply(Init(arena), arena);
+            if (arena == null) return;
+            arena.SyncBoxes(default);
+            if (arena.PieceCount > 0 || arena.HasBreakableBoxes) Apply(Init(arena), arena);
         }
 
-        static bool Active(in SimState s, ArenaDef arena) => s.Terrain.Enabled && arena.PieceCount > 0;
+        static bool Active(in SimState s, ArenaDef arena) => s.Terrain.Enabled && (arena.PieceCount > 0 || arena.HasBreakableBoxes);
 
         /// <summary>공유 맵 정의의 조각 자리(모양·없어짐)와 조각 예비 몸 모양을 이 상태로 맞춘다(Step 시작·끝, 충격 직후, 연출 그리기 전).</summary>
         public static void Sync(in SimState s, ArenaDef arena)
         {
-            if (arena == null || arena.PieceCount == 0)
-                return;
+            if (arena == null || (arena.PieceCount == 0 && !arena.HasBreakableBoxes)) return;
+            arena.SyncBoxes(s.Props);
             if (s.Terrain.Enabled)
                 Apply(s.Terrain, arena);
             else
@@ -1028,6 +1045,20 @@ namespace Knockbox.Simulation
             {
                 at = k == 0 ? from + dir * 0.02f : from + delta * ((float)k / steps) + dir * 0.02f;
                 slot = TouchedPiece(arena, at, half);
+                if (slot >= 0 || !arena.HasBreakableBoxes) continue;
+                for (int body = 0; body < s.Props.Count; body++)
+                {
+                    if (!BoxFace(s, arena, body, at, half, out var point, out var normal)) continue;
+                    if (Vec2.Dot(velocity, normal) >= 0f) continue;
+                    if (role != RoleThrow && role != RoleOpen) return false;
+                    var target = new BoxCut(s.Props, arena, body);
+                    pieceSlot = -2 - target.Source;
+                    var frame = target.Frame;
+                    return CellImpact(ref s, index, kind, role, 0, frame.ToLocal(point),
+                        PropBody.InverseRotate(frame.Rotation, -normal), PropBody.InverseRotate(frame.Rotation, dir),
+                        frame.ToLocal(at - dir * .02f), PropBody.InverseRotate(frame.Rotation, velocity),
+                        config, target.Layout.Cells, events, new Scratch(), out opened, pierceWidth, target);
+                }
             }
             if (slot < 0)
                 return false;
@@ -1726,13 +1757,13 @@ namespace Knockbox.Simulation
             // 방금 바뀐 지형(떼어 낸 자리)을 맵에 반영한 뒤 겹침을 본다.
             if (arena.PieceCount > 0)
                 Apply(s.Terrain, arena);
-            if (BoxBlocked(center, axis, normal, half, arena))
+            if (BoxBlocked(s, center, axis, normal, half, arena))
             {
                 var push = SimMath.Normalize(v);
                 bool freed = false;
                 for (int k = 1; k <= 20 && !freed; k++)
                 {
-                    if (!BoxBlocked(center + push * (0.1f * k), axis, normal, half, arena))
+                    if (!BoxBlocked(s, center + push * (0.1f * k), axis, normal, half, arena))
                     {
                         var shift = push * (0.1f * k);
                         center += shift;
@@ -1989,7 +2020,7 @@ namespace Knockbox.Simulation
             Scratch sc = null;
             for (int b = 0; b < s.Props.Count && b < arena.DynamicPropCount; b++)
             {
-                if (arena.IsFragmentBody(b) || s.Props.IsDestroyed(b))
+                if (arena.IsFragmentBody(b) || arena.IsBoxBody(b) || s.Props.IsDestroyed(b))
                     continue;
                 ref readonly var def = ref arena.GetProp(arena.DynamicProp(b));
                 if (!def.HasShape)
@@ -2142,7 +2173,7 @@ namespace Knockbox.Simulation
             int holder = f.Holder;
             bool own = holder == 0 || holder == 1;
             float meteor = own ? Augments.MeteorRadius(s.GetFighter(holder).Augments, config) : 0f;
-            float pierce = own && Active(s, arena) && arena.HasCells ? Augments.PierceWidth(s.GetFighter(holder).Augments, config) : 0f;
+            float pierce = own && Active(s, arena) && (arena.HasCells || arena.HasBreakableBoxes) ? Augments.PierceWidth(s.GetFighter(holder).Augments, config) : 0f;
             // 관통 + 유성화(2026-12-08 피드백 "마지막 벽에서 폭발"): 지형마다 터지지 않고 뚫은 지형 덩어리 수를 세어(TargetAim) 비행이 끝나는 곳에서 한 번 터진다.
             bool hold = meteor > 0f && pierce > 0f;
             int walls = hold ? PierceWallsOf(f.TargetAim) : 0;
@@ -2181,9 +2212,9 @@ namespace Knockbox.Simulation
                 end = ShotSurface(s, arena, self, sibling, at, r, closedBoundary, out point, out normal, out endBox);
                 // 지형에 닿음: 부술 수 있는 칸이면 관통은 판정 상자(반 크기 r)를 덮는 원 × 배율에 걸친 칸을 떼어 내고 계속 난다.
                 // 경계·구조물에 닿거나 더 뚫지 못하면 예전처럼 가루가 된다(유성은 그 자리에서 폭발).
-                if (!end || endBox < 0 || pierce <= 0f || !arena.IsPiece(endBox))
+                if (!end || pierce <= 0f || (endBox > -2 && !arena.IsPiece(endBox)))
                     continue;
-                int piece = TerrainChunk(arena, arena.PieceSlot(endBox));
+                int piece = TerrainChunk(arena, endBox <= -2 ? endBox : arena.PieceSlot(endBox));
                 if (CarveCells(ref s, at, r * 1.42f * pierce, false, direction, arena, events))
                 {
                     // 같은 지형 덩어리(그린 벽 하나)를 여러 번 파도 한 벽으로 센다(얇게 여러 번 떼어 내므로).
@@ -2242,7 +2273,7 @@ namespace Knockbox.Simulation
         static float ShotRadius(in TerrainFragment f) => SimMath.Clamp(FragmentRadius(f) * 0.6f, 0.15f, 0.6f);
 
         // 첫 겹침의 순서와 판정 크기는 그대로 쓰고, 맞은 도형에서 돌가루가 시작할 면만 구한다.
-        // box: 맞은 것이 지형이면 그 상자 번호, 경계·구조물·없음은 −1.
+        // box: 지형은 상자 번호, 일반 물리 상자는 −2−원래 몸 번호, 경계·다른 구조물·없음은 −1.
         // sibling: 이 선수가 던진 다른 조각은 지나간다(다중 들기 묶음, −1이면 없음).
         static bool ShotSurface(in SimState s, ArenaDef arena, int self, int sibling, Vec2 at, float r, bool closedBoundary, out Vec2 point, out Vec2 normal, out int box)
         {
@@ -2268,8 +2299,14 @@ namespace Knockbox.Simulation
             }
             for (int i = 0; i < s.Props.Count && i < arena.DynamicPropCount; i++)
             {
-                if (i == self || s.Props.IsDestroyed(i))
-                    continue;
+                if (i == self || s.Props.IsDestroyed(i)) continue;
+                if (arena.IsBoxBody(i))
+                {
+                    if (!BoxFace(s, arena, i, at, r, out point, out normal)) continue;
+                    int source = PropState.At(s.Props, i).BoxSource;
+                    box = -2 - (source == 0 ? i : source - 1);
+                    return true;
+                }
                 if (arena.IsFragmentBody(i))
                 {
                     var other = s.Terrain.GetFragment(i - arena.FragmentBody(0));
@@ -2308,12 +2345,14 @@ namespace Knockbox.Simulation
         }
 
         /// <summary>조각 몸 상자(가운데 center, 축 axis·normal, 반 크기 half)의 꼭짓점·변 가운데·중심 중 하나라도 막는 지형 안인지.</summary>
-        static bool BoxBlocked(Vec2 center, Vec2 axis, Vec2 normal, Vec2 half, ArenaDef arena)
+        static bool BoxBlocked(in SimState state, Vec2 center, Vec2 axis, Vec2 normal, Vec2 half, ArenaDef arena)
         {
             for (int i = -1; i <= 1; i++)
                 for (int j = -1; j <= 1; j++)
-                    if (TerrainCollision.OverlapsSolid(center + axis * (half.X * 0.95f * i) + normal * (half.Y * 0.95f * j), 0.02f, arena))
-                        return true;
+                {
+                    var probe = center + axis * (half.X * .95f * i) + normal * (half.Y * .95f * j);
+                    if (TerrainCollision.OverlapsSolid(probe, .02f, arena) || BoxAt(state, arena, probe, .02f)) return true;
+                }
             return false;
         }
 

@@ -18,7 +18,7 @@ namespace Knockbox.Simulation
             {
                 ref readonly var joint = ref arena.GetJoint(i);
                 ref var body = ref PropState.Get(ref state.Props, i);
-                if (joint.RopeMode != RopeBreakMode.Connector || body.Broken != 0) continue;
+                if (joint.Kind != PropJointKind.Rope || joint.RopeMode != RopeBreakMode.Connector || body.Broken != 0) continue;
                 var from = RopeGeometry.Connector(joint, scratch.StartPosition[i], scratch.StartRotation[i]);
                 var to = RopeGeometry.Connector(joint, body.Position, body.Rotation);
                 float t0 = Hit(previous0, f0, frozen0, from, to, joint.ConnectorSize, arena, state.Props, config, out bool travel0);
@@ -117,7 +117,10 @@ namespace Knockbox.Simulation
                 var local = new Vec2(q.X * p.X + q.Y * p.Y, -q.Y * p.X + q.X * p.Y);
                 var d = new Vec2(q.X * delta.X + q.Y * delta.Y, -q.Y * delta.X + q.X * delta.Y);
                 float t = Projectiles.SegmentBox(local, d, -def.HalfSize.X, -def.HalfSize.Y, def.HalfSize.X, def.HalfSize.Y);
-                if (t < 1f - TieEpsilon) return false;
+                if (t >= 1f - TieEpsilon) continue;
+                if (body.BoxSource == 0) return false;
+                foreach (var piece in def.Shape)
+                    if (piece.SegmentHits(local, local + d * (1f - TieEpsilon))) return false;
             }
             return true;
         }

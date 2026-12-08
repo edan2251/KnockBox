@@ -350,6 +350,9 @@ namespace Knockbox.Game
         /// <summary>지금 프리셋들과 기록의 규칙 후보 중에서 기록의 설정 체크섬과 같은 설정을 찾는다. 없으면 null.</summary>
         public SimConfig FindRecordedConfig(InputRecording recording)
         {
+            var current = CreateConfig();
+            if (current.Rules.Format() == recording.Mode && current.ComputeChecksum() == recording.ConfigChecksum)
+                return current;
             var candidates = RecordedRuleCandidates(recording.Mode);
             for (int p = -1; p < (combatPresets != null ? combatPresets.Length : 0); p++)
             {
@@ -382,11 +385,13 @@ namespace Knockbox.Game
                                 for (int cursorCarry = 0; cursorCarry < (slime == 1 && destruct == 1 ? 2 : 1); cursorCarry++)
                                 // 2026-12-06부터 잡기 수정(헛잡기 후 이동·상대·파편 같은 기준) 기록(슬라임 조작과 함께만 켠다).
                                 for (int grabRevision = 0; grabRevision < (slime == 1 ? 2 : 1); grabRevision++)
+                                // 물리 상자·경계 수정은 보로노이 지형을 켠 경기에서만 사용한다.
+                                for (int boxRevision = 0; boxRevision < (cells == 1 ? 2 : 1); boxRevision++)
                                 {
                                     var config = CreateConfig(tuning, candidate, online == 1,
                                         controls != 2, controls == 0, controls == 0 && balance == 0, smoothBoxes: boxResponse == 0, stableConnectors: connectorResponse == 0,
                                         grip: grip == 1, destruct: destruct == 1, cells: cells == 1, slime: slime == 1, cursorCarry: cursorCarry == 1,
-                                        grabRevision: grabRevision == 1);
+                                        grabRevision: grabRevision == 1, breakableBoxes: boxRevision == 1);
                                     if (config.ComputeChecksum() == recording.ConfigChecksum)
                                         return config;
                                     if (!candidate.LegacyMatch)
@@ -791,7 +796,7 @@ namespace Knockbox.Game
                 stableConnectors: combatTuning == null || combatTuning.StableConnectorContacts,
                 grip: grip, destruct: destruct, cells: voronoiCells, slime: slimeCharacter && grip, cursorCarry: true,
                 // 2026-12-06 잡기 수정(헛잡기 후 이동·상대·파편 같은 기준). 슬라임 조작 경기에만 적용된다.
-                grabRevision: true);
+                grabRevision: true, breakableBoxes: true);
             return includeFrontend && brawlExperiment
                 ? CardCollectionRules.Apply(config, resultsSpace: resultsMap != null, lobbySpace: lobbyMap != null, vsIntro: false, lobbyExit: true,
                     resultsCeremonyTicks: ResultsCeremonyTicksFor(resultsMap), resultsPropReleaseTick: ResultsPropReleaseTickFor(resultsMap), cardDraft: true,
@@ -824,7 +829,7 @@ namespace Knockbox.Game
         SimConfig CreateConfig(CombatTuning combat, in RuleSet ruleSet, bool onlineRematch = false,
             bool separateChargeInput = true, bool combinedAttackInput = true,
             bool revisedBalance = true, bool smoothBoxes = false, bool stableConnectors = false, bool grip = false,
-            bool destruct = false, bool cells = false, bool slime = false, bool cursorCarry = false, bool grabRevision = false)
+            bool destruct = false, bool cells = false, bool slime = false, bool cursorCarry = false, bool grabRevision = false, bool breakableBoxes = false)
         {
             var match = movementTuning != null ? movementTuning.Match : MatchParams.Default;
             var movement = movementTuning != null ? movementTuning.Movement : MovementParams.Default;
@@ -843,6 +848,7 @@ namespace Knockbox.Game
             {
                 brawlCombat.Destruct = DestructParams.Default;
                 brawlCombat.Destruct.Cells = cells;
+                brawlCombat.Destruct.BreakableBoxes = cells && breakableBoxes;
                 brawlCombat.Destruct.CursorCarry = cursorCarry && brawlCombat.Grip.SlimeHandling;
                 // 2026-11-26: 지형이 부서지는 경기는 경계 구조 튕김(밖으로 나가면 위로 띄워 다시 들어옴).
                 brawlCombat.Rescue = BoundaryRescueParams.Default;

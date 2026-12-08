@@ -25,7 +25,8 @@ namespace Knockbox.Game.Online
         // 2026-12-03 9936 → 9884: 박힘 피해 방향(선수당 Vec2, 두 선수 +16) 추가, 무기 상태(SimState.Weapon) 삭제. 무기가 꺼진 경기의 상태 체크섬은 그대로.
         // 2026-12-05 9884 → 9900: 모놀리스 개편의 카드 다섯째 칸(선수당 AugmentState.Slot4)과 경기 시작 선택(MatchState.OpeningLeft·OpeningNext).
         //   세 값이 0인 그 전 기록의 상태 체크섬은 그대로.
-        public const int ByteCount = 9900;
+        // 2026-12-08: surviving box cells and their source for each physics body.
+        public const int ByteCount = 10284;
         public const int WordCount = ByteCount / sizeof(int);
         public fixed int Words[WordCount];
 

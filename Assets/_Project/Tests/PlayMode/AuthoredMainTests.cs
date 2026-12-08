@@ -47,6 +47,32 @@ namespace Knockbox.Tests.PlayMode
         {if(loaded.IsValid()&&loaded.isLoaded)yield return SceneManager.UnloadSceneAsync(loaded);yield return PlayModeSceneScope.OpenEmpty();}
         Button ButtonAt(string path)=>View.Stage.Find(Knockbox.Presentation.SceneObjectName.Path(path)).GetComponent<Button>();
 
+        [UnityTest]
+        public IEnumerator ActualMain_RendersAReleasedCrateShardFromTheMatchTick()
+        {
+            yield return Load();
+            var config = runner.PreviewConfig(false);
+            Assert.IsTrue(config.Combat.Destruct.BreakableBoxes);
+            var box = new PropDef { Id = "crate", Kind = PropKind.LooseBox, HalfSize = new Vec2(.55f, .55f), AnchorProp = -1 };
+            var map = new ArenaDef("CrateTest", new[] { new ArenaBox(TerrainKind.Solid, -12, -3, 12, -2) }, default, default)
+                .WithProps(new[] { box });
+            var arena = TerrainDestruction.PrepareArena(map, config);
+            runner.StartPreparedOnlineMatch(config, new[] { arena }, 17);
+            var state = SimState.CreateRound(config, arena, 17, new Vec2(0, 1.1f), new Vec2(7, 1), MatchPhase.Fighting);
+            state.Fighter0.RestartAction(ActionState.Thrown);
+            state.Fighter0.Velocity = new Vec2(0, -40);
+            runner.World.State = state;
+            Assert.IsTrue(runner.StepOnce());
+            var presenter = runner.GetComponent<MatchPresenter>();
+            presenter.RenderFrame();
+            Assert.AreSame(arena, presenter.BuiltArena);
+            int shard = Enumerable.Range(0, arena.FragmentBodyCount).First(i =>
+                runner.World.State.Terrain.GetFragment(i).Mode == FragmentMode.Loose);
+            Assert.AreEqual(TerrainFragment.BoxTint, runner.World.State.Terrain.GetFragment(shard).Tint);
+            var fragments = Object.FindFirstObjectByType<TerrainBreakView>();
+            Assert.IsTrue(fragments.TryFragmentCenter(shard, out _), "실제 경기 화면에 집을 수 있는 상자 파편이 그려진다");
+        }
+
         // 비공개 음원이 없는 검사 PC에서도 실제 Main의 소스·게인·재생 시계를 검사한다.
         sealed class BattleMusicFixture : System.IDisposable
         {

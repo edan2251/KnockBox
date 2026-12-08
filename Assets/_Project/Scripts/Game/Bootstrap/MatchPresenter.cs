@@ -392,7 +392,6 @@ namespace Knockbox.Game
         void RenderTerrainBreaks(SimWorld world, in SimState previous, in SimState current, float alpha, float dt)
         {
             var arena = world.Arena;
-            TerrainDestruction.Sync(current, arena);
             if (arena.PieceCount > 0 && arena == builtArena && arena.PieceShapeKey != shadowKey)
             {
                 shadowKey = arena.PieceShapeKey;
@@ -400,7 +399,7 @@ namespace Knockbox.Game
                 background.Build(arena, CurrentTheme, palette, shapes, meta.HasLight ? meta.Light : BackgroundView.DefaultLight(arena), meta.Shadow);
             }
             terrainBreakView.Render(arenaView, arena, previous, current, alpha, CurrentTheme.terrain, world.Config, dt,
-                runner.LastStepInput(0), runner.LastStepInput(1));
+                runner.LastStepInput(0), runner.LastStepInput(1), CurrentTheme.prop);
         }
 
         /// <summary>벽꽝 지점 바로 안쪽이 부서지는 지형 조각인지(그 경우 금은 TerrainBreakView가 그린다).</summary>
@@ -728,6 +727,7 @@ namespace Knockbox.Game
             var draw1Previous = previous.Fighter1; var draw1 = current.Fighter1;
             if (stage && cardPickStage.TryGetFighter(0, out var stand0)) draw0Previous = draw0 = stand0;
             if (stage && cardPickStage.TryGetFighter(1, out var stand1)) draw1Previous = draw1 = stand1;
+            TerrainDestruction.Sync(current, world.Arena);
             propView.TickFeedback(dt);
             propView.Render(previous.Props, current.Props, alpha);
             RenderTerrainBreaks(world, previous, current, alpha, dt);

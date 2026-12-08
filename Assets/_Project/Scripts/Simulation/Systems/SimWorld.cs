@@ -170,6 +170,7 @@ namespace Knockbox.Simulation
             if (phase == MatchPhase.Countdown || phase == MatchPhase.Fighting || phase == MatchPhase.KO || resultsProps || phase == MatchPhase.Practice)
             {
                 PropInteraction.PrepareConnectorLoads(s, Arena, Config, PropScratch, phase == MatchPhase.Fighting || phase == MatchPhase.Practice);
+                PropScratch.PiercingShotBodies = TerrainDestruction.PiercingShotBodies(s, Config, Arena);
                 PropPhysics.Step(ref s.Props, Arena, Config, PropScratch, s.Tick, Events);
             }
 

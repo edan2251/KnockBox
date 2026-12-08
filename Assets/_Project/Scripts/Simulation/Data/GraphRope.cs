@@ -7,7 +7,8 @@ namespace Knockbox.Simulation
         public string Id;
         public int Body;
         public PropJoint Joint;
-        public bool Active(in PropState state) => !state.IsDestroyed(Body)
+        public bool AnchorRemoved;
+        public bool Active(in PropState state) => !AnchorRemoved && !state.IsDestroyed(Body)
             && (Joint.OtherBody < 0 || !state.IsDestroyed(Joint.OtherBody));
     }
 }

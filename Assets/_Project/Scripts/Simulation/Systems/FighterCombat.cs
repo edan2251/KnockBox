@@ -1214,6 +1214,8 @@ namespace Knockbox.Simulation
             {
                 TerrainCollision.ResolveX(ref position, holder.Facing, half, arena, holder.Position.X);
                 TerrainCollision.ClampToBoundary(ref position, half, arena);
+                if (arena.BoxAndBoundaryRules && TerrainCollision.OverlapsSolid(position, half, arena))
+                    position = holder.Position;
             }
             return holder.Facing < 0 ? AimDirections.Count / 2 : 0;
         }

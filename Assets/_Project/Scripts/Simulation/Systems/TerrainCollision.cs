@@ -43,7 +43,7 @@ namespace Knockbox.Simulation
             for(int k=0;k<arena.BoxCount;k++)
             {
                 var b=arena.GetBox(k);
-                if(!b.IsPolygon||!Slice(b,p,half,true,out _,out float top,out _,out var n)||n.Y<WalkableNormalY)continue;
+                if((arena.BoxAndBoundaryRules && arena.IsRemoved(k))||!b.IsPolygon||!Slice(b,p,half,true,out _,out float top,out _,out var n)||n.Y<WalkableNormalY)continue;
                 if(SimMath.Abs(top-previous.Y)>SimMath.Abs(step)+.06f)continue;
                 if(top>best)best=top;
             }
@@ -80,7 +80,10 @@ namespace Knockbox.Simulation
                         velocity.X = 0f;
                         sx = 0f;
                     }
+                    if (arena.BoxAndBoundaryRules && arena.HasBoundary)
+                        LimitCorner(ref position, previous, velocity, half, arena, ref contacts);
                 }
+                var beforeVertical = position;
                 if (sy < 0f)
                 {
                     position.Y += sy;
@@ -111,24 +114,12 @@ namespace Knockbox.Simulation
                         sy = 0f;
                     }
                 }
+                if (arena.BoxAndBoundaryRules && arena.HasBoundary)
+                    LimitCorner(ref position, beforeVertical, velocity, half, arena, ref contacts);
             }
 
             if (arena.HasBoundary)
-            {
-                float bx = arena.BoundaryHalfWidth - half, by = arena.BoundaryHalfHeight - half;
-                if (TouchesBoundary(position.X, velocity.X, bx, includeBoundaryTouch))
-                {
-                    contacts.BoundaryX = position.X > 0f ? 1 : -1;
-                    contacts.BoundarySpeedX = SimMath.Max(0f, velocity.X * contacts.BoundaryX);
-                    position.X = bx * contacts.BoundaryX;
-                }
-                if (TouchesBoundary(position.Y, velocity.Y, by, includeBoundaryTouch))
-                {
-                    contacts.BoundaryY = position.Y > 0f ? 1 : -1;
-                    contacts.BoundarySpeedY = SimMath.Max(0f, velocity.Y * contacts.BoundaryY);
-                    position.Y = by * contacts.BoundaryY;
-                }
-            }
+                LimitBoundary(ref position, velocity, half, arena, includeBoundaryTouch, ref contacts);
 
             // 경기장은 벽(또는 경계)으로 닫혀 있으므로 여기 걸리면 버그 신호다.
             float limitX = arena.HalfWidth - half;
@@ -139,6 +130,35 @@ namespace Knockbox.Simulation
                 position.Y = SimMath.Clamp(position.Y, -limitY, limitY);
                 contacts.OutOfBounds = true;
             }
+        }
+
+        static void LimitBoundary(ref Vec2 position, Vec2 velocity, float half, ArenaDef arena, bool includeBoundaryTouch, ref MoveContacts contacts)
+        {
+            float bx = arena.BoundaryHalfWidth - half, by = arena.BoundaryHalfHeight - half;
+            if (TouchesBoundary(position.X, velocity.X, bx, includeBoundaryTouch))
+            {
+                contacts.BoundaryX = position.X > 0f ? 1 : -1;
+                contacts.BoundarySpeedX = SimMath.Max(0f, velocity.X * contacts.BoundaryX);
+                position.X = bx * contacts.BoundaryX;
+            }
+            if (TouchesBoundary(position.Y, velocity.Y, by, includeBoundaryTouch))
+            {
+                contacts.BoundaryY = position.Y > 0f ? 1 : -1;
+                contacts.BoundarySpeedY = SimMath.Max(0f, velocity.Y * contacts.BoundaryY);
+                position.Y = by * contacts.BoundaryY;
+            }
+        }
+
+        // A wall and the play-area edge can occupy the same substep. Keep the first legal
+        // contact position so resolving the next axis cannot step up onto an unreachable roof.
+        static void LimitCorner(ref Vec2 position, Vec2 before, Vec2 velocity, float half, ArenaDef arena, ref MoveContacts contacts)
+        {
+            if (SimMath.Abs(position.X) <= arena.BoundaryHalfWidth - half &&
+                SimMath.Abs(position.Y) <= arena.BoundaryHalfHeight - half) return;
+            LimitBoundary(ref position, velocity, half, arena, false, ref contacts);
+            if (SimMath.Abs(before.X) <= arena.BoundaryHalfWidth - half && SimMath.Abs(before.Y) <= arena.BoundaryHalfHeight - half &&
+                OverlapsSolid(position, half, arena) && !OverlapsSolid(before, half, arena))
+                position = before;
         }
 
         // 잡은 몸이 경계에 멈추는 틱에 나란히 이동한 몸도 같은 면에 닿을 수 있다.

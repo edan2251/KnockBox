@@ -100,10 +100,18 @@ namespace Knockbox.Tests.EditMode
         static bool IsSlamDirection(string path) =>
             path.StartsWith("Fighter0.SlamDirection.", StringComparison.Ordinal) || path.StartsWith("Fighter1.SlamDirection.", StringComparison.Ordinal);
 
-        static SimState StateForChecksum(bool graphEnabled = false, bool forfeit = false)
+        static SimState StateForChecksum(bool graphEnabled = false, bool forfeit = false, bool fractured = false)
         {
             var state = TestWorlds.Create().State;
             state.Props.Graph.Enabled=graphEnabled;
+            // Exercise all three optional destruction fields in every fixed body slot, including the highest mask bit.
+            if (fractured)
+                for (int i = 0; i < PropState.Capacity; i++)
+                {
+                    ref var body = ref PropState.Get(ref state.Props, i);
+                    body.BoxSource = (byte)(i + 1);
+                    body.BoxCells = (1UL << 63) | 1;
+                }
             // 항복 확장은 활성 상태에서 모든 말단 필드를 검사한다. 기본 상태·구 리플레이 해시 검사는 확장을 끈 채 유지한다.
             if (forfeit) state.Match.EndKind = MatchEndKind.SurrenderP1;
             return state;
@@ -113,7 +121,7 @@ namespace Knockbox.Tests.EditMode
         [TestCase(true)]
         public void Checksum_ChangesWhenAnyStateFieldChanges(bool graphEnabled)
         {
-            var baseState = StateForChecksum(graphEnabled, forfeit: true);
+            var baseState = StateForChecksum(graphEnabled, forfeit: true, fractured: true);
             uint baseChecksum = baseState.ComputeChecksum();
             var missing = new StringBuilder();
             int count = 0;
@@ -148,7 +156,7 @@ namespace Knockbox.Tests.EditMode
             foreach (var (path, _) in Leaves(typeof(SimState), ""))
                 if (StateLeafIsActive(path, graphEnabled))
                     leafCount++;
-            var recorded = StateDiff.Record(StateForChecksum(graphEnabled, forfeit: true));
+            var recorded = StateDiff.Record(StateForChecksum(graphEnabled, forfeit: true, fractured: true));
             // 필드가 없어진 폼 시대 자리도 기록 호환을 위해 고정값으로 해시에 남는다. 목록에 적은 것만 허용한다.
             foreach (string slot in LegacyHashSlots)
                 CollectionAssert.Contains(recorded.Names, slot, "기록 호환용 고정값 자리가 해시에서 빠짐");

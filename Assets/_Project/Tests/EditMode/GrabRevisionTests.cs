@@ -489,7 +489,7 @@ namespace Knockbox.Tests.EditMode
 
         [TestCase(0)]
         [TestCase(1)]
-        public void GripReady_FlashesOnlyTheOutlineGreen_ThenReturns(int fighter) => WithSlimeView(fighter, (view, palette, mesh, config) =>
+        public void GripReady_ShortTapFlashesOnlyTheOutlineGreen_ThenReturns(int fighter) => WithSlimeView(fighter, (view, palette, mesh, config) =>
         {
             Assert.AreEqual(new Color32(0x73, 0xF0, 0x5C, 0xFF), (Color32)palette.gripReady);
             var ready = new FighterState { Action = ActionState.GripReady, Facing = 1, Health = 100, AttackDir = new Vec2(1f, 0f) };
@@ -508,9 +508,9 @@ namespace Knockbox.Tests.EditMode
             // 처음 0.12초(7프레임째까지)는 연두 그대로 머문다.
             for (int i = 0; i < 6; i++) Frame(view, config, ready, default);
             AssertRim(palette.gripReady, mesh, "0.12초 동안 연두 그대로");
-            for (int i = 0; i < 2; i++) Frame(view, config, ready, default);
+            for (int i = 0; i < 2; i++) Frame(view, config, idle, default);
             Assert.That(view.GripFlashShade, Is.GreaterThan(0f).And.LessThan(1f), "그 뒤 부드럽게 돌아온다");
-            for (int i = 0; i < 12; i++) Frame(view, config, ready, default);
+            for (int i = 0; i < 12; i++) Frame(view, config, idle, default);
             Assert.AreEqual(0f, view.GripFlashShade, 1e-4f, "모두 약 0.32초 뒤 끝남");
             AssertRim(palette.ink, mesh, "원래 외곽선 색");
         });
@@ -526,8 +526,14 @@ namespace Knockbox.Tests.EditMode
             Frame(view, config, ready, default);
             Assert.Greater(view.HeldShade, 0f, "잡힌 표시는 아직 사라지는 중");
             AssertRim(palette.gripReady, mesh, "연두가 위에 겹친다");
-            for (int i = 0; i < 30; i++) Frame(view, config, ready, default);
-            AssertRim(palette.ink, mesh, "둘 다 끝나면 검은 외곽선");
+            for (int i = 1; i <= 28; i++) { ready.ActionTick = i; Frame(view, config, ready, default); }
+            AssertRim(PaletteAsset.Scaled(palette.gripReady, .70f), mesh, "누르는 동안 같은 연두색의 어두운 지점");
+            ready.ActionTick = 49;
+            Frame(view, config, ready, default);
+            AssertRim(palette.gripReady, mesh, "한 주기 후 다시 밝아진다");
+            ready.RestartAction(ActionState.Idle);
+            Frame(view, config, ready, default);
+            AssertRim(palette.ink, mesh, "손을 떼면 원래 외곽선");
         });
     }
 }

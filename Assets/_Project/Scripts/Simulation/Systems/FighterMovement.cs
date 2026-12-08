@@ -632,6 +632,9 @@ namespace Knockbox.Simulation
                     continue;
                 var up = new Vec2(p.X, top + half + 0.02f);
                 var to = new Vec2(side > 0 ? edge + half + 0.05f : edge - half - 0.05f, up.Y);
+                if (config.Combat.Destruct.BreakableBoxes && arena.HasBoundary &&
+                    (SimMath.Abs(to.X) + half > arena.BoundaryHalfWidth || SimMath.Abs(up.Y) + half > arena.BoundaryHalfHeight))
+                    continue;
                 if (TerrainCollision.OverlapsSolid(up, half - 0.01f, arena) || TerrainCollision.OverlapsSolid(to, half - 0.01f, arena))
                     continue;
                 f.MantleFrom = p;

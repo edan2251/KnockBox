@@ -614,6 +614,8 @@ namespace Knockbox.Simulation
         public float ShotGravity;
         /// <summary>현재 경기의 파편은 상대 잡기의 커서 회전·휘두르기·발사 속도·중력을 공유한다. 이전 기록은 고정 선딜을 쓴다.</summary>
         public bool CursorCarry;
+        /// <summary>제작기의 일반 물리 상자에도 지형 칸 파괴를 적용하는 규칙 버전.</summary>
+        public bool BreakableBoxes;
         public float ShotDamagePerArea;
         public int ShotDamageMin;
         public int ShotDamageMax;
@@ -746,6 +748,7 @@ namespace Knockbox.Simulation
             v.Value(nameof(ShotKnockback), ShotKnockback);
             v.Value(nameof(ShotMaxTicks), ShotMaxTicks);
             if (CursorCarry) v.Value(nameof(CursorCarry), true);
+                if (BreakableBoxes) v.Value(nameof(BreakableBoxes), true);
             v.Value(nameof(SmashHitstop), SmashHitstop);
         }
     }

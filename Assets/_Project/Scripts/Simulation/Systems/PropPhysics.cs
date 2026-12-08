@@ -49,6 +49,7 @@ namespace Knockbox.Simulation
         // 모든 몸이 겹쳐도 몸 번호 순서대로 담을 수 있다. 스냅샷 복원 후에도 매 틱 새로 채운다.
         internal readonly BodyPair[] NearPairs = new BodyPair[PropState.Capacity * (PropState.Capacity - 1) / 2];
         internal int NearPairCount;
+        internal ulong PiercingShotBodies;
         public const int MaxContacts = 512;
         public readonly PropContact[] Contacts = new PropContact[MaxContacts];
         public int ContactCount;
@@ -110,13 +111,14 @@ namespace Knockbox.Simulation
         {
             props = default;
             props.Count = arena.DynamicPropCount;
-            props.Graph.Enabled = arena.HasPropGraph;
+            props.Graph.Enabled = arena.HasPropGraph || arena.HasBreakableBoxes;
             for (int i = 0; i < props.Count; i++)
             {
                 ref var b = ref PropState.Get(ref props, i);
                 b.Position = arena.GetProp(arena.DynamicProp(i)).Center;
                 b.Rotation = new Vec2(1f, 0f);
                 b.LastToucher = -1;
+                if (arena.IsSplitSlot(i)) props.Graph.Destroy(i);
                 b.SleepTicks = arena.GetProp(arena.DynamicProp(i)).StartAwake ? 0 : config.Combat.Props.SleepTicks;
             }
         }
@@ -249,7 +251,7 @@ namespace Knockbox.Simulation
             if (!anyAwake)
                 return;
             CacheBodies(ref props, arena, c, scratch);
-            FindNearPairs(in props, c, scratch);
+            FindNearPairs(in props, arena, c, scratch);
             WakeTouched(ref props, arena, scratch);
             WakeLinked(ref props, arena);
             SyncGraphSleep(ref props, arena, true);
@@ -601,7 +603,7 @@ namespace Knockbox.Simulation
         /// <summary>두 몸이 줄로 바로 이어졌는지(이어진 부품끼리는 충돌하지 않는다).</summary>
         /// <summary>결과 공간 숫자 발판(2026-11-20): 독립 로프로 이은 모양 있는 두 몸(숫자와 콜론 점)은 서로 상자 접촉을 하지 않는다. 모양 없는 기존 맵은 해당 없음.</summary>
         static bool LinkedShapes(ArenaDef arena, int a, int b) =>
-            arena.GetProp(arena.DynamicProp(a)).HasShape && arena.GetProp(arena.DynamicProp(b)).HasShape && arena.GraphLinked(a, b);
+            !arena.IsBoxBody(a) && !arena.IsBoxBody(b) && arena.GetProp(arena.DynamicProp(a)).HasShape && arena.GetProp(arena.DynamicProp(b)).HasShape && arena.GraphLinked(a, b);
 
         static bool Connected(ArenaDef arena, in PropState props, int a, int b) =>
             (arena.GetJoint(a).OtherBody == b && PropState.At(in props, a).Broken == 0)
@@ -660,7 +662,7 @@ namespace Knockbox.Simulation
         }
 
         /// <summary>틱 시작의 외곽과 예측 거리로 가까운 쌍을 고른다. 잠든 몸도 이 틱에 깨어날 수 있다.</summary>
-        static void FindNearPairs(in PropState props, in PropParams c, PropScratch scratch)
+        static void FindNearPairs(in PropState props, ArenaDef arena, in PropParams c, PropScratch scratch)
         {
             int count = 0;
             for (int i = 0; i < props.Count; i++)
@@ -672,6 +674,11 @@ namespace Knockbox.Simulation
                 float speed = scratch.Speed[i];
                 for (int j = i + 1; j < props.Count; j++)
                 {
+                    // The shot sweep drills this box later in the tick. A speculative body contact
+                    // here would wake/deflect the shot before it actually reaches the surface.
+                    if (scratch.PiercingShotBodies != 0 &&
+                        (((scratch.PiercingShotBodies & (1UL << i)) != 0 && arena.IsBoxBody(j)) ||
+                         ((scratch.PiercingShotBodies & (1UL << j)) != 0 && arena.IsBoxBody(i)))) continue;
                     float speculative = (speed + scratch.Speed[j]) * SimConfig.Dt + c.SpeculativeDistance;
                     var otherReach = scratch.Reach[j];
                     float dx = center.X - scratch.Center[j].X;
@@ -702,7 +709,7 @@ namespace Knockbox.Simulation
                 if (awakeA == awakeB || (awakeA ? scratch.Still[i] : scratch.Still[j])
                     || Connected(arena, props, i, j) || LinkedShapes(arena, i, j))
                     continue;
-                Collide(i, PropState.At(in props, i), scratch.Half[i], j, j, PropState.At(in props, j), scratch.Half[j], pair.Speculative, -1f, scratch);
+                PairContacts(props, arena, i, j, pair.Speculative, scratch);
                 bool touched = scratch.ContactCount > 0;
                 scratch.ContactCount = 0;
                 if (!touched)
@@ -735,17 +742,29 @@ namespace Knockbox.Simulation
                     if (b.Position.X + ex + speculative < box.MinX || b.Position.X - ex - speculative > box.MaxX
                         || b.Position.Y + ey + speculative < box.MinY || b.Position.Y - ey - speculative > box.MaxY)
                         continue;
-                    if(box.IsPolygon){CollidePolygon(i,b,half,k,box.Polygon,speculative,scratch);continue;}
+                    if (box.IsPolygon && b.BoxSource == 0) { CollidePolygon(i,b,half,k,box.Polygon,speculative,scratch);continue; }
                     var boxBody = new PropBody
                     {
                         Position = new Vec2((box.MinX + box.MaxX) * 0.5f, (box.MinY + box.MaxY) * 0.5f),
                         Rotation = new Vec2(1f, 0f),
                     };
                     var boxHalf = new Vec2((box.MaxX - box.MinX) * 0.5f, (box.MaxY - box.MinY) * 0.5f);
-                    Collide(i, b, half, -1, TerrainKey + k, boxBody, boxHalf, speculative, -1f, scratch);
+                    if (b.BoxSource == 0)
+                        Collide(i, b, half, -1, TerrainKey + k, boxBody, boxHalf, speculative, -1f, scratch);
+                    else
+                    {
+                        var obstacle = box.IsPolygon ? new ContactShape(box.Polygon) : new ContactShape(boxBody, boxHalf, null);
+                        var pieces = arena.GetProp(arena.DynamicProp(i)).Shape;
+                        for (int p = 0; p < pieces.Length; p++)
+                            ConvexContacts(i, -1, new ContactShape(b, half, pieces[p]), obstacle,
+                                PieceContactKey(PropState.Capacity + k, p, 0), speculative, scratch);
+                    }
                 }
                 if (boundary && arena.HasBoundary)
-                    CollideBoundary(i, b, half, arena, speculative, c.BoundaryRestitution, scratch);
+                {
+                    if (b.BoxSource == 0) CollideBoundary(i, b, half, arena, speculative, c.BoundaryRestitution, scratch);
+                    else CollidePieceBoundary(i, b, arena, speculative, c.BoundaryRestitution, scratch);
+                }
             }
             for (int k = 0; k < scratch.NearPairCount; k++)
             {
@@ -753,7 +772,7 @@ namespace Knockbox.Simulation
                 int i = pair.Body, j = pair.Other;
                 if ((!scratch.Awake[i] && !scratch.Awake[j]) || Connected(arena, props, i, j) || LinkedShapes(arena, i, j))
                     continue;
-                Collide(i, PropState.At(in props, i), scratch.Half[i], j, j, PropState.At(in props, j), scratch.Half[j], pair.Speculative, -1f, scratch);
+                PairContacts(props, arena, i, j, pair.Speculative, scratch);
             }
             for (int k = 0; k < scratch.ContactCount; k++)
             {

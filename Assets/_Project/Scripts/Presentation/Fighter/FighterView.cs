@@ -145,9 +145,8 @@ namespace Knockbox.Presentation
         /// <summary>잡혀 있을 때 몸 색에서 빼는 채도 비율(밝기는 그대로).</summary>
         const float HeldDesaturation = .4f;
         /// <summary>
-        /// 잡기 자세 입력 확인(2026-12-06 사용자 결정): 잡기 자세에 들어가는 순간(GrabStart, Strength 1) 바깥 외곽선만 palette.gripReady로
-        /// 한 번 번쩍인다. GripFlashHold 동안 연두 그대로, 이어서 GripFlashFade 동안 원래 색으로 부드럽게 돌아온다
-        /// (처음 0.12초 동안 곧바로 줄어들던 판은 거의 보이지 않아 같은 날 사용자 요청으로 늘였다). P1·P2 공통, 잡기 성공 여부와 관계없다.
+        /// 잡기 자세에 들어가면 외곽선을 연두색으로 밝힌다. 짧게 누르면 한 번 밝아졌다가
+        /// 원래 색으로 돌아오고, 자세를 유지하는 동안에는 같은 연두색의 명도가 오르내린다.
         /// </summary>
         float gripFlashLeft;
         public const float GripFlashHold = .12f, GripFlashFade = .2f, GripFlashSeconds = GripFlashHold + GripFlashFade;
@@ -556,7 +555,7 @@ namespace Knockbox.Presentation
             pose.localScale = poseScale;
             pose.localRotation = rotation;
 
-            UpdateColors(current, dt, config);
+            UpdateColors(current, dt, alpha, config);
             UpdateEyes(current, dt);
             UpdateGhosts(current, dt, config);
 
@@ -696,7 +695,9 @@ namespace Knockbox.Presentation
             main = palette.energy;
         }
 
-        void UpdateColors(in FighterState f, float dt, SimConfig config)
+        public static float GripReadyBrightness(float seconds) => .85f + .15f * Mathf.Cos(2f * Mathf.PI * seconds / .7f);
+
+        void UpdateColors(in FighterState f, float dt, float alpha, SimConfig config)
         {
             // 물드는 동안 슬라임 몸은 바탕색 위에 아래부터 새 색을 그리고, 스프라이트 몸(슬라임이 아닌 경기)은 색을 섞는다.
             float rise = Mathf.Clamp01(Rise);
@@ -731,7 +732,14 @@ namespace Knockbox.Presentation
             if (outlineFlashLeft <= 0f)
             {
                 line = Color.Lerp(line, heldMarkColor, HeldShade);
-                line = Color.Lerp(line, palette.gripReady, GripFlashShade);
+                if (f.Action == ActionState.GripReady)
+                {
+                    float seconds = Mathf.Max(0f, (f.ActionTick - 1 + alpha) * SimConfig.Dt - GripFlashHold);
+                    line = PaletteAsset.Scaled(palette.gripReady, GripReadyBrightness(seconds));
+                }
+                else if (f.Action != ActionState.Hitstun && f.Action != ActionState.Held && f.Action != ActionState.KO &&
+                         f.Action != ActionState.Lunge && !Charging(f, config))
+                    line = Color.Lerp(line, palette.gripReady, GripFlashShade);
             }
             outline.color = line;
             // 글로: 평소 몸 색, 번쩍일 때 흰색, 충전 2·3단계는 에너지 색으로 조금 더 밝게.

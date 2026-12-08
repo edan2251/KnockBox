@@ -19,6 +19,14 @@ namespace Knockbox.Simulation
         short hitCooldown0, hitCooldown1, strikeCooldown0, strikeCooldown1, sleepTicks, looseTicks;
         sbyte lastToucher;
         byte broken;
+        // Zero for an intact authored body. Fractured pieces refer to the original box's local Voronoi cells.
+        public byte BoxSource;
+        uint cellsLow, cellsHigh;
+        public ulong BoxCells
+        {
+            readonly get => ((ulong)cellsHigh << 32) | cellsLow;
+            set { cellsLow = (uint)value; cellsHigh = (uint)(value >> 32); }
+        }
 
         /// <summary>마지막으로 친 파이터(0, 1, 없으면 -1). 나중의 카드 시스템과 통계용.</summary>
         public int LastToucher { readonly get => lastToucher; set => lastToucher = (sbyte)value; }
@@ -83,6 +91,12 @@ namespace Knockbox.Simulation
             v.Value(nameof(Broken), Broken);
             v.Value(nameof(SleepTicks), SleepTicks);
             v.Value(nameof(LooseTicks), LooseTicks);
+            if (BoxSource != 0)
+            {
+                v.Value(nameof(BoxSource), (int)BoxSource);
+                v.Value(nameof(cellsLow), cellsLow);
+                v.Value(nameof(cellsHigh), cellsHigh);
+            }
             v.Begin(nameof(Warm));
             Warm.Visit(ref v);
             v.End();

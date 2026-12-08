@@ -47,19 +47,27 @@ namespace Knockbox.Simulation
     /// 경기장(04-arena.md). 항상 벽으로 닫혀 있다. 크기는 맵마다: v1(테스트 고정 자료) 32 × 18, v2(경기 순환) 36 × 20.
     /// 시뮬레이션과 연출이 같은 상자 목록을 쓴다. 상태가 아니라 설정처럼 라운드 동안 바뀌지 않는다.
     /// </summary>
-    public sealed class ArenaDef
+    public sealed partial class ArenaDef
     {
         public const int ClassicColumns = 32;
         public const int ClassicRows = 18;
 
         readonly ArenaBox[] boxes;
-        readonly GraphRope[] graphRopes;
+        GraphRope[] graphRopes;
         public int GraphRopeCount => graphRopes.Length;
         public ref readonly GraphRope GetGraphRope(int index) => ref graphRopes[index];
         public bool HasConnectorBodies { get { foreach(var p in props) if(p.IsConnector)return true;return false; } }
         public bool HasPropGraph => GraphRopeCount>0 || HasConnectorBodies;
         /// <summary>결과 공간 숫자 발판(모양 있는 몸·점수 몸)이 있는지(2026-11-20). 있을 때만 지형 해시에 그 모양을 더한다.</summary>
-        public bool HasScoreBodies { get { foreach(var p in props) if(p.HasShape || p.ScoreSlot!=0 || p.ReleaseSpeed!=0) return true; return false; } }
+        public bool HasScoreBodies
+        {
+            get
+            {
+                if (BoxAndBoundaryRules && PreparationSource != null) return PreparationSource.HasScoreBodies;
+                foreach (var p in props) if (p.HasShape || p.ScoreSlot != 0 || p.ReleaseSpeed != 0) return true;
+                return false;
+            }
+        }
 
         /// <summary>두 강체가 독립 로프로 직접 이어져 있는지(결과 공간 숫자와 콜론 점은 서로 상자 접촉을 하지 않는다).</summary>
         public bool GraphLinked(int a, int b)
@@ -67,15 +75,15 @@ namespace Knockbox.Simulation
             for(int k=0;k<graphRopes.Length;k++)
             {
                 ref readonly var r=ref graphRopes[k];
-                if((r.Body==a&&r.Joint.OtherBody==b)||(r.Body==b&&r.Joint.OtherBody==a))return true;
+                if(!r.AnchorRemoved && ((r.Body==a&&r.Joint.OtherBody==b)||(r.Body==b&&r.Joint.OtherBody==a)))return true;
             }
             return false;
         }
         bool hasConvexTerrain;
-        readonly PropDef[] props = new PropDef[0];
+        PropDef[] props = new PropDef[0];
         /// <summary>강체로 움직이는 구조물(지금 구현된 단계 이하)의 번호와 연결. 나머지는 임시 물체 상자.</summary>
-        readonly int[] dynamicProps = new int[0];
-        readonly PropJoint[] joints = new PropJoint[0];
+        int[] dynamicProps = new int[0];
+        PropJoint[] joints = new PropJoint[0];
         /// <summary>PropBoxStart 뒤 상자 k가 어느 구조물의 임시 물체인지.</summary>
         readonly int[] staticProps = new int[0];
 
@@ -115,6 +123,7 @@ namespace Knockbox.Simulation
             SpawnFoot1 = spawnFoot1;
         }
 
+        internal ArenaDef PreparationSource { get; private set; }
         ArenaDef[] rotated;
         int[] pieceOfBox;
 
@@ -145,6 +154,7 @@ namespace Knockbox.Simulation
                 }
                 bool swap = g % 2 == 1;
                 rotated[g] = new ArenaDef(Name, swap ? Rows : Columns, swap ? Columns : Rows, HasBoundary, list, SpawnFoot0, SpawnFoot1);
+                if (BoxAndBoundaryRules) { rotated[g].BoundaryInset = BoundaryInset; rotated[g].BoxAndBoundaryRules = true; }
             }
             pieceOfBox = new int[boxes.Length];
             float fx = HalfWidth - 1f - 1e-3f, fy = HalfHeight - 1f - 1e-3f;
@@ -527,6 +537,7 @@ namespace Knockbox.Simulation
             var arena = new ArenaDef(Name, Columns, Rows, true, all, SpawnFoot0, SpawnFoot1, newProps, staticProps, newDynamic, newJoints, graphRopes);
             // 원래 경계가 있던 맵은 그 경계(테두리 칸 안쪽 면) 그대로, 없던 맵은 경기장 끝.
             arena.BoundaryInset = HasBoundary ? BoundaryInset : 0f;
+            arena.PreparationSource = this;
             arena.FragmentBodyStart = dynamicProps.Length;
             arena.FragmentBodyCount = bodies;
             arena.fragmentKeys = new uint[bodies];
@@ -640,6 +651,7 @@ namespace Knockbox.Simulation
 
         public uint ComputeGeometryChecksum()
         {
+            if (fractureGeometryHash.HasValue) return fractureGeometryHash.Value;
             uint graph=ComputeGraphGeometryChecksum();
             if(!HasScoreBodies)return graph;
             // 결과 공간 숫자 발판(2026-11-20): 모양·점수 몸이 있는 맵만 더한다(그 밖의 맵 해시는 그대로).

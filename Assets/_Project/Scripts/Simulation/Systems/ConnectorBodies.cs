@@ -43,6 +43,15 @@ namespace Knockbox.Simulation
         {
             if(!props.Graph.Enabled||props.IsDestroyed(body))return;
             props.Graph.Destroy(body);
+            WakeNeighbors(ref props, arena, body);
+            // A mixed map may retain a historical fixed-anchor rope on this node.
+            PropState.Get(ref props,body).Broken=1;
+            for(int i=0;i<props.Count;i++)
+                if(arena.GetJoint(i).OtherBody==body){ref var b=ref PropState.Get(ref props,i);b.Broken=1;b.SleepTicks=0;}
+        }
+
+        internal static void WakeNeighbors(ref PropState props, ArenaDef arena, int body)
+        {
             // Keep every body's momentum. Only remove incident edges and wake their surviving endpoints.
             for(int k=0;k<arena.GraphRopeCount;k++)
             {
@@ -61,10 +70,6 @@ namespace Knockbox.Simulation
                 if(SimMath.Abs(b.Position.X-removed.Position.X)<=extent.X+reach.X+.05f
                     && SimMath.Abs(b.Position.Y-removed.Position.Y)<=extent.Y+reach.Y+.05f)b.SleepTicks=0;
             }
-            // A mixed map may retain a historical fixed-anchor rope on this node.
-            PropState.Get(ref props,body).Broken=1;
-            for(int i=0;i<props.Count;i++)
-                if(arena.GetJoint(i).OtherBody==body){ref var b=ref PropState.Get(ref props,i);b.Broken=1;b.SleepTicks=0;}
         }
 
         static float Hit(in FighterState prev,in FighterState now,bool frozen,in PropBody body,Vec2 oldPosition,

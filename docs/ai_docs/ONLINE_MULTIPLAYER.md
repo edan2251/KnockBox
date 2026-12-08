@@ -49,6 +49,8 @@
 
 ## 실행과 확정 경계
 
+2026-12-08 물리 상자 파괴부터 스냅샷은 10,284바이트입니다. 각 강체의 원래 상자 번호와 남은 칸을 복원하고, 충돌 모양과 로프 연결점은 그 상태에서 다시 계산합니다. 접속 버전에는 `snapshot10284`가 들어갑니다. 입력 기록은 `BreakableBoxes`가 포함된 설정 체크섬으로 새 규칙을 구분합니다.
+
 1. 기존 UI가 `FusionConnection`으로 방을 만들거나 참가한다. 코드는 8자리이며 I/O/0/1을 제외하고, 참가 입력의 대소문자·앞뒤 공백을 정규화한다. Client는 잘못된 코드로 새 방을 만들지 않는다.
 2. `OnlineMatch`가 준비한 설정·맵 검증값과 시드를 `LockstepSession`으로 합의한다. 런타임 단조 시계는 `Time.realtimeSinceStartupAsDouble`이며 송수신 시점에 읽는다.
 3. 준비 후 Host가 `FusionPredictionWorld`를 Spawn한다. `OnInput`에서만 외부 입력을 읽고 SDK 버퍼에 넣는다. 재실행 중 키보드·마우스·UI 큐를 다시 읽지 않는다.

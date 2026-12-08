@@ -48,7 +48,7 @@ namespace Knockbox.Simulation
             EndPiercedFlight(ref s, 1, config, events);
             if (events.RuleCount == 0)
                 return;
-            bool carve = arena != null && Active(s, arena) && arena.HasCells;
+            bool carve = arena != null && Active(s, arena) && (arena.HasCells || arena.HasBreakableBoxes);
             for (int e = 0; e < events.RuleCount; e++)
             {
                 var ev = events.Rule(e);
@@ -127,8 +127,8 @@ namespace Knockbox.Simulation
         /// </summary>
         static int TerrainChunk(ArenaDef arena, int slot)
         {
-            if (slot < 0)
-                return -1;
+            if (slot <= -2) return SimMath.Min(62, arena.PieceSourceCount + (-2 - slot));
+            if (slot < 0) return -1;
             int chunk = slot < arena.PieceSourceCount || !arena.HasCells ? slot : arena.PartSource(slot - arena.PieceSourceCount);
             return SimMath.Min(chunk, 62);
         }
@@ -210,8 +210,9 @@ namespace Knockbox.Simulation
                 }
                 (take = take ?? new List<int>()).Add(c);
             }
+            bool boxes = CarveBoxes(ref s, center, radius, byCentroid, direction, arena, events);
             if (take == null)
-                return false;
+                return boxes;
             sc = sc ?? new Scratch();
             float removed = 0f;
             foreach (int c in take)
@@ -237,7 +238,7 @@ namespace Knockbox.Simulation
         /// </summary>
         static float ThrownPierce(in SimState s, in FighterState f, int index, SimConfig config, ArenaDef arena)
         {
-            if (!arena.HasCells || f.Action != ActionState.Thrown || (index != 0 && index != 1)
+            if ((!arena.HasCells && !arena.HasBreakableBoxes) || f.Action != ActionState.Thrown || (index != 0 && index != 1)
                 || SimMath.Length(f.Velocity) < config.Combat.Grab.ThrownSplatSpeed)
                 return 0f;
             return Augments.PierceWidth(s.GetFighter(1 - index).Augments, config);

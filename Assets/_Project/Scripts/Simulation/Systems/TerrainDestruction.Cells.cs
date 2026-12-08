@@ -29,7 +29,7 @@ namespace Knockbox.Simulation
             public readonly List<int> CellRegion = new List<int>();
         }
 
-        static ArenaDef PrepareCells(ArenaDef arena, SimConfig config, int fragments)
+        static ArenaDef PrepareCells(ArenaDef arena, SimConfig config, int fragments, int maxCells = TerrainState.CellCapacity)
         {
             ref readonly var d = ref config.Combat.Destruct;
             var members = new List<int>();
@@ -45,11 +45,11 @@ namespace Knockbox.Simulation
             if (members.Count == 0 || members.Count >= TerrainMask.Capacity / 2)
                 return arena;
             var region = Regions(arena, members);
-            float cellArea = SimMath.Max(d.CellArea, total / CellBudget);
+            float cellArea = SimMath.Max(d.CellArea, total / SimMath.Min(maxCells, CellBudget));
             for (int attempt = 0; attempt < 8; attempt++, cellArea *= 1.3f)
             {
                 var layout = BuildCells(arena, members, region, cellArea);
-                if (layout == null || layout.CellRegion.Count > TerrainState.CellCapacity || members.Count + layout.Parts.Count > TerrainMask.Capacity)
+                if (layout == null || layout.CellRegion.Count > maxCells || members.Count + layout.Parts.Count > TerrainMask.Capacity)
                     continue;
                 return arena.WithDestructibleCells(members, layout.Parts.ToArray(), layout.PartCell.ToArray(), layout.PartSource.ToArray(),
                     layout.CellRegion.ToArray(), region, fragments);
@@ -386,12 +386,14 @@ namespace Knockbox.Simulation
         /// - 던지기 칸은 큰 조각(칸 모양), 나머지와 3단은 부스러기.
         /// </summary>
         static bool CellImpact(ref SimState s, int index, int kind, int role, int slot, Vec2 p, Vec2 into, Vec2 dir, Vec2 center, Vec2 velocity,
-            SimConfig config, ArenaDef arena, SimEventBuffer events, Scratch sc, out bool opened, float pierceWidth = 0f)
+            SimConfig config, ArenaDef arena, SimEventBuffer events, Scratch sc, out bool opened, float pierceWidth = 0f, BoxCut box = default)
         {
             opened = false;
             if (role != RoleOpen && role != RoleThrow)
                 return false;
             ref readonly var d = ref config.Combat.Destruct;
+            var world = box.World ?? arena;
+            byte tint = box.World == null ? (byte)0 : TerrainFragment.BoxTint;
             int sources = arena.PieceSourceCount;
             int source = slot < sources ? slot : arena.PartSource(slot - sources);
             int region = arena.SourceRegion(source);
@@ -408,7 +410,7 @@ namespace Knockbox.Simulation
             var take = new List<int>();
             for (int c = first; c < end; c++)
             {
-                if (s.Terrain.GetCell(c) == TerrainState.CellRemoved)
+                if (box.Missing(s.Terrain, c))
                 {
                     if (!weakened && CellDistance(arena, c, p) <= d.CellWeakRadius)
                         weakened = true;
@@ -421,7 +423,7 @@ namespace Knockbox.Simulation
                 return false;
             take.Add(hit);
             float reach = BaseReach(kind, speed, config);
-            events.Add(new SimEvent(s.Tick, SimEventType.TerrainCrack, index, p, into, reach));
+            events.Add(new SimEvent(s.Tick, SimEventType.TerrainCrack, index, box.Point(p), box.Direction(into), reach));
 
             var side = new Vec2(-dir.Y, dir.X);
             float mid = Vec2.Dot(side, center);
@@ -437,7 +439,7 @@ namespace Knockbox.Simulation
                 float w = pierce || role != RoleThrow ? corridor : d.PierceHalfWidth;
                 for (int c = first; c < end; c++)
                 {
-                    if (s.Terrain.GetCell(c) == TerrainState.CellRemoved || take.Contains(c))
+                    if (box.Missing(s.Terrain, c) || take.Contains(c))
                         continue;
                     float overlap = 0f;
                     int pf = arena.CellPartFirst(c), pe = pf + arena.CellPartCount(c);
@@ -452,7 +454,7 @@ namespace Knockbox.Simulation
             // 큰 칸부터: 던지기는 MaxChunks개까지 칸 모양 조각, 나머지는 부스러기.
             float removed = 0f;
             foreach (int c in take) removed += CellAreaOf(arena, c, sc);
-            events.Add(new SimEvent(s.Tick, SimEventType.TerrainBreak, index, p, dir, removed));
+            events.Add(new SimEvent(s.Tick, SimEventType.TerrainBreak, index, box.Point(p), box.Direction(dir), removed));
             bool chunks = role == RoleThrow;
             int spawned = 0;
             // 파편 채굴(2026-12-08 카드 2단계, 같은 날 피드백 "파괴된 만큼"): 3단이 떼어 낸 칸마다(큰 것부터, 최대 MinedShards) 부스러기 대신 그 칸 모양 조각으로 남긴다.
@@ -460,10 +462,20 @@ namespace Knockbox.Simulation
             int mine = role == RoleOpen && (index == 0 || index == 1) ? Augments.MinedShards(s.GetFighter(index).Augments, config) : 0;
             int mineStacks = mine > 0 ? Augments.MiningStacks(s.GetFighter(index).Augments, config) : 0;
             int minedOut = 0;
+            p = box.Point(p);
+            dir = box.Direction(dir);
+            into = box.Direction(into);
+            side = box.Direction(side);
+            velocity = box.Direction(velocity);
             var apex = p - dir * d.ApexBack;
             // 떼어 낼 칸을 먼저 모두 없애고 맵에 반영한 뒤 조각을 만든다(조각이 막 떨어진 이웃 칸과 겹친다고 보지 않게).
-            foreach (int c in take) s.Terrain.SetCell(c, TerrainState.CellRemoved);
-            Apply(s.Terrain, arena);
+            if (box.World != null)
+                RemoveBoxCells(ref s, box, take);
+            else
+            {
+                foreach (int c in take) s.Terrain.SetCell(c, TerrainState.CellRemoved);
+                Apply(s.Terrain, arena);
+            }
             while (take.Count > 0)
             {
                 int pick = 0;
@@ -476,6 +488,7 @@ namespace Knockbox.Simulation
                 int cell = take[pick];
                 take.RemoveAt(pick);
                 int n = CellHull(arena, cell, sc.H);
+                box.ToWorld(sc.H, n);
                 if (n < 3)
                     continue;
                 if (chunks && spawned < d.MaxChunks && pickArea >= d.FragmentMinArea)
@@ -485,11 +498,11 @@ namespace Knockbox.Simulation
                     for (int i = 0; i < n; i++) sc.H[i] = c0 + (sc.H[i] - c0) * 0.92f;
                     // 뚫으면 진행 방향으로 날아가고, 패임이면 구멍 밖(친 쪽)으로 튀어나온다(2026-11-26: 안으로 밀려 구멍에 끼던 문제).
                     if (pierce)
-                        SpawnFragment(ref s, sc.H, n, apex, velocity, index, 0, config, arena, events, sc);
+                        SpawnFragment(ref s, sc.H, n, apex, velocity, index, tint, config, world, events, sc);
                     else
                     {
                         DentEjection(p, into, velocity, out var from, out var outward);
-                        SpawnFragment(ref s, sc.H, n, from, outward, index, 0, config, arena, events, sc);
+                        SpawnFragment(ref s, sc.H, n, from, outward, index, tint, config, world, events, sc);
                     }
                     spawned++;
                 }
@@ -503,7 +516,7 @@ namespace Knockbox.Simulation
                     // 떼어 낸 칸이 카드 장수보다 적으면(얇은 벽을 한 칸만 패는 경우) 이 칸을 맞은 면을 따라 반으로 갈라 두 조각으로 남긴다.
                     int left = 0;
                     foreach (int q in take)
-                        if (CellAreaOf(arena, q, sc) >= d.FragmentMinArea) left++;
+                        if ((box.World == null ? CellAreaOf(arena, q, sc) : box.Layout.Area[q]) >= d.FragmentMinArea) left++;
                     int na = 0, nb = 0;
                     if (mine >= 2 && minedOut + 1 + left < mineStacks && pickArea >= 2f * d.FragmentMinArea)
                     {
@@ -514,23 +527,26 @@ namespace Knockbox.Simulation
                     if (na >= 3 && nb >= 3)
                     {
                         MoveOutside(sc.E, na, p, into, minedOut++);
-                        SpawnFragment(ref s, sc.E, na, p + into * 2f, Vec2.Zero, index, 0, config, arena, events, sc);
+                        SpawnFragment(ref s, sc.E, na, p + into * 2f, Vec2.Zero, index, tint, config, world, events, sc);
                         MoveOutside(sc.F, nb, p, into, minedOut++);
-                        SpawnFragment(ref s, sc.F, nb, p + into * 2f, Vec2.Zero, index, 0, config, arena, events, sc);
+                        SpawnFragment(ref s, sc.F, nb, p + into * 2f, Vec2.Zero, index, tint, config, world, events, sc);
                         mine -= 2;
                     }
                     else
                     {
                         MoveOutside(sc.H, n, p, into, minedOut++);
-                        SpawnFragment(ref s, sc.H, n, p + into * 2f, Vec2.Zero, index, 0, config, arena, events, sc);
+                        SpawnFragment(ref s, sc.H, n, p + into * 2f, Vec2.Zero, index, tint, config, world, events, sc);
                         mine--;
                     }
                 }
                 else
                     Debris(ref s, sc.H, n, velocity, events);
             }
-            Apply(s.Terrain, arena);
-            opened = !TerrainCollision.OverlapsSolid(p + into * 0.3f, 0.12f, arena) && !TerrainCollision.OverlapsSolid(p + into * 0.7f, 0.12f, arena);
+            Apply(s.Terrain, world);
+            var nearProbe = p + into * .3f;
+            var farProbe = p + into * .7f;
+            opened = !TerrainCollision.OverlapsSolid(nearProbe, .12f, world) && !TerrainCollision.OverlapsSolid(farProbe, .12f, world)
+                && !BoxAt(s, world, nearProbe, .12f) && !BoxAt(s, world, farProbe, .12f);
             return true;
         }
 

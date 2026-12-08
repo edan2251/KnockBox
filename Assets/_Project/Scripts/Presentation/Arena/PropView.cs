@@ -23,6 +23,8 @@ namespace Knockbox.Presentation
 
         ArenaDef current;
         string currentTheme;
+        Color themeProp;
+        readonly ConvexPolygon[][] shownPieces = new ConvexPolygon[PropState.Capacity][];
         readonly SpriteRenderer[] bodies = new SpriteRenderer[PropState.Capacity];
         readonly SpriteRenderer[] ropes = new SpriteRenderer[PropState.Capacity];
         readonly SpriteRenderer[][] authoredRopes = new SpriteRenderer[PropState.Capacity][];
@@ -107,6 +109,8 @@ namespace Knockbox.Presentation
                 return;
             current = arena;
             currentTheme = theme.name;
+            themeProp = theme.prop;
+            System.Array.Clear(shownPieces, 0, shownPieces.Length);
             for (int i = transform.childCount - 1; i >= 0; i--)
                 Destroy(transform.GetChild(i).gameObject);
 
@@ -133,7 +137,7 @@ namespace Knockbox.Presentation
             {
                 graphState[i]=-1;
                 ref readonly var r=ref arena.GetGraphRope(i);
-                graphPayOut[i]=r.Joint.OtherBody<0&&arena.GetProp(arena.DynamicProp(r.Body)).HasShape;
+                graphPayOut[i]=r.Joint.OtherBody<0 && !arena.IsBoxBody(r.Body) && arena.GetProp(arena.DynamicProp(r.Body)).HasShape;
             }
             releaseAge = new float[arena.GraphRopeCount];
             releasedNode = new int[arena.GraphRopeCount];
@@ -148,8 +152,8 @@ namespace Knockbox.Presentation
             System.Array.Clear(hiddenBodies, 0, hiddenBodies.Length);
             for (int b = 0; b < dynamicCount; b++)
             {
-                ref readonly var p = ref arena.GetProp(arena.DynamicProp(b));
-                ref readonly var joint = ref arena.GetJoint(b);
+                ref readonly var p = ref arena.InitialBody(b);
+                ref readonly var joint = ref arena.InitialJoint(b);
                 bool isBox = p.Kind == PropKind.BoxPillar || p.Kind == PropKind.LooseBox;
                 bodies[b] = ShapeLibrary.Create(transform, "PropBody", shapes.Square, SortingLayers.Terrain, 3,
                     isBox ? BoxColor(theme.prop, arena.DynamicProp(b), p.PlayerPassThrough) : theme.prop);
@@ -217,11 +221,45 @@ namespace Knockbox.Presentation
         }
         static Vector2 GraphPoint(in PropState previous,in PropState now,int body,Vec2 local,float alpha)
         {
-            var b=PropState.At(now,body);var a=body<previous.Count?PropState.At(previous,body):b;
+            var b = PropState.At(now, body);
+            var a = BeforePose(previous, body, b);
             Interpolate(a,b,alpha,out var p,out var q);return p+Rotate(q,local);
         }
 
         /// <summary>강체 구조물을 직전·현재 상태 사이로 보간해 놓는다(연출 시간, 할당 없음).</summary>
+        static PropBody BeforePose(in PropState previous, int body, in PropBody now)
+        {
+            if (body >= previous.Count || previous.IsDestroyed(body)) return now;
+            var before = PropState.At(previous, body);
+            return before.BoxSource == now.BoxSource && before.BoxCells == now.BoxCells ? before : now;
+        }
+
+        void ShowPieces(int b, in PropBody now)
+        {
+            if (!current.IsBoxBody(b)) return;
+            var pieces = now.BoxSource == 0 || now.BoxCells == 0 ? null : current.GetProp(current.DynamicProp(b)).Shape;
+            if (shownPieces[b] == pieces) return;
+            var sr = bodies[b];
+            var sprite = sr.GetComponent<ConvexTerrainSprite>();
+            if (pieces != null)
+            {
+                if (sprite == null) sprite = sr.gameObject.AddComponent<ConvexTerrainSprite>();
+                var def = current.GetProp(current.DynamicProp(b));
+                sprite.SetPieces(pieces, def.HalfSize);
+                bodyScale[b] = new Vector3(def.HalfSize.X * 2f, def.HalfSize.Y * 2f, 1f);
+                sr.color = BoxColor(themeProp, current.DynamicProp(now.BoxSource - 1), def.PlayerPassThrough);
+            }
+            else
+            {
+                sprite.Clear();
+                var def = current.InitialBody(b);
+                ShapeLibrary.SetSize(sr, def.HalfSize.X * 2f, def.HalfSize.Y * 2f);
+                bodyScale[b] = sr.transform.localScale;
+                sr.color = BoxColor(themeProp, current.DynamicProp(b), def.PlayerPassThrough);
+            }
+            shownPieces[b] = pieces;
+        }
+
         public void Render(in PropState previous, in PropState state, float alpha)
         {
             if (current == null)
@@ -232,7 +270,8 @@ namespace Knockbox.Presentation
             {
                 bodies[b].gameObject.SetActive(!state.IsDestroyed(b));
                 ref readonly var now = ref PropState.At(in state, b);
-                var before = b < previous.Count ? PropState.At(in previous, b) : now;
+                ShowPieces(b, now);
+                var before = BeforePose(previous, b, now);
                 Interpolate(before, now, alpha, out var position, out var rotation);
                 var tr = bodies[b].transform;
                 tr.localPosition = position;
@@ -246,10 +285,11 @@ namespace Knockbox.Presentation
                 {
                     ref readonly var joint = ref current.GetJoint(b);
                     // 끊어진 줄은 그리지 않는다(CP15).
-                    ropes[b].enabled = now.Broken == 0;
-                    if(authoredRopes[b]!=null)foreach(var segment in authoredRopes[b])segment.enabled=now.Broken==0;
-                    if(connectors[b]!=null)foreach(var edge in connectors[b])edge.enabled=now.Broken==0;
-                    if (now.Broken != 0)
+                    bool attached = joint.Kind == PropJointKind.Rope && now.Broken == 0 && !state.IsDestroyed(b);
+                    ropes[b].enabled = attached;
+                    if(authoredRopes[b]!=null)foreach(var segment in authoredRopes[b])segment.enabled=attached;
+                    if(connectors[b]!=null)foreach(var edge in connectors[b])edge.enabled=attached;
+                    if (!attached)
                         continue;
                     var end = position + Rotate(rotation, joint.LocalAnchor);
                     var start = ToVector(joint.WorldAnchor);

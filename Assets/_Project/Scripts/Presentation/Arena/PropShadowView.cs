@@ -39,6 +39,7 @@ namespace Knockbox.Presentation
                     quads += QuadCapacity(body);
                 }
             }
+            if (arena != null) quads += arena.BoxShadowParts;
             if (projection != null && quads > projection.Capacity)
             {
                 var material = GetComponent<MeshRenderer>().sharedMaterial;

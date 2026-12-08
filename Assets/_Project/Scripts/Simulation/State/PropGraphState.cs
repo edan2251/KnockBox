@@ -12,6 +12,12 @@ namespace Knockbox.Simulation
             ? (DestroyedLow & (1u << body)) != 0 : (DestroyedHigh & (1u << (body-32))) != 0);
         public void Destroy(int body)
         { if(body<32) DestroyedLow |= 1u<<body; else DestroyedHigh |= 1u<<(body-32); }
+        public void Restore(int body)
+        {
+            if (body < 32) DestroyedLow &= ~(1u << body);
+            else DestroyedHigh &= ~(1u << (body - 32));
+        }
+
         public readonly void Visit<T>(ref T v) where T:struct,IStateVisitor
         {
             v.Value(nameof(Enabled),Enabled);
