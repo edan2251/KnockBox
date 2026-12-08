@@ -575,6 +575,81 @@ namespace Knockbox.Tests.EditMode
         }
 
         [Test]
+        public void PowerCards_RarityFollowsNotion_GiantIsCommon_DrawWeightsAreEqual()
+        {
+            // 2026-12-09: 등급은 Notion 카드 목록 기준(거대화 일반). 뽑기는 등급 가중치를 쓰지 않아 세 등급이 같은 가중치다.
+            var power=PowerConfig();
+            var expected=new Dictionary<int,AugmentRarity>
+            {
+                {CardCollectionRules.ShardMining,AugmentRarity.Rare},{CardCollectionRules.SwellingShard,AugmentRarity.Rare},
+                {CardCollectionRules.SweepGrab,AugmentRarity.Legendary},{CardCollectionRules.Meteor,AugmentRarity.Legendary},
+                {CardCollectionRules.PierceThrow,AugmentRarity.Legendary},{CardCollectionRules.Giant,AugmentRarity.Common},
+                {CardCollectionRules.ThrowBlink,AugmentRarity.Legendary},{CardCollectionRules.LungeGrab,AugmentRarity.Rare},
+            };
+            foreach(var pair in expected)Assert.AreEqual(pair.Value,Def(power,pair.Key).Rarity,Def(power,pair.Key).Name);
+            Assert.IsFalse(CardCollectionRules.PowerRarityOdds,"지금은 등급 가중치를 쓰지 않는다");
+            var m=power.Match;
+            Assert.AreEqual(CardCollectionRules.EqualOddsWeight,m.CommonWeight);
+            Assert.AreEqual(CardCollectionRules.EqualOddsWeight,m.RareWeight);
+            Assert.AreEqual(CardCollectionRules.EqualOddsWeight,m.LegendaryWeight);
+            // 시험 카드 뽑기 설정(2026-12-05 기록)은 등급 가중치 70/25/5 그대로.
+            var draft=DraftConfig().Match;
+            Assert.AreEqual(CardCollectionRules.CommonWeight,draft.CommonWeight);Assert.AreEqual(CardCollectionRules.RareWeight,draft.RareWeight);
+            Assert.AreEqual(CardCollectionRules.LegendaryWeight,draft.LegendaryWeight);
+        }
+
+        [Test]
+        public void PowerCards_Draw_EveryHoldableCardEquallyLikely_NoDuplicateInOneOffer()
+        {
+            var power=PowerConfig();int n=power.Augments.Length;
+            var first=new Dictionary<int,int>();var any=new Dictionary<int,int>();
+            const int trials=40000;var rng=new SimRng(12345u);
+            for(int t=0;t<trials;t++)
+            {
+                var m=new MatchState();
+                int count=MatchFlow.BuildOptions(ref m,ref rng,new FighterState(),power);
+                Assert.AreEqual(CardCollectionRules.OfferCount,count);
+                var seen=new HashSet<int>();
+                for(int i=0;i<count;i++)
+                {
+                    int id=PickOption.AugmentOf(m.GetOption(i));
+                    Assert.IsTrue(seen.Add(id),"한 번 뽑을 때 같은 카드는 한 번");
+                    any[id]=any.TryGetValue(id,out int a)?a+1:1;
+                    if(i==0)first[id]=first.TryGetValue(id,out int f)?f+1:1;
+                }
+            }
+            // 등급과 무관하게 모든 카드가 같은 확률: 첫 비석 1/8, 후보에 오를 확률 3/8.
+            foreach(var def in power.Augments)
+            {
+                Assert.AreEqual(1f/n,first[def.Id]/(float)trials,.01f,def.Name+" 첫 비석");
+                Assert.AreEqual(3f/n,any[def.Id]/(float)trials,.015f,def.Name+" 후보");
+            }
+        }
+
+        [Test]
+        public void PowerCards_EqualOddsDraw_SameCardsAndRngAsAllCommonDraw()
+        {
+            // 난수 사용 순서 확인: 등급을 Notion 값으로 바꾸고 같은 확률로 뽑아도, 모두 일반이던 1~5단계 뽑기(70/25/5)와
+            // 같은 난수 상태에서 같은 카드가 같은 순서로 나오고 난수도 같은 만큼 쓴다.
+            var power=PowerConfig();
+            var common=new AugmentDef[power.Augments.Length];
+            for(int i=0;i<common.Length;i++){common[i]=power.Augments[i];common[i].Rarity=AugmentRarity.Common;}
+            var oldMatch=power.Match;
+            oldMatch.CommonWeight=CardCollectionRules.CommonWeight;oldMatch.RareWeight=CardCollectionRules.RareWeight;oldMatch.LegendaryWeight=CardCollectionRules.LegendaryWeight;
+            var allCommon=new SimConfig(power.Movement,oldMatch,power.Combat,power.Rules,common);
+            var holds=new[]{Held(),Held(CardCollectionRules.ThrowBlink),Held(CardCollectionRules.Meteor,CardCollectionRules.Meteor,CardCollectionRules.Giant)};
+            for(uint seed=1;seed<=500;seed++)
+            foreach(var held in holds)
+            {
+                var a=new MatchState();var ra=new SimRng(seed);var b=new MatchState();var rb=new SimRng(seed);
+                var f=new FighterState{Augments=held};
+                Assert.AreEqual(MatchFlow.BuildOptions(ref b,ref rb,f,allCommon),MatchFlow.BuildOptions(ref a,ref ra,f,power));
+                for(int i=0;i<MatchState.MaxOptions;i++)Assert.AreEqual(b.GetOption(i),a.GetOption(i));
+                Assert.AreEqual(rb.State,ra.State,"난수를 같은 만큼 쓴다");
+            }
+        }
+
+        [Test]
         public void PowerCards_CapAndUnique_CheckedOnOfferAndGrant_OldDraftHasNoCap()
         {
             var power=PowerConfig();var m=power.Match;

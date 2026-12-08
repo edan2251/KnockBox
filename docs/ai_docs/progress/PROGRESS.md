@@ -510,6 +510,14 @@
 
 ## 현재 승인 범위
 
+- **2026-12-09 카드 등급 배경·같은 확률 뽑기·거대화 일반(사용자 결정: 카드 종류가 적어 지금은 모두 같은 확률, 한 번의 후보 안에서 같은 카드 없음, 거대화 일반 등급).** [현행 명세](../CURRENT_DEV_SPEC.md) "파워업 카드"·"후보", [플레이 확인](../../team/PLAYTEST.md) "카드 등급 배경·같은 확률 확인"
+  - 등급: `CardCollectionRules.PowerCards`의 등급을 Notion 카드 목록에 맞춤(일반 거대화 · 희귀 파편 채굴·팽창 파편·돌진 잡기 · 전설 싹쓸이 잡기·유성화·관통 투척·투척 점멸). 그 전 코드는 8장 모두 일반이라 비석 배경이 늘 옥빛이었다.
+  - 배경: 비석 아이콘 배경 등급색(`MonolithStyle.RarityColor`, `PaletteAsset.MonolithDefaults.Rarity*`)과 연습 치트 4·5·6의 화면 등급(`CardPickStage.ShowPracticeCheat` → `BindOption`)은 이미 있어 재사용, 표시 코드는 바꾸지 않음(호버한 비석만 배경이 켜지는 2026-12-05 설계 그대로).
+  - 확률: 파워업 설정은 `CardCollectionRules.PowerRarityOdds = false`로 세 등급 가중치를 모두 `EqualOddsWeight`(70)로 둠(`SetDrawWeights`). 뽑기 코드(`MatchFlow.DrawCards`)·등급 가중치 상수(70/25/5)·시험 카드 설정은 그대로라 `PowerRarityOdds`만 참으로 바꾸면 등급 확률이 돌아온다. 중복 없음은 기존 뽑기(남은 후보에서 빼기)가 보장.
+  - 호환: 난수 사용 순서 그대로(후보 한 장에 난수 하나). 같은 가중치 70이라 모두 일반이던 1~5단계 뽑기와 같은 난수에서 같은 카드가 나온다(검사로 확인). 파워업 설정 체크섬만 바뀜(희귀·전설 등급, 가중치 25·5 → 70). 시험 카드·그 전 설정·리플레이 기대 체크섬은 그대로. [카드 안내](../CARD_DEV_GUIDE.md)의 배포 전 정책대로 호환 분기 없이 바꾸고 접속 버전은 `-cards1` 그대로(그래서 이 변경 전에 녹화한 파워업 카드 기록은 재생 설정을 찾지 못함).
+  - 봇: `PracticeBot.ChooseCard`(코드 그대로)는 보통·어려움이 등급 높은 카드를 먼저 고르므로, 이제 전설 > 희귀 > 일반 순으로 고른다(그 전은 모두 일반이라 새 카드·순서만 봄). 쉬움은 그대로.
+  - 새 파일·클래스 없음. 새 상수 `PowerRarityOdds`·`EqualOddsWeight`와 함수 `SetDrawWeights`: 기존 가중치 상수(시험 카드 기록용)를 바꾸지 않고 파워업 설정만 같은 확률로 두며 나중에 다시 켜기 위함.
+  - 수행·통과: 컴파일 오류 없음. Unity MCP(D:/KnockBox) EditMode `CardCollectionFlowTests`·`StateChecksumTests`·`CardPickStageTests`·`PracticeBotTests`·`FusionConnectionTests`·`FusionPredictionTests`·`RopeGraphReplayTests`·`BrawlInputCompatibilityTests`·`DeterminismTests`·`CardEffectTests`·`MatchFlowTests`·`BotInvariantTests` 291개 모두 통과(새 검사 3개: 등급·같은 가중치, 같은 확률·한 화면 중복 없음, 모두 일반 뽑기와 같은 카드·난수). PlayMode `ActualMain_PracticeMonolithCheat_RerollsChosenSlotWithRarityAndPattern`은 카드의 실제 등급과 비교하도록 고쳤지만 실행하지 않음. 미확인(사용자): Unity Play에서 등급별 배경색, 치트 4·5·6 배경, 같은 확률 체감.
 - **2026-12-09 투척 점멸 꼬리·이동선 줄임(사용자: 꼬리 규칙 15 예외 "승인합니다" · "날아가는 개체가 너무 밝고 크게 빛난다" · "중간 선이 너무 튄다").** [현행 명세](../CURRENT_DEV_SPEC.md) "투척 점멸", [플레이 확인](../../team/PLAYTEST.md) "파워업 카드 5단계 확인"
   - 승인 기록: 점멸 꼬리(`RenderBlinkTrails`)의 상태 읽기를 Notion "카드 연결 규칙" 예외 목록에 올림(2026-12-09 사용자 승인).
   - 꼬리: 투척물을 덮던 머리 빛(몸 1.3~1.6배, 위 층)을 빼고, 불씨를 투척물 몸 반쯤 뒤에서 시작·크기 0.5~0.7 → 0.28~0.4배·흰색 시작 → 살짝 밝은 선수 색 시작·투명도 0.7·수명 0.14~0.2초·프레임당 최대 3개로 줄임.

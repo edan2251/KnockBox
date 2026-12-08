@@ -12,7 +12,8 @@ namespace Knockbox.Simulation
     }
 
     /// <summary>
-    /// 등급(D-055, 2026-12-05 개편). 카드 뽑기(MatchParams.DrawCards)에서 등급별 가중치로 후보가 나올 확률을 정하고,
+    /// 등급(D-055, 2026-12-05 개편). 카드 뽑기(MatchParams.DrawCards)에서 등급별 가중치로 후보가 나올 확률을 정하고
+    /// (파워업 카드 설정은 2026-12-09부터 세 등급이 같은 가중치라 등급과 무관하게 같은 확률, CardCollectionRules.PowerRarityOdds),
     /// 모놀리스는 호버한 비석의 아이콘 배경을 등급색(일반 옥빛, 희귀 강철 파랑, 전설 벽돌 빨강)으로 칠한다. 새 등급은 끝에 붙인다.
     /// </summary>
     public enum AugmentRarity : byte

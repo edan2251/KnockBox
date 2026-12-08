@@ -917,7 +917,9 @@ namespace Knockbox.Tests.PlayMode
             var leftActivation=stage.Monolith(left).Activation;
             hotkeys.SetPracticeCheat(null,Knockbox.Game.Cards.CardActivation.Always);
             Assert.IsTrue(hotkeys.PracticeReroll(0));
-            Assert.AreEqual(AugmentRarity.Common,stage.Monolith(left).Rarity,"무작위 등급이면 카드의 실제 등급");
+            // 2026-12-09부터 파워업 카드 등급이 Notion 기준(일반·희귀·전설)이라 바뀐 카드의 설정 등급과 비교한다.
+            Assert.IsTrue(Augments.TryGet(runner.World.Config,PickOption.AugmentOf(runner.World.State.Match.GetOption(0)),out var leftCard));
+            Assert.AreEqual(leftCard.Rarity,stage.Monolith(left).Rarity,"무작위 등급이면 카드의 실제 등급");
             Assert.AreEqual(Knockbox.Game.Cards.CardActivation.Always,stage.Monolith(left).Activation);
             Assert.AreEqual(AugmentRarity.Legendary,stage.Monolith(middle).Rarity,"앞서 바꾼 비석은 그대로");
             hotkeys.SetPracticeCheat(null,null);

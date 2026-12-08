@@ -205,7 +205,10 @@ namespace Knockbox.Simulation
         /// 끈 설정(그 전 기록)은 카드 목록 전체를 번호 순서로 제시한다.
         /// </summary>
         public bool DrawCards;
-        /// <summary>카드 뽑기의 등급별 가중치(일반·희귀·전설). 0이면 그 등급은 나오지 않는다. 확률 = 가중치 / 남은 후보 가중치 합.</summary>
+        /// <summary>
+        /// 카드 뽑기의 등급별 가중치(일반·희귀·전설). 0이면 그 등급은 나오지 않는다. 확률 = 가중치 / 남은 후보 가중치 합.
+        /// 세 값이 같으면 등급과 무관하게 같은 확률이다(파워업 카드 설정, 2026-12-09 CardCollectionRules.PowerRarityOdds).
+        /// </summary>
         public int CommonWeight;
         public int RareWeight;
         public int LegendaryWeight;

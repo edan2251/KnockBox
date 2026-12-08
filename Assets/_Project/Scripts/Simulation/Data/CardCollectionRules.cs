@@ -10,9 +10,21 @@ namespace Knockbox.Simulation
         public const int OfferCount = 3;
         /// <summary>
         /// 카드 뽑기의 등급별 가중치(2026-12-05 초기값, 카드를 만들며 조정한다). 확률 = 가중치 / 그때 남은 후보 가중치 합.
+        /// 시험 카드 뽑기 설정(cardDraft)은 이 값을 쓴다. 파워업 카드 설정은 지금 쓰지 않는다(<see cref="PowerRarityOdds"/>).
         /// 바꾸면 설정 체크섬이 바뀌므로 온라인은 같은 값의 빌드끼리만 맞는다.
         /// </summary>
         public const int CommonWeight = 70, RareWeight = 25, LegendaryWeight = 5;
+        /// <summary>
+        /// 파워업 카드 뽑기에 등급 가중치를 쓰는지(2026-12-09 사용자 결정: 카드 종류가 적어 지금은 쓰지 않는다).
+        /// 거짓이면 세 등급 모두 <see cref="EqualOddsWeight"/>라 가질 수 있는 카드가 모두 같은 확률로 후보에 오른다.
+        /// 참으로 바꾸면 위 등급 가중치(70/25/5)로 돌아간다. 어느 쪽이든 설정 체크섬이 바뀌므로 접속 버전·기록 호환을 함께 본다.
+        /// </summary>
+        public const bool PowerRarityOdds = false;
+        /// <summary>
+        /// 같은 확률 뽑기의 등급 가중치. 모두 일반(70)이던 파워업 카드 1~5단계 뽑기와 난수 사용(후보 한 장에 난수 하나, 범위 70×남은 장수)이
+        /// 같아, 같은 난수 상태·같은 후보 목록이면 그때와 같은 카드가 같은 순서로 나온다.
+        /// </summary>
+        public const int EqualOddsWeight = CommonWeight;
         /// <summary>경기당 선택 상한: 경기 시작 1장 + 세트 패배 보상 최대 4장(2026-12-05). 그 전 설정은 4.</summary>
         public const int DraftMaxPicks = 5;
 
@@ -53,19 +65,20 @@ namespace Knockbox.Simulation
 
         /// <summary>
         /// 파워업 카드 8종(2026-12-08 카드 개발 1단계, MatchParams.PowerCards 설정의 카드 목록). 시험 카드 3장은 이 설정의 뽑기에서 빠진다.
-        /// 상한은 첫 빌드 기준 2장, 투척 점멸만 중복 불가(1장). 등급은 아직 정하지 않아 모두 일반(같은 확률)이다 — 나중에 등급·확률을 정한다.
+        /// 상한은 첫 빌드 기준 2장, 투척 점멸만 중복 불가(1장). 등급은 Notion 카드 목록의 등급(2026-12-09, 거대화는 일반)이며,
+        /// 지금은 비석 아이콘 배경색·연습 봇·연습 치트만 등급을 읽고 뽑기 확률은 등급과 무관하다(<see cref="PowerRarityOdds"/>).
         /// 효과는 단계별로 붙인다(1단계: 거대화의 최대 체력만). 새 카드는 끝에 붙이고 CardFaceCatalog에 같은 번호의 표시 데이터를 더한다.
         /// </summary>
         public static CardSpec[] PowerCards => new[]
         {
-            new CardSpec(ShardMining, "파편 채굴", AugmentRarity.Common, 2),
-            new CardSpec(SwellingShard, "팽창 파편", AugmentRarity.Common, 2),
-            new CardSpec(SweepGrab, "싹쓸이 잡기", AugmentRarity.Common, 2),
-            new CardSpec(Meteor, "유성화", AugmentRarity.Common, 2),
-            new CardSpec(PierceThrow, "관통 투척", AugmentRarity.Common, 2),
+            new CardSpec(ShardMining, "파편 채굴", AugmentRarity.Rare, 2),
+            new CardSpec(SwellingShard, "팽창 파편", AugmentRarity.Rare, 2),
+            new CardSpec(SweepGrab, "싹쓸이 잡기", AugmentRarity.Legendary, 2),
+            new CardSpec(Meteor, "유성화", AugmentRarity.Legendary, 2),
+            new CardSpec(PierceThrow, "관통 투척", AugmentRarity.Legendary, 2),
             new CardSpec(Giant, "거대화", AugmentRarity.Common, 2),
-            new CardSpec(ThrowBlink, "투척 점멸", AugmentRarity.Common, 1),
-            new CardSpec(LungeGrab, "돌진 잡기", AugmentRarity.Common, 2),
+            new CardSpec(ThrowBlink, "투척 점멸", AugmentRarity.Legendary, 1),
+            new CardSpec(LungeGrab, "돌진 잡기", AugmentRarity.Rare, 2),
         };
 
         /// <summary>
@@ -188,6 +201,7 @@ namespace Knockbox.Simulation
             {
                 match.PowerCards = true;
                 combat.PowerCards = PowerCardParams.Default;
+                SetDrawWeights(ref match, PowerRarityOdds);
             }
             var rules = source.Rules;
             rules.LegacyMatch = false;
@@ -195,6 +209,17 @@ namespace Knockbox.Simulation
             {
                 Card(0, "한 방"), Card(1, "맷집"), Card(2, "멀리 던지기")
             });
+        }
+
+        /// <summary>
+        /// 카드 뽑기의 등급 가중치: rarityOdds면 등급 가중치(70/25/5), 아니면 세 등급 모두 <see cref="EqualOddsWeight"/>(같은 확률).
+        /// 뽑기 코드(MatchFlow.DrawCards)는 그대로 가중치만 읽으므로, 등급 확률을 다시 켤 때는 여기 값만 바꾼다.
+        /// </summary>
+        static void SetDrawWeights(ref MatchParams match, bool rarityOdds)
+        {
+            match.CommonWeight = rarityOdds ? CommonWeight : EqualOddsWeight;
+            match.RareWeight = rarityOdds ? RareWeight : EqualOddsWeight;
+            match.LegendaryWeight = rarityOdds ? LegendaryWeight : EqualOddsWeight;
         }
 
         /// <summary>파워업 카드의 판정 데이터: 카드 번호는 CardSpec.Id, 최대 장수는 MaxStacks(1이면 중복 불가).</summary>
