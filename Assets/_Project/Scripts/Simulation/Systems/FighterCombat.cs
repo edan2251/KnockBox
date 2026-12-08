@@ -1336,6 +1336,8 @@ namespace Knockbox.Simulation
                     TerrainCollision.ClampToBoundary(ref victim.Position, config.HalfBody, arena);
                 }
             }
+            // 투척 점멸(카드 5단계): 던진 상대를 점멸 대기 묶음에 넣는다(다중 들기로 파편과 함께면 같은 묶음).
+            TerrainDestruction.BeginBlinkThrow(ref thrower, victim, config);
             victim.Velocity = direction * g.ThrowSpeed;
             int throwDamage = g.ThrowDamage;
             victim.PierceWalls = 0;

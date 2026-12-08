@@ -1807,7 +1807,437 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(p.MeteorDamage, hp - w.State.Fighter1.Health, "피해는 한 번");
         }
 
+        // 카드 5단계(2026-12-09): 투척 점멸(1009) ----------------------------------------------------------------------------
+
+        static ref FighterState Fighter(SimWorld w, int index) => ref index == 0 ? ref w.State.Fighter0 : ref w.State.Fighter1;
+
+        /// <summary>선수 thrower가 점멸 대기 묶음을 가진 상태로 만든다(투척 시작 사건을 거치지 않는 규칙 검사용).</summary>
+        static void ArmBlink(SimWorld w, int thrower, bool opponent, int shots)
+        {
+            ref var f = ref Fighter(w, thrower);
+            f.Blink = (byte)(TerrainDestruction.BlinkPending | (opponent ? TerrainDestruction.BlinkOpponent : 0));
+            f.BlinkShots = (byte)shots;
+        }
+
+        static void Contact(SimWorld w, int thrower, Vec2 at, Vec2 direction, float when, int order) =>
+            w.Events.AddRule(new SimEvent(w.State.Tick, SimEventType.ThrowContact, thrower, at, direction, when) { Amount = order });
+
+        struct BlinkTrace
+        {
+            public int Blinks, Moves, Contacts, Blasts, BlinkTick, BlastTick;
+            public Vec2 ArrivedAt, BlastAt, VelocityAtArrival;
+        }
+
+        static void Trace(SimWorld w, ref BlinkTrace t, int tick)
+        {
+            t.Contacts += Rules(w, SimEventType.ThrowContact, 0);
+            for (int e = 0; e < w.Events.Count; e++)
+            {
+                var ev = w.Events[e];
+                if (ev.Type != SimEventType.ThrowBlink || ev.Fighter != 0) continue;
+                t.Blinks++;
+                if (ev.Strength > 0f) t.Moves++;
+                t.BlinkTick = tick;
+                t.ArrivedAt = w.State.Fighter0.Position;
+                t.VelocityAtArrival = w.State.Fighter0.Velocity;
+                Assert.AreEqual(ev.Position.X, w.State.Fighter0.Position.X, 1e-5f, "연출 사건 위치 = 도착 위치");
+            }
+            for (int e = 0; e < w.Events.RuleCount; e++)
+            {
+                var ev = w.Events.Rule(e);
+                if (ev.Type != SimEventType.MeteorBlast) continue;
+                t.Blasts++;
+                t.BlastTick = tick;
+                t.BlastAt = ev.Position;
+            }
+        }
+
+        /// <summary>
+        /// 실제 조작: 선수 0이 앞의 조각을 들고 오른쪽 벽(x 2~3)으로 던진다. 카드가 있으면 투척 시작에서 대기 묶음이 열리고,
+        /// 조각이 벽에 처음 닿은 틱에 던진 사람이 벽 앞(날아온 쪽)에 나타난다. 카드가 없거나 그 전 설정이면 아무 일도 없다.
+        /// </summary>
+        [TestCase(1, true, true)]
+        [TestCase(0, true, false)]
+        [TestCase(1, false, false)]
+        public void ThrowBlink_ThrownShardHitsWall_ThrowerAppearsOnApproachSide(int stacks, bool power, bool blinks)
+        {
+            var config = PowerConfig(power: power);
+            float h = config.HalfBody;
+            var w = World(config, WallArena(config), -4f, -12f);
+            w.State.Fighter0.Augments = Cards(CardCollectionRules.ThrowBlink, stacks);
+            for (int i = 0; i < 5; i++) w.Step(default, default);
+            PutLoose(w, 0, new Vec2(-4f + h + 0.3f, Floor + LooseHalf));
+            GrabOnce(w, 0, 0);
+            Assert.AreEqual(1, HeldCount(w, 0), "조각 하나를 듦");
+            var trace = new BlinkTrace();
+            bool armed = false;
+            for (int i = 0; i < 40; i++)
+            {
+                StepAs(w, 0, AimIn(i == 0 ? InputButtons.Grab : InputButtons.None, 0));
+                armed |= TerrainDestruction.BlinkWaiting(w.State.Fighter0);
+                Trace(w, ref trace, i);
+            }
+            TestContext.WriteLine($"stacks {stacks} power {power}: armed {armed} contacts {trace.Contacts} blinks {trace.Blinks} moves {trace.Moves} at {trace.ArrivedAt}");
+            if (!blinks)
+            {
+                Assert.IsFalse(armed, "대기 묶음 없음");
+                Assert.AreEqual(0, trace.Contacts, "판정용 첫 충돌 사건 없음");
+                Assert.AreEqual(0, trace.Blinks);
+                Assert.AreEqual(0, w.State.Fighter0.Blink);
+                return;
+            }
+            Assert.IsTrue(armed, "투척 시작에서 대기");
+            Assert.AreEqual(1, trace.Blinks, "묶음당 한 번");
+            Assert.AreEqual(1, trace.Moves, "옮김");
+            Assert.Less(trace.ArrivedAt.X, 2f - h + 1e-3f, "벽 앞(날아온 쪽)");
+            Assert.Greater(trace.ArrivedAt.X, 2f - h - config.Combat.PowerCards.BlinkSearchReach - 0.5f, "충돌점 가까이");
+            Assert.AreEqual(0f, trace.VelocityAtArrival.X, 1e-6f, "도착하면 속도 0");
+            Assert.AreEqual(0f, trace.VelocityAtArrival.Y, 1e-6f);
+            Assert.IsFalse(TerrainDestruction.BlinkWaiting(w.State.Fighter0), "대기는 끝남");
+        }
+
+        [Test]
+        public void ThrowBlink_Arrival_LocksInputForLockTicks_ThenRecordClears()
+        {
+            var config = PowerConfig();
+            var p = config.Combat.PowerCards;
+            var w = World(config, WallArena(config), -12f, 12f);
+            w.State.Fighter0.Augments = Cards(CardCollectionRules.ThrowBlink, 1);
+            w.Step(default, default);
+            PlaceShotAt(w, 0, new Vec2(-3f, Floor + 1.6f), 0);
+            ArmBlink(w, 0, false, 1);
+            var trace = new BlinkTrace();
+            for (int i = 0; i < 30 && trace.Blinks == 0; i++)
+            {
+                w.Step(default, default);
+                Trace(w, ref trace, i);
+            }
+            Assert.AreEqual(1, trace.Moves, "벽에 닿은 틱에 옮김");
+            Assert.AreNotEqual(0, w.State.Fighter0.Blink & TerrainDestruction.BlinkLockMask, "행동 불가 시작 틱 기록(규칙 11)");
+            Assert.AreEqual(0, w.State.Fighter0.BlinkShots);
+
+            // 도착 다음 틱부터 BlinkLockTicks 동안 이동·버튼 입력이 없다(왼쪽으로 가려 해도 x 그대로). 그 뒤 다시 움직인다.
+            var left = new InputFrame(-1, 0, InputButtons.None);
+            float x = w.State.Fighter0.Position.X;
+            int locked = 0;
+            for (int i = 0; i < p.BlinkLockTicks + 4; i++)
+            {
+                bool isLocked = TerrainDestruction.BlinkLocked(w.State.Fighter0, w.State.Tick + 1, config);
+                w.Step(left, default);
+                if (isLocked)
+                {
+                    locked++;
+                    Assert.AreEqual(x, w.State.Fighter0.Position.X, 1e-5f, $"행동 불가 {locked}틱째: 입력 없음");
+                }
+            }
+            Assert.AreEqual(p.BlinkLockTicks, locked, "행동 불가 길이 = BlinkLockTicks");
+            Assert.Less(w.State.Fighter0.Position.X, x - 1e-3f, "풀리면 다시 움직임");
+            Assert.AreEqual(0, w.State.Fighter0.Blink, "행동 불가가 끝나면 기록을 지움");
+        }
+
+        [Test]
+        public void ThrowBlink_NoFreeSpot_SpentAndStays()
+        {
+            var config = PowerConfig();
+            float h = config.HalfBody;
+            var arena = OpenArena(config);
+            var w = World(config, arena, -12f, 10f);
+            w.Step(default, default);
+            var at = new Vec2(0f, Floor + 4f);
+            var origin = at - new Vec2(h + .02f, 0f);
+
+            // 찾는 범위를 0으로 줄이고 기준 자리에 상대 몸을 두면 빈자리가 없다: 점멸만 쓰고 제자리.
+            var combat = config.Combat;
+            combat.PowerCards.BlinkSearchReach = 0f;
+            var narrow = new SimConfig(config.Movement, config.Match, combat, config.Rules, config.Augments);
+            w.State.Fighter1.Position = origin;
+            var from = w.State.Fighter0.Position;
+            ArmBlink(w, 0, false, 1);
+            w.Events.Clear();
+            Contact(w, 0, at, new Vec2(1f, 0f), 0f, 1);
+            TerrainDestruction.ResolveBlinks(ref w.State, narrow, arena, w.Events);
+            Assert.AreEqual(1, Count(w, SimEventType.ThrowBlink, 0), "점멸을 씀(연출 사건)");
+            Assert.AreEqual(from.X, w.State.Fighter0.Position.X, 1e-6f, "제자리");
+            Assert.AreEqual(from.Y, w.State.Fighter0.Position.Y, 1e-6f);
+            Assert.AreEqual(0, w.State.Fighter0.Blink, "대기도 행동 불가도 없음");
+
+            // 기본 범위: 상대 몸을 피해 옆 빈자리로.
+            ArmBlink(w, 0, false, 1);
+            w.Events.Clear();
+            Contact(w, 0, at, new Vec2(1f, 0f), 0f, 1);
+            TerrainDestruction.ResolveBlinks(ref w.State, config, arena, w.Events);
+            var spot = w.State.Fighter0.Position;
+            Assert.AreNotEqual(from.X, spot.X, "옮김");
+            Assert.IsTrue(SimMath.Abs(spot.X - origin.X) >= 2f * h - 1e-4f || SimMath.Abs(spot.Y - origin.Y) >= 2f * h - 1e-4f, "상대 몸과 겹치지 않음");
+            Assert.LessOrEqual(SimMath.Abs(spot.Y - origin.Y), config.Combat.PowerCards.BlinkSearchReach + 1e-4f, "찾는 범위 안");
+        }
+
+        [Test]
+        public void Rule14_BlinkSameTickContacts_EarliestFirst_TiesOpponentThenSlot()
+        {
+            var config = PowerConfig();
+            float h = config.HalfBody;
+            var arena = OpenArena(config);
+            var w = World(config, arena, -12f, 12f);
+            w.Step(default, default);
+            var right = new Vec2(1f, 0f);
+            Vec2 Spot(Vec2 at) => at - right * (h + .02f);
+
+            // 같은 때(0.5): 던진 상대(순서 0) → 파편 자리 0(순서 1) → 자리 2(순서 3).
+            ArmBlink(w, 0, true, 0b101);
+            w.Events.Clear();
+            Contact(w, 0, new Vec2(-4f, 0f), right, .5f, 3);
+            Contact(w, 0, new Vec2(0f, 0f), right, .5f, 0);
+            Contact(w, 0, new Vec2(4f, 0f), right, .5f, 1);
+            Contact(w, 1, new Vec2(8f, 0f), right, 0f, 0); // 다른 선수의 후보는 고르지 않는다(선수 1은 대기도 없음).
+            TerrainDestruction.ResolveBlinks(ref w.State, config, arena, w.Events);
+            Assert.AreEqual(1, Count(w, SimEventType.ThrowBlink, 0), "한 번");
+            Assert.AreEqual(0, Count(w, SimEventType.ThrowBlink, 1));
+            Assert.AreEqual(Spot(new Vec2(0f, 0f)).X, w.State.Fighter0.Position.X, 1e-4f, "동률이면 던진 상대");
+
+            // 먼저 닿은 것(때가 작은 것)이 순서보다 먼저다.
+            ArmBlink(w, 0, true, 0b101);
+            w.Events.Clear();
+            Contact(w, 0, new Vec2(-4f, 2f), right, .5f, 0);
+            Contact(w, 0, new Vec2(4f, 2f), right, .2f, 3);
+            TerrainDestruction.ResolveBlinks(ref w.State, config, arena, w.Events);
+            Assert.AreEqual(Spot(new Vec2(4f, 2f)).X, w.State.Fighter0.Position.X, 1e-4f, "먼저 닿은 파편");
+            Assert.AreEqual(Spot(new Vec2(4f, 2f)).Y, w.State.Fighter0.Position.Y, 1e-4f);
+        }
+
+        /// <summary>
+        /// 규칙 6: 점멸은 "투척물 첫 충돌", 유성화는 "투척물 비행 끝"에 반응한다. 유성화 + 관통 + 점멸이면 첫 벽에서 점멸, 비행이 끝나는 곳에서 폭발이 따로 난다.
+        /// 던진 상대와 던진 파편 모두 같다.
+        /// </summary>
+        [Test]
+        public void Rule06_MeteorPiercePlusBlink_BlinkAtFirstWall_BlastWhereFlightEnds()
+        {
+            var config = PowerConfig();
+            float h = config.HalfBody;
+            var three = Held(CardCollectionRules.Meteor, CardCollectionRules.PierceThrow, CardCollectionRules.ThrowBlink);
+
+            // 던진 상대.
+            var w = World(config, TwoWalls(config), -12f, -10f);
+            w.State.Fighter0.Augments = three;
+            for (int i = 0; i < 3; i++) w.Step(default, default);
+            ThrowRight(w, new Vec2(-1f, Floor + ThrowHeight));
+            ArmBlink(w, 0, true, 0);
+            var body = new BlinkTrace();
+            for (int i = 0; i < 70; i++)
+            {
+                w.Step(default, default);
+                Trace(w, ref body, i);
+            }
+            TestContext.WriteLine($"thrown: blink {body.Blinks}@{body.BlinkTick} at {body.ArrivedAt} blast {body.Blasts}@{body.BlastTick} at {body.BlastAt}");
+            Assert.AreEqual(1, body.Moves, "점멸 한 번");
+            Assert.AreEqual(1, body.Blasts, "폭발 한 번");
+            Assert.Less(body.ArrivedAt.X, 2f - h + 1e-3f, "첫 벽 앞으로 점멸");
+            Assert.Greater(body.ArrivedAt.X, -1f);
+            Assert.Greater(body.BlastAt.X, 6.5f, "폭발은 두 번째 벽 뒤(비행 끝)");
+            Assert.Less(body.BlinkTick, body.BlastTick, "첫 충돌이 비행 끝보다 먼저");
+
+            // 던진 파편.
+            var config2 = PowerConfig();
+            var w2 = World(config2, TwoWalls(config2), -12f, 12f);
+            w2.State.Fighter0.Augments = three;
+            w2.Step(default, default);
+            PlaceShot(w2, new Vec2(-3f, Floor + ThrowHeight), 0);
+            ArmBlink(w2, 0, false, 1);
+            var shard = new BlinkTrace();
+            for (int i = 0; i < config2.Combat.Destruct.ShotMaxTicks + 5 && w2.State.Terrain.GetFragment(0).Mode != FragmentMode.None; i++)
+            {
+                w2.Step(default, default);
+                Trace(w2, ref shard, i);
+            }
+            TestContext.WriteLine($"shard: blink {shard.Blinks}@{shard.BlinkTick} at {shard.ArrivedAt} blast {shard.Blasts}@{shard.BlastTick} at {shard.BlastAt}");
+            Assert.AreEqual(1, shard.Moves, "점멸 한 번");
+            Assert.AreEqual(1, shard.Blasts, "폭발 한 번");
+            Assert.Less(shard.ArrivedAt.X, 2f - h + 1e-3f, "관통해도 첫 벽에서 점멸");
+            Assert.Greater(shard.ArrivedAt.X, -3f);
+            Assert.Greater(shard.BlastAt.X, 7f, "폭발은 비행 끝");
+            Assert.Less(shard.BlinkTick, shard.BlastTick);
+        }
+
+        [Test]
+        public void Rule06_BlinkManyTargetsInBundle_OnlyOncePerBundle()
+        {
+            // 다중 들기 묶음(던진 상대 + 파편 셋)이 서로 다른 틱에 닿아도 점멸은 묶음당 한 번(규칙 1·6). 옮긴 뒤에는 후보도 남기지 않는다.
+            var config = PowerConfig();
+            float h = config.HalfBody;
+            var w = World(config, WallArena(config), -12f, -10f);
+            w.State.Fighter0.Augments = Cards(CardCollectionRules.ThrowBlink, 1);
+            for (int i = 0; i < 3; i++) w.Step(default, default);
+            ThrowRight(w, new Vec2(-1f, Floor + ThrowHeight));
+            PlaceShotAt(w, 0, new Vec2(-3f, Floor + 1.6f), 0);
+            PlaceShotAt(w, 1, new Vec2(-5f, Floor + 1.0f), 0);
+            PlaceShotAt(w, 2, new Vec2(-7f, Floor + 2.2f), 0);
+            ArmBlink(w, 0, true, 0b111);
+            var trace = new BlinkTrace();
+            int contactsAfter = 0;
+            for (int i = 0; i < 60; i++)
+            {
+                w.Step(default, default);
+                if (trace.Blinks > 0) contactsAfter += Rules(w, SimEventType.ThrowContact, 0);
+                Trace(w, ref trace, i);
+            }
+            TestContext.WriteLine($"bundle: contacts {trace.Contacts} blinks {trace.Blinks}@{trace.BlinkTick} at {trace.ArrivedAt}");
+            Assert.AreEqual(1, trace.Blinks, "묶음당 한 번");
+            Assert.AreEqual(0, contactsAfter, "옮긴 뒤 같은 묶음의 충돌은 후보가 아님");
+            Assert.Less(trace.ArrivedAt.X, 2f - h + 1e-3f, "가장 먼저 닿은 것(던진 상대)이 닿은 벽 앞");
+            Assert.AreEqual(0, w.State.Fighter0.BlinkShots);
+            Assert.IsFalse(TerrainDestruction.BlinkWaiting(w.State.Fighter0));
+        }
+
+        [Test]
+        public void ThrowBlink_Cancels_WhenThrowerHit_OrProjectilesVanishWithoutContact()
+        {
+            var config = PowerConfig();
+            var arena = OpenArena(config);
+
+            // 던진 사람이 맞음(경직): 같은 틱에 첫 충돌이 있어도 해제가 먼저.
+            var w = World(config, arena, -12f, 10f);
+            w.Step(default, default);
+            var from = w.State.Fighter0.Position;
+            ArmBlink(w, 0, false, 1);
+            w.State.Fighter0.RestartAction(ActionState.Hitstun);
+            w.State.Fighter0.StunTicks = 10;
+            w.Events.Clear();
+            Contact(w, 0, new Vec2(0f, 0f), new Vec2(1f, 0f), 0f, 1);
+            TerrainDestruction.ResolveBlinks(ref w.State, config, arena, w.Events);
+            Assert.AreEqual(0, Count(w, SimEventType.ThrowBlink, 0), "맞으면 점멸 없음");
+            Assert.AreEqual(from.X, w.State.Fighter0.Position.X, 1e-6f);
+            Assert.AreEqual(0, w.State.Fighter0.Blink, "대기 해제");
+
+            // 파편이 지형 없이 맵 밖으로 나감(유성화가 없으면 맵 밖에서 최대 비행 시간까지 난다): 첫 충돌이 없고 대기가 끝난다.
+            var w2 = World(config, arena, -12f, -10f);
+            w2.Step(default, default);
+            PlaceShot(w2, new Vec2(10f, Floor + ThrowHeight), 0);
+            ArmBlink(w2, 0, false, 1);
+            var trace = new BlinkTrace();
+            for (int i = 0; i < config.Combat.Destruct.ShotMaxTicks + 5; i++)
+            {
+                w2.Step(default, default);
+                Trace(w2, ref trace, i);
+            }
+            Assert.AreEqual(FragmentMode.None, w2.State.Terrain.GetFragment(0).Mode, "비행이 끝남");
+            Assert.AreEqual(0, trace.Contacts, "맵 밖으로 나간 것은 충돌이 아님");
+            Assert.AreEqual(0, trace.Blinks);
+            Assert.IsFalse(TerrainDestruction.BlinkWaiting(w2.State.Fighter0), "투척물이 모두 사라지면 대기 해제");
+
+            // 최대 비행 시간을 넘김: 그 자리에서 사라지고 점멸 없음.
+            var w3 = World(config, arena, -12f, -10f);
+            w3.Step(default, default);
+            PlaceShot(w3, new Vec2(0f, Floor + ThrowHeight), 0);
+            var shot = w3.State.Terrain.GetFragment(0);
+            shot.Ticks = (short)(config.Combat.Destruct.ShotMaxTicks + 1);
+            w3.State.Terrain.SetFragment(0, shot);
+            ArmBlink(w3, 0, false, 1);
+            var trace3 = new BlinkTrace();
+            for (int i = 0; i < 3; i++)
+            {
+                w3.Step(default, default);
+                Trace(w3, ref trace3, i);
+            }
+            Assert.AreEqual(0, trace3.Blinks);
+            Assert.IsFalse(TerrainDestruction.BlinkWaiting(w3.State.Fighter0));
+        }
+
+        [Test]
+        public void ThrowBlink_NewThrowReplacesBundle_MultiHoldJoinsOnce()
+        {
+            var config = PowerConfig();
+            var card = Cards(CardCollectionRules.ThrowBlink, 1);
+            var victim = new FighterState();
+
+            // 새 던지기(상대 하나)는 이전 묶음의 대기를 덮어쓴다. 행동 불가 기록은 그대로.
+            var thrower = new FighterState { Augments = card, Blink = (byte)(TerrainDestruction.BlinkPending | 5), BlinkShots = 0b11 };
+            TerrainDestruction.BeginBlinkThrow(ref thrower, victim, config);
+            Assert.AreEqual(TerrainDestruction.BlinkPending | TerrainDestruction.BlinkOpponent | 5, thrower.Blink);
+            Assert.AreEqual(0, thrower.BlinkShots, "이전 파편은 묶음에서 빠짐");
+
+            // 다중 들기 묶음(같은 입력이 파편과 함께 이미 묶음을 열었다): 상대를 더한다.
+            victim.BundleThrown = 1;
+            thrower = new FighterState { Augments = card, Blink = TerrainDestruction.BlinkPending, BlinkShots = 0b11 };
+            TerrainDestruction.BeginBlinkThrow(ref thrower, victim, config);
+            Assert.AreEqual(TerrainDestruction.BlinkPending | TerrainDestruction.BlinkOpponent, thrower.Blink);
+            Assert.AreEqual(0b11, thrower.BlinkShots, "파편은 그대로 한 묶음");
+
+            // 그 묶음이 이미 점멸을 썼으면 더하지 않는다(묶음당 한 번).
+            thrower = new FighterState { Augments = card };
+            TerrainDestruction.BeginBlinkThrow(ref thrower, victim, config);
+            Assert.AreEqual(0, thrower.Blink);
+
+            // 카드가 없으면 아무것도 하지 않는다.
+            victim.BundleThrown = 0;
+            thrower = new FighterState();
+            TerrainDestruction.BeginBlinkThrow(ref thrower, victim, config);
+            Assert.AreEqual(0, thrower.Blink);
+        }
+
+        [Test]
+        public void Rule11_BlinkRecords_ClearedOnKnockout()
+        {
+            var config = PowerConfig();
+            var w = World(config, OpenArena(config), -6f, 6f);
+            w.Step(default, default);
+            w.State.Fighter0.Blink = (byte)(TerrainDestruction.BlinkPending | 3);
+            w.State.Fighter0.BlinkShots = 1;
+            w.State.Fighter1.Blink = (byte)(TerrainDestruction.BlinkPending | TerrainDestruction.BlinkOpponent | 7);
+            w.State.Fighter1.Health = 0;
+            w.Step(default, default);
+            Assert.AreEqual(MatchPhase.KO, w.State.Match.Phase);
+            Assert.AreEqual(0, w.State.Fighter0.Blink, "KO면 대기·행동 불가 기록을 지움");
+            Assert.AreEqual(0, w.State.Fighter0.BlinkShots);
+            Assert.AreEqual(0, w.State.Fighter1.Blink);
+        }
+
+        [Test]
+        public void ThrowBlink_OldConfigs_NoEffect()
+        {
+            var card = Cards(CardCollectionRules.ThrowBlink, 1);
+            foreach (var old in new[] { PowerConfig(power: false), PowerConfig(cursorCarry: false, power: false) })
+            {
+                Assert.IsFalse(Augments.ThrowBlinks(card, old));
+                var arena = OpenArena(old);
+                var w = World(old, arena, -12f, 10f);
+                w.Step(default, default);
+                var from = w.State.Fighter0.Position;
+                ArmBlink(w, 0, false, 1);
+                w.Events.Clear();
+                Contact(w, 0, new Vec2(0f, 0f), new Vec2(1f, 0f), 0f, 1);
+                TerrainDestruction.ResolveBlinks(ref w.State, old, arena, w.Events);
+                Assert.AreEqual(0, Count(w, SimEventType.ThrowBlink, 0));
+                Assert.AreEqual(from.X, w.State.Fighter0.Position.X, 1e-6f);
+            }
+            Assert.IsTrue(Augments.ThrowBlinks(card, PowerConfig()));
+        }
+
         // 묶음 결정론 ----------------------------------------------------------------------------------------
+
+        [Test]
+        public void StageFiveCards_RollbackSevenFrames_StaysInSync()
+        {
+            var config = PowerConfig();
+            var arena = TerrainDestruction.PrepareArena(ArenaFiles.LoadByName(MatchRunner.BrawlArenaName), config);
+            var w = TestWorlds.Create(MatchPhase.Fighting, 29u, config, arena);
+            w.State.Fighter0.Augments = Held(CardCollectionRules.ThrowBlink, CardCollectionRules.Meteor, CardCollectionRules.PierceThrow, CardCollectionRules.SweepGrab);
+            w.State.Fighter1.Augments = Held(CardCollectionRules.ThrowBlink, CardCollectionRules.LungeGrab, CardCollectionRules.Meteor);
+            // 선수 1이 던진 파편이 날아가는 점멸 대기 상태에서 시작한다(봇은 조각을 거의 던지지 않는다).
+            PlaceShot(w, new Vec2(-14f, 2f), 1);
+            ArmBlink(w, 1, false, 1);
+            var sync = new SyncTest<SimWorld>(w, 7);
+            IInputSource p1 = new BrawlChaserBot(() => w, 0, 10), p2 = new BrawlBot(() => w, 1, 0xE55u);
+            int blinks = 0, throws = 0;
+            for (int t = 0; t < 2400; t++)
+            {
+                sync.Advance(p1.Poll(t), p2.Poll(t));
+                blinks += Count(w, SimEventType.ThrowBlink, 0) + Count(w, SimEventType.ThrowBlink, 1);
+                throws += Count(w, SimEventType.Throw, 0) + Count(w, SimEventType.Throw, 1);
+            }
+            TestContext.WriteLine($"blinks {blinks} throws {throws} phase {w.State.Match.Phase}");
+            Assert.Greater(blinks, 0, "점멸이 일어남");
+            Assert.AreEqual(0, sync.MismatchCount, sync.FirstMismatch?.ToString());
+        }
 
         [Test]
         public void StageFourCards_RollbackSevenFrames_StaysInSync()

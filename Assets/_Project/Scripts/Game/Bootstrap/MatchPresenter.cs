@@ -65,6 +65,11 @@ namespace Knockbox.Game
         int queued;
         double lastSimTime;
         double fragmentRattleAt = double.PositiveInfinity;
+        // 투척 점멸 도착의 "팟"(출발 "쉭"보다 BlinkPopDelay 늦게, 2026-12-09).
+        double blinkPopAt = double.PositiveInfinity;
+        const float BlinkPopDelay = .05f;
+        /// <summary>투척 점멸 도착: 출발 자리 몸이 빠져나가는 시간·투명도, 도착 윤곽 투명도, 이동선이 번쩍이는 시간·굵기(몸 크기 배)·투명도.</summary>
+        const float BlinkOriginLife = .22f, BlinkOriginAlpha = .7f, BlinkArriveAlpha = .5f, BlinkBeamLife = .14f, BlinkBeamWidth = .2f, BlinkBeamAlpha = .8f;
         // 묶음 던지기(2026-12-08 카드 4단계 연출 피드백): 한 프레임에 모인 선수별 조각 던지기를 모아 한 번의 큰 연출로 낸다(한 개면 예전과 같음).
         readonly float[] sweepAngleScratch = new float[ImpactFx.SweepFieldMaxPoints];
         readonly float[] sweepReachScratch = new float[ImpactFx.SweepFieldMaxPoints];
@@ -287,6 +292,7 @@ namespace Knockbox.Game
         void BuildArena(ArenaDef arena)
         {
             fragmentRattleAt = double.PositiveInfinity;
+            blinkPopAt = double.PositiveInfinity;
             freeSpaceBuild = 0f;
             var meta = runner.GetMeta(arena.Name);
             // 리워크 3단계: 새 맵·라운드는 모든 칸이 있는 모양으로 그린다(그림자 포함).
@@ -352,6 +358,85 @@ namespace Knockbox.Game
                     }
                 }
                 EmitMeteorTrail(2 + i, radius > 0f, center, radius, velocity, .7f, config);
+            }
+        }
+
+        // 투척 점멸(2026-12-09 카드 5단계): 점멸 대기 중 투척물 꼬리. 처음엔 던진 사람과 잇는 옅은 점선이었고, 같은 날 피드백
+        // ("점선이 늘어나는 게 예쁘지 않다, 유성화처럼 날아가는 꼬리를 빛나게, 플레이어 색으로 누가 던졌는지")로 유성 꼬리와 같은 방식의
+        // 빛나는 선수 색 꼬리로 바꿨다. 0·1 = 던져진 선수, 2~ = 던진 조각 자리. 표시 전용.
+        /// <summary>점멸 꼬리 불씨 간격(월드), 처음 색의 흰색 섞는 정도, 투명도.</summary>
+        const float BlinkTrailSpacing = .18f, BlinkTrailHot = .3f, BlinkTrailAlpha = .7f;
+        readonly Vector2[] blinkTrailFrom = new Vector2[2 + TerrainState.FragmentCapacity];
+        readonly bool[] blinkTrailOn = new bool[2 + TerrainState.FragmentCapacity];
+
+        /// <summary>
+        /// 점멸 대기 중인 선수(TerrainDestruction.BlinkWaiting)의 묶음 투척물(던진 상대·파편)이 날아가는 동안 던진 사람 색으로 빛나는 꼬리를 남긴다.
+        /// 지금 그리는 상태에서 매 프레임 판단하고 시뮬레이션은 읽기만 한다(카드 번호는 읽지 않고 상태 기록만 본다).
+        /// </summary>
+        void RenderBlinkTrails(SimWorld world, in SimState s, bool stage, float dt)
+        {
+            var config = world.Config;
+            // 연출 시간이 흐르지 않는 프레임(일시정지)에는 꼬리를 쌓지 않는다.
+            bool allowed = !stage && config.Match.PowerCards && world.Arena != null && dt > 0f;
+            for (int k = 0; k < 2; k++)
+            {
+                // 선수 k가 던져진 쪽이면 던진 사람은 1 - k.
+                var thrower = s.GetFighter(1 - k);
+                bool on = allowed && TerrainDestruction.BlinkWaiting(thrower) && TerrainDestruction.BlinkHasOpponent(thrower)
+                    && s.GetFighter(k).Action == ActionState.Thrown;
+                EmitBlinkTrail(k, on, Fighter(k).transform.localPosition, V(s.GetFighter(k).Velocity), config.HalfBody * 2f, 1 - k);
+            }
+            for (int i = 0; i < TerrainState.FragmentCapacity; i++)
+            {
+                bool on = false;
+                int owner = 0;
+                var center = Vector2.zero;
+                var velocity = Vector2.zero;
+                if (allowed && s.Terrain.Enabled)
+                {
+                    var f = s.Terrain.GetFragment(i);
+                    if (f.Mode == FragmentMode.Shot && (f.Holder == 0 || f.Holder == 1)
+                        && TerrainDestruction.BlinkWaiting(s.GetFighter(f.Holder)) && TerrainDestruction.BlinkHasShot(s.GetFighter(f.Holder), i)
+                        && terrainBreakView.TryFragmentCenter(i, out center))
+                    {
+                        on = true;
+                        owner = f.Holder;
+                        int body = world.Arena.FragmentBody(i);
+                        if (body < s.Props.Count)
+                            velocity = V(PropState.At(s.Props, body).Velocity);
+                    }
+                }
+                EmitBlinkTrail(2 + i, on, center, velocity, .7f, owner);
+            }
+        }
+
+        /// <summary>
+        /// 점멸 꼬리 한 프레임: 지난 프레임 자리부터 지금 자리까지, 투척물 조금 뒤에서 밝은 선수 색 → 선수 색으로 식는 작은 불씨.
+        /// 같은 날 "날아가는 개체가 너무 밝고 크게 빛난다" 피드백으로 투척물을 덮던 머리 빛을 빼고 불씨를 작고 옅게, 투척물 뒤에서 시작하게 했다.
+        /// </summary>
+        void EmitBlinkTrail(int source, bool on, Vector2 at, Vector2 velocity, float size, int owner)
+        {
+            if (!on)
+            {
+                blinkTrailOn[source] = false;
+                return;
+            }
+            var from = blinkTrailOn[source] ? blinkTrailFrom[source] : at;
+            blinkTrailOn[source] = true;
+            blinkTrailFrom[source] = at;
+            var color = palette.FighterBody(owner);
+            var hot = Color.Lerp(color, palette.flash, BlinkTrailHot);
+            var back = velocity.sqrMagnitude > 1e-4f ? -velocity.normalized : Vector2.zero;
+            // 투척물 그림을 덮지 않게 몸 반쯤 뒤에서 찍는다.
+            var behind = back * size * .45f;
+            float distance = Vector2.Distance(from, at);
+            int count = Mathf.Clamp(Mathf.CeilToInt(distance / BlinkTrailSpacing), 1, 3);
+            for (int n = 0; n < count; n++)
+            {
+                var p = Vector2.Lerp(from, at, (n + 1f) / count) + behind + new Vector2(fx.Random(-.05f, .05f), fx.Random(-.05f, .05f)) * size;
+                var drift = back * fx.Random(.3f, .9f);
+                float s0 = size * fx.Random(.28f, .4f);
+                fx.Puff(p, drift, s0, s0 * .2f, fx.Random(.14f, .2f), hot, color, color, BlinkTrailAlpha);
             }
         }
 
@@ -658,6 +743,11 @@ namespace Knockbox.Game
                 sfxPlayer.Play(Sfx.FragLand, .22f);
                 fragmentRattleAt = double.PositiveInfinity;
             }
+            if (now >= blinkPopAt)
+            {
+                sfxPlayer.Play(Sfx.Dash, .5f, 2f);
+                blinkPopAt = double.PositiveInfinity;
+            }
             for (int i = 0; i < queued; i++)
                 Consume(queue[i]);
             queued = 0;
@@ -753,6 +843,7 @@ namespace Knockbox.Game
             }
             ApplyPredictionCorrection(stage, current);
             RenderMeteorTrails(world, current, stage, dt);
+            RenderBlinkTrails(world, current, stage, dt);
             // 빨려 드는 끝은 몸 그림 가운데(충돌 상자보다 VisualLift 위)라 다 들어가면 몸에 가려진다.
             fx.FollowSweepField(0, (Vector2)fighter0.transform.localPosition + new Vector2(0f, FighterView.VisualLift));
             fx.FollowSweepField(1, (Vector2)fighter1.transform.localPosition + new Vector2(0f, FighterView.VisualLift));
@@ -1733,6 +1824,41 @@ namespace Knockbox.Game
                     terrainBreakView.MarkSweep(e.Fighter, e.Tick, e.Strength);
                     BeginSweepReel(e.Fighter, e.Strength);
                     sfxPlayer.Play(Sfx.Dash, .45f, 1.35f);
+                    break;
+                }
+                case SimEventType.ThrowBlink:
+                {
+                    // 투척 점멸(2026-12-09 카드 5단계, 같은 날 "1+2"로 보강 → "게임이랑 어울리는 그래픽으로" → "잔상으로 이동하는 것보다
+                    // 이동한 선이 번쩍이는 게 낫다" 피드백): 판정과 무관한 연출만.
+                    // 순서: 충돌점 선수 색 고리 → 출발 자리 몸이 줄며 빠져나감 + 출발 → 도착 선이 한 번에 번쩍임(살짝 밝은 선수 색 가는 띠가
+                    // 가늘어지며 사라짐, 몸 뒤) + "쉭" → 도착 자리로 큰 몸 윤곽이 모이고 몸이 날아온 방향으로 늘었다 튕김(FighterView) + "팟"(조금 늦게).
+                    // 빈자리가 없어 제자리면 작은 고리 하나(실패 연출은 따로 정하지 않음).
+                    var at = V(e.Position);
+                    var origin = at + V(e.Direction);
+                    var contact = at + V(e.SurfaceNormal);
+                    var color = palette.FighterBody(e.Fighter);
+                    float body = runner.World.Config.HalfBody * 2f;
+                    if (e.Strength <= 0f)
+                    {
+                        fx.RingBurst(at, color, body * .3f, body * 1.2f, .14f);
+                        break;
+                    }
+                    var lift = new Vector2(0f, FighterView.VisualLift);
+                    var from = origin + lift;
+                    var to = at + lift;
+                    var size = new Vector2(body, body);
+                    var hot = Color.Lerp(color, palette.flash, .2f);
+                    // 1) 충돌점: 선수 색 고리(조각 자체의 부딪힘 연출은 따로 나온다).
+                    fx.RingBurst(contact, color, body * .2f, body * 1.1f, .14f);
+                    // 2) 출발 자리: 몸 모양이 진하게 남았다가 줄어들며 빠져나간다.
+                    fx.Stamp(from, size, BlinkOriginLife, color, BlinkOriginAlpha, 1f, .4f);
+                    // 3) 이동선: 출발 → 도착이 한 번에 그어져 번쩍였다가 가늘어진다. 같은 날 "선이 너무 튄다" 피드백으로 넓은 빛·흰 심·양 끝 빛을 빼고
+                    //    살짝 밝은 선수 색 가는 띠 하나만, 몸 뒤(잔상 층)에 그린다.
+                    fx.Beam(from, to, body * BlinkBeamWidth, BlinkBeamLife, hot, BlinkBeamAlpha);
+                    sfxPlayer.Play(Sfx.Dash, .45f, 1.15f);
+                    // 4) 도착: 큰 몸 윤곽이 몸 자리로 모이고(몸 늘림은 FighterView.OnEvent), 조금 늦게 "팟".
+                    fx.Stamp(to, size, .14f, color, BlinkArriveAlpha, 1.6f, 1f, .04f);
+                    blinkPopAt = System.Math.Min(blinkPopAt, lastSimTime + BlinkPopDelay);
                     break;
                 }
                 case SimEventType.MeteorBlast:

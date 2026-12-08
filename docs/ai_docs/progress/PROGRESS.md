@@ -510,6 +510,39 @@
 
 ## 현재 승인 범위
 
+- **2026-12-09 투척 점멸 꼬리·이동선 줄임(사용자: 꼬리 규칙 15 예외 "승인합니다" · "날아가는 개체가 너무 밝고 크게 빛난다" · "중간 선이 너무 튄다").** [현행 명세](../CURRENT_DEV_SPEC.md) "투척 점멸", [플레이 확인](../../team/PLAYTEST.md) "파워업 카드 5단계 확인"
+  - 승인 기록: 점멸 꼬리(`RenderBlinkTrails`)의 상태 읽기를 Notion "카드 연결 규칙" 예외 목록에 올림(2026-12-09 사용자 승인).
+  - 꼬리: 투척물을 덮던 머리 빛(몸 1.3~1.6배, 위 층)을 빼고, 불씨를 투척물 몸 반쯤 뒤에서 시작·크기 0.5~0.7 → 0.28~0.4배·흰색 시작 → 살짝 밝은 선수 색 시작·투명도 0.7·수명 0.14~0.2초·프레임당 최대 3개로 줄임.
+  - 이동선: 넓은 빛·흰 심·양 끝 빛·도착 빛 번짐을 빼고 살짝 밝은 선수 색 가는 띠 하나(몸 0.2배·투명도 0.8·0.14초)만, 몸을 덮지 않게 잔상 층(팔다리 뒤)에 그림. 충돌점 고리·출발 자리 빠져나감·도착 윤곽·몸 늘림·소리 둘은 그대로.
+  - 수행·통과: 컴파일 오류 없음. `PresentationRulesTests`·`CardEffectTests`·`LocalPlayerPresentationTests`·`ConnectorFeedbackTests` 91개 중 90 통과, 실패 1(이전부터 있던 `SlimeBodyView.cs:636`). 미확인(사용자): Unity Play에서 줄인 꼬리·선이 충분히 읽히는지(너무 약해졌는지 포함).
+
+- **2026-12-09 투척 점멸 꼬리·이동선(사용자 피드백 "점선 늘어나는 게 예쁘지 않다, 유성화처럼 빛나는 꼬리를 플레이어 색으로" · "잔상으로 이동하는 것보다 이동한 선이 번쩍이는 게 낫다").** [현행 명세](../CURRENT_DEV_SPEC.md) "투척 점멸", [플레이 확인](../../team/PLAYTEST.md) "파워업 카드 5단계 확인"
+  - 꼬리(`MatchPresenter.RenderBlinkTrails`, 점선 `RenderBlinkLinks`를 대신함): 점멸 대기 묶음의 날아가는 상대·파편 뒤에 유성 꼬리(`EmitMeteorTrail`)와 같은 방식으로 던진 사람 색 빛 꼬리(머리 옅은 빛 + 흰색 → 밝은 선수 색 → 선수 색 불씨). 상태를 매 프레임 읽는 것은 점선과 같아 규칙 15 예외 후보도 그대로(대상만 꼬리로).
+  - 도착(`ThrowBlink`): 잔상 도장 줄을 빼고 출발 → 도착 이동선이 한 번에 번쩍임(넓고 옅은 선수 색 빛 · 밝은 선수 색 띠 · 흰 심이 가늘어지며 사라짐, 양 끝 둥근 빛, 화면 번쩍임 설정이 켜져 있으면 도착 자리 빛 번짐). 충돌점 고리·출발 자리 빠져나감·도착 윤곽·몸 늘림·소리 둘은 유지.
+  - 새 함수 이유: `ImpactFx.Beam`(띠 8개 풀) — 원·고리·흰 빛살·몸 도장으로는 두 점을 잇는 색 있는 띠를 못 그림. `RenderBlinkTrails`·`EmitBlinkTrail`은 점선 함수 두 개를 대신함. 새 파일·클래스 없음. 판정·사건·상태 변경 없음.
+  - 수행·통과: 컴파일 오류 없음. `PresentationRulesTests`·`CardEffectTests`·`LocalPlayerPresentationTests`·`ConnectorFeedbackTests` 91개 중 90 통과, 실패 1(이전부터 있던 `SlimeBodyView.cs:636`). 미확인(사용자): Unity Play에서 꼬리 밝기·길이, 유성 꼬리와 겹칠 때, 이동선 밝기·시간, 온라인 예측 보정 중 꼬리가 튀거나 도착 연출이 두 번 나지 않는지.
+
+- **2026-12-09 투척 점멸 도착 연출 그림 맞춤(사용자 피드백 "좋은 효과지만 저희 게임이랑 어울리는 그래픽으로").** [현행 명세](../CURRENT_DEV_SPEC.md) "투척 점멸", [플레이 확인](../../team/PLAYTEST.md) "파워업 카드 5단계 확인"
+  - 근거: 상품 페이지 스크린샷(돌진 잔상 = 평평한 선수 색 둥근 몸 반투명 도장 줄, 조준 점선 = 선수 색 점)과 그림 원칙(평평한 색, 광택·디테일 최소, 팡 나타났다 빨려 드는 움직임).
+  - 연출(`MatchPresenter` `ThrowBlink`): 흰 섬광·글로·조각·흰 심 빛줄기를 빼고, 충돌점 선수 색 작은 고리 → 출발 자리 몸 도장이 줄며 빠져나감 → 출발 → 도착 사이 돌진 잔상과 같은 몸 도장 줄(몸 크기·투명도 0.4·0.25초, 몸 0.85배 간격·최대 12개, 0.06초 동안 출발 쪽부터) + "쉭" → 도착 자리로 1.6배 몸 윤곽이 모임 + 몸이 날아온 방향으로 늘었다 튕김(`FighterView.OnEvent`의 기존 `Impulse`) + 0.05초 뒤 "팟". 점선(`RenderBlinkLinks`)은 이미 조준 점선과 같은 말투라 그대로. 실패(빈자리 없음)도 그대로 작은 고리.
+  - 새 함수 이유: 직전 단계의 `ImpactFx.Band`(띠 풀, 커밋 전)를 `ImpactFx.Stamp`(둥근 몸 도장 16개 풀)로 바꿈 — `FighterView` 잔상은 몸이 지나간 자리에만 찍혀 몸이 지나지 않는 두 점 사이 줄을 못 그림. 새 파일·클래스 없음. 판정·사건·상태 변경 없음.
+  - 수행·통과: 컴파일 오류 없음. `PresentationRulesTests`·`CardEffectTests`·`LocalPlayerPresentationTests`·`ConnectorFeedbackTests` 91개 중 90 통과, 실패 1(이전부터 있던 `SlimeBodyView.cs:636`). 미확인(사용자): Unity Play에서 잔상 줄 진하기·간격·박자, 도착 늘림 세기, 온라인 예측 보정 중 두 번 나지 않는지.
+
+- **2026-12-09 투척 점멸 도착 연출 보강(사용자 질문 "어떤 연출이면 더 쉽게 읽힐까" → 제안 중 "1+2" 선택: 출발 자리 잔상 + 빛줄기 + 소리 둘, 충돌점 섬광 → 등장).** [현행 명세](../CURRENT_DEV_SPEC.md) "투척 점멸", [플레이 확인](../../team/PLAYTEST.md) "파워업 카드 5단계 확인"
+  - 연출(`MatchPresenter` `ThrowBlink`): 충돌점 섬광·선수 색 조각 → 출발 자리 몸 크기 반투명 잔상·고리 → 출발 → 도착 빛줄기(선수 색 띠 + 흰 심, 도착 쪽으로 빨려 들며 가늘어짐)와 "쉭" → 0.05초 뒤 도착 섬광과 "팟"(지연 소리는 기존 `fragmentRattleAt`과 같은 방식 `blinkPopAt`). 몸에 붙는 연출은 몸 그림 높이(`VisualLift`)에 맞춤. 빈자리 없음(실패)은 그대로 작은 고리.
+  - 사건: `ThrowBlink`의 `SurfaceNormal`에 충돌점 − 도착 위치를 실음(연출 전용 사건이라 상태·체크섬·판정 무관). 연출은 여전히 사건만 읽어 규칙 15 예외 아님.
+  - 새 함수 이유: `ImpactFx.Band`(띠 8개 풀) — 기존 원·고리·흰 빛살로는 두 점을 잇는 색 띠와 몸 모양 잔상을 그릴 수 없어 추가. 새 파일·클래스 없음.
+  - 수행·통과: 컴파일 오류 없음(지역 변수 이름 겹침 1건 고침). `PresentationRulesTests`·`CardEffectTests`·`LocalPlayerPresentationTests`·`ConnectorFeedbackTests` 91개 중 90 통과, 실패 1(이전부터 있던 `SlimeBodyView.cs:636`). 판정 코드 변경 없음이라 전체 EditMode는 다시 돌리지 않음. 미확인(사용자): Unity Play에서 박자·굵기·잔상 진하기·소리 간격, 온라인 예측 보정 중 두 번 나지 않는지.
+
+- **2026-12-09 파워업 카드 5단계: 투척 점멸(1009)(기획 세션 지시: 효과·비석·연출(던진 사람과 투척물을 잇는 옅은 선, 도착 섬광)·검사·문서, 커밋 없음).** [현행 명세](../CURRENT_DEV_SPEC.md) "투척 점멸", [카드 개발 안내 6절](../CARD_DEV_GUIDE.md), [플레이 확인](../../team/PLAYTEST.md) "파워업 카드 5단계 확인", Notion "투척 점멸"(상태 구현됨)·"카드 연결 규칙"(처리 단계 6-1, 기록·사건·연결표, 정할 것)
+  - 판정: 사건 "투척 시작"(파편 던지기 입력 `ThrowOrKeepAll`·`ThrowOrKeep`, 상대 던지기 `FighterCombat.Throw`)에 던진 사람의 카드로 대기 묶음을 엶(다중 들기 묶음 = 한 묶음, 새 던지기가 덮어씀). 묶음 투척물의 첫 충돌은 처리 단계 2(던진 몸 칸 충격 `Sweep`)·3(몸 이동 접촉 `NoteBlinkMove`, 구조물 `PropInteraction`)·5(파편 `StepShot`, 관통은 첫 벽)에서 판정용 사건 `ThrowContact`로 남기고, 유성 폭발 모음 뒤 `ResolveBlinks`(새 단계 6-1)가 먼저 닿은 것 → 던진 상대 → 파편 자리순으로 하나를 골라 묶음당 한 번 옮김. 도착은 날아온 쪽 격자에서 가장 가까운 빈자리(없으면 소모·제자리), 속도 0·하던 행동 멈춤·6틱 입력 없음(지속 효과 "시작 틱 + 길이"). 맞음·잡힘·KO·투척물 소멸이면 해제, KO면 기록 지움.
+  - 상태: `FighterState.Blink`·`BlinkShots`(각 1바이트, 정렬 빈자리라 스냅숏 크기 그대로, 0이면 체크섬 제외). 새 사건 `ThrowContact`(판정)·`ThrowBlink`(연출), `PowerCardParams.BlinkLockTicks`(6)·`BlinkSearchStep`(0.25)·`BlinkSearchReach`(1.5, 시작값). `Impact`에 닿은 점 출력 인자 추가. 그 전 설정은 `config.Match.PowerCards`로 막아 체크섬·리플레이 그대로. 비석(`CardFaceCatalog` 1009)은 이미 Notion 속성과 같아 바꾸지 않음.
+  - 연출: 대기 중 던진 사람 ↔ 날아가는 상대·파편 선수 색 옅은 점선(`MatchPresenter.RenderBlinkLinks`, 매 프레임 상태를 읽어 규칙 15 예외 후보로 Notion "정할 것"에 올림, 승인 전), 도착 때 출발·도착 연기·고리·섬광·소리(`ThrowBlink` 사건).
+  - 새 파일 이유: `Simulation/Systems/TerrainDestruction.Blink.cs` — 대기·충돌 후보·도착 찾기·행동 불가가 파편 비행·몸 이동·구조물 접촉에 걸쳐 있어 투척 카드 파일과 나눠 한곳에 모음(기존 `TerrainDestruction` partial의 한 조각, 새 클래스 아님).
+  - 검사(`CardEffectTests`에 추가): 실제 조작으로 파편 던지기 0장·1장·그 전 설정, 도착 뒤 행동 불가 길이, 빈자리 없음, 해제(맞음·맵 밖·최대 비행 시간), 새 던지기 덮어쓰기·다중 들기 합류, 그 전 설정, `Rule06_MeteorPiercePlusBlink_…`(점멸은 첫 벽, 폭발은 비행 끝 — 던진 상대·파편 모두), `Rule06_BlinkManyTargetsInBundle_…`(상대 + 파편 셋에 한 번), `Rule11_BlinkRecords_ClearedOnKnockout`, `Rule14_BlinkSameTickContacts_…`, `StageFiveCards_RollbackSevenFrames_StaysInSync`. 두 카드씩 짝지은 검사는 만들지 않음.
+  - 수행·통과: 컴파일 오류 없음(처음 1건 `spot` 미할당 고침). `CardEffectTests` 69/69 통과. 전체 EditMode 1,481개 중 1,475 통과·1 건너뜀(명시 실행 전용 `BotEvalMeasure.Run_Commands`)·실패 5: (1) `StateChecksumTests.Visit_ListsEveryLeafFieldOnce` 2건 — 새 칸 `Blink`·`BlinkShots`를 이전 단계(`PierceWalls`·`BundleThrown`)와 같이 "0이 아닐 때만 해시" 목록에 등록해 고침(값이 바뀌면 체크섬이 바뀌는지는 `Checksum_ChangesWhenAnyStateFieldChanges`가 계속 봄), (2) `PropStackTests.FortyBoxes_StepAndRollback_WithinBudget(False)` 롤백 2.9 ms > 2.0 ms, (3) `PracticeBotTests.LookaheadThrows_LandMoreSlamDamagePerThrow` 180초 초과 — 둘 다 같은 실행 중 에디터 부하로 보고 따로 다시 돌려 통과(`StateChecksumTests`·`PropStackTests` 26/26, 봇 검사 단독 124초), (4) 이전부터 있던 `PresentationCode_HasNoHardcodedColors`(`SlimeBodyView.cs:636`). 고친 뒤 전체를 다시 돌리지는 않음. PlayMode는 실행하지 않음.
+  - 예외 목록 후보: 판정 쪽 없음. 연출 점선 1건(위). 알려진 한계(제안): 빈자리 검사는 부서지는 상자 밖의 움직이는 구조물을 보지 않음, "닿은 때" 값은 근사(같은 틱 다른 경로 사이 순서), 연습 봇은 점멸을 모름. 미확인(사용자): Unity Play 손맛·점선 진하기·도착 연출, 두 PC 온라인.
+
 - **2026-12-08 싹쓸이 범위 줄이기·윤곽 다듬기·진해지기(사용자 피드백: 바닥에서 쓰면 범위가 바닥에 딱 맞지 않음, 빨려 들 때 연해지는 게 어색함, "360도 메리트가 너무 강하니 원래 잡기 거리 아니면 살짝 큰 범위로").** [현행 명세](../CURRENT_DEV_SPEC.md) "싹쓸이 잡기", [플레이 확인](../../team/PLAYTEST.md), Notion "싹쓸이 잡기" 수치·변경 기록
   - 수치(규칙 변경, 사용자 요청): `SweepRadius1/2` 2·3 → **0.68·1.0**. 1장은 Main 잡기 상자가 앞으로 닿는 거리(상자 중심 0.6 + 폭 절반 0.44 − 몸 반 크기 0.36), 2장은 조금 큰 범위. 판정 방식·상태·사건·체크섬 칸은 그대로. 카드가 오늘 들어와 보존할 기록이 없어 예전 반경용 호환 분기는 두지 않음(이 변경 전에 녹화한 파워업 카드 경기 기록은 설정이 달라짐).
   - 윤곽: 고른 96방향 + 이웃 광선 사이가 직선으로 이어지지 않는 곳(원이 바닥·벽과 만나는 모서리, 상자 모서리 너머 끊김)만 광선을 반씩 더 쏴(최대 6번, 오차 0.01칸, 점 최대 256) 꼭짓점을 넣음(`MatchPresenter.BuildSweepOutline`). 예전 72방향은 원이 바닥과 만나는 모서리를 비스듬히 깎아 바닥에서 떠 보였음. `ImpactFx.SweepField`는 점마다 각도를 받고 점 수에 맞춰 삼각형을 다시 만듦.

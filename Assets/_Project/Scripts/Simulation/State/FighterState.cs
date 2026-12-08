@@ -63,6 +63,11 @@ namespace Knockbox.Simulation
         /// <summary>-1 왼쪽, 1 오른쪽.</summary>
         public sbyte Facing;
         public ActionState Action;
+        /// <summary>
+        /// 투척 점멸(2026-12-09 카드 5단계): 점멸 대기 중인 투척 묶음에 든 파편 자리 비트(TerrainState.FragmentCapacity 8칸). 던질 때 그때 손을 떠나는(당기는) 파편으로 정하고,
+        /// 그 파편이 부서지거나 손에서 떨어지면 뺀다. 대기가 끝나면 0. Action 뒤 정렬 빈자리라 상태 크기(스냅숏)는 그대로이고, 0이 아닐 때만 체크섬에 넣는다(기존 기록 유지).
+        /// </summary>
+        public byte BlinkShots;
         /// <summary>현재 행동에 들어온 뒤 지난 틱 수.</summary>
         public int ActionTick;
         /// <summary>직전 틱의 버튼. 눌림/뗌 계산용.</summary>
@@ -106,6 +111,12 @@ namespace Knockbox.Simulation
         /// PierceWalls 뒤 정렬 빈자리라 상태 크기(스냅숏)는 그대로이고, 0이 아닐 때만 체크섬에 넣는다(기존 기록 유지).
         /// </summary>
         public byte BundleThrown;
+        /// <summary>
+        /// 투척 점멸(2026-12-09 카드 5단계, 카드 연결 규칙의 기록 "점멸 대기"와 지속 효과 "도착 행동 불가"). 비트 7 점멸 대기(투척 묶음당 하나),
+        /// 비트 6 그 묶음에 던진 상대가 들었음, 아래 6비트는 도착 행동 불가의 시작 틱(틱 % 63 + 1, 0은 없음). 길이는 PowerCardParams.BlinkLockTicks라 저장하지 않는다(규칙 11).
+        /// 값의 뜻·갱신은 TerrainDestruction.Blink.cs가 맡는다. BundleThrown 뒤 정렬 빈자리라 상태 크기(스냅숏)는 그대로이고, 0이 아닐 때만 체크섬에 넣는다(기존 기록 유지).
+        /// </summary>
+        public byte Blink;
 
         public int Health;
         /// <summary>남은 히트스탑 틱. 0보다 크면 이 파이터는 위치, 속도, 행동 타이머가 멈춘다.</summary>
@@ -323,6 +334,10 @@ namespace Knockbox.Simulation
                 v.Value(nameof(PierceWalls), (int)PierceWalls);
             if (BundleThrown != 0)
                 v.Value(nameof(BundleThrown), (int)BundleThrown);
+            if (Blink != 0)
+                v.Value(nameof(Blink), (int)Blink);
+            if (BlinkShots != 0)
+                v.Value(nameof(BlinkShots), (int)BlinkShots);
             if (SlamDirection.X != 0f || SlamDirection.Y != 0f)
             {
                 v.Value("SlamDirection.X", SlamDirection.X);

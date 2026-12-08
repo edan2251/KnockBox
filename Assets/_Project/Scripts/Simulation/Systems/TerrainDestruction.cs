@@ -619,6 +619,9 @@ namespace Knockbox.Simulation
                 rank++;
                 s.Terrain.SetFragment(i, frag);
             }
+            // 투척 점멸(카드 5단계): 이 던지기로 손을 떠나는 것을 한 묶음으로 기록한다(들고 있던 상대는 Throw가 더한다).
+            if (thrown)
+                BeginBlinkBundle(ref s, index, arena, config);
             if (holding)
             {
                 if (thrown)
@@ -646,13 +649,16 @@ namespace Knockbox.Simulation
                 if (frag.Mode == FragmentMode.Held && CanHold(f))
                 {
                     frag.TargetAim = input.HasAim ? input.Aim : AimDirections.Encode(FighterCombat.ClosestCarryAim(FighterCombat.AimOrMove(f, input)));
-                    if (RequestsGrab(f, input))
+                    bool pressed = RequestsGrab(f, input);
+                    if (pressed)
                     {
                         frag.Mode = FragmentMode.Windup;
                         frag.Ticks = 0;
                         Consume(ref f, ref input);
                     }
                     s.Terrain.SetFragment(slot, frag);
+                    if (pressed)
+                        BeginBlinkBundle(ref s, frag.Holder, arena, config);
                 }
                 StripGrab(ref f, ref input);
                 return;
@@ -675,6 +681,7 @@ namespace Knockbox.Simulation
             frag.Ticks = 0;
             s.Terrain.SetFragment(slot, frag);
             Consume(ref f, ref input);
+            BeginBlinkBundle(ref s, frag.Holder, arena, config);
             if (d.ShotWindupTicks <= 0)
                 LaunchFromFront(ref s, ref f, input, slot, frag, config, arena, events);
         }
@@ -922,8 +929,11 @@ namespace Knockbox.Simulation
             // 관통 투척(2026-12-08 카드 3단계): 던진 사람이 카드를 가졌으면 정면 충격은 늘 뚫고(통로 폭 × 배율), 이 비행의 파괴 기회를 쓰지 않는다.
             // 뚫었으면 바로 다음 벽도 부술 수 있고, 패이기만 했으면 기존 재충격 대기(ImpactCooldownTicks)만 둔다.
             float pierce = kind == KindThrown ? ThrownPierce(s, f, index, config, arena) : 0f;
-            if (!Impact(ref s, index, kind, role, f.Position, velocity, config, arena, events, out bool opened, out int piece, pierce))
+            if (!Impact(ref s, index, kind, role, f.Position, velocity, config, arena, events, out bool opened, out int piece, out var hitPoint, pierce))
                 return;
+            // 투척 점멸(카드 5단계): 점멸 대기 묶음의 던져진 몸이 지형에 닿음(뚫고 지나가도 첫 벽에서 한 번) → 첫 충돌 후보.
+            if (kind == KindThrown && config.Match.PowerCards && BlinkTracksBody(s, index))
+                NoteBlinkContact(s.Tick, 1 - index, hitPoint, velocity, BodyContactTime(f.Position, velocity, hitPoint, config.HalfBody), BlinkOrderBody, events);
             if (pierce > 0f)
             {
                 if (opened)
@@ -1025,11 +1035,13 @@ namespace Knockbox.Simulation
             return d.LungeReach3;
         }
 
+        /// <param name="hitPoint">충격을 준 면의 점(true일 때만 뜻이 있다). 투척 점멸의 첫 충돌 후보에 쓴다.</param>
         static bool Impact(ref SimState s, int index, int kind, int role, Vec2 from, Vec2 velocity, SimConfig config, ArenaDef arena, SimEventBuffer events, out bool opened,
-            out int pieceSlot, float pierceWidth = 0f)
+            out int pieceSlot, out Vec2 hitPoint, float pierceWidth = 0f)
         {
             opened = false;
             pieceSlot = -1;
+            hitPoint = from;
             ref readonly var d = ref config.Combat.Destruct;
             float half = config.HalfBody;
             var delta = velocity * SimConfig.Dt;
@@ -1053,6 +1065,7 @@ namespace Knockbox.Simulation
                     if (role != RoleThrow && role != RoleOpen) return false;
                     var target = new BoxCut(s.Props, arena, body);
                     pieceSlot = -2 - target.Source;
+                    hitPoint = point;
                     var frame = target.Frame;
                     return CellImpact(ref s, index, kind, role, 0, frame.ToLocal(point),
                         PropBody.InverseRotate(frame.Rotation, -normal), PropBody.InverseRotate(frame.Rotation, dir),
@@ -1070,6 +1083,7 @@ namespace Knockbox.Simulation
                 return false;
             var center = at - dir * 0.02f;
             var p = ClosestOnBoundary(sc.A, n, center);
+            hitPoint = p;
             var outward = center - p;
             float olen = SimMath.Sqrt(outward.LengthSquared);
             var into = olen > 1e-4f ? outward * (-1f / olen) : dir;
@@ -1818,7 +1832,7 @@ namespace Knockbox.Simulation
                     continue;
                 var before = index == 0 ? before0 : before1;
                 int role = RoleOf(KindLunge, ev.Strength, s.GetFighter(index), config);
-                if (Impact(ref s, index, KindLunge, role, before.Position, ev.Direction * ev.Strength, config, arena, events, out _, out _))
+                if (Impact(ref s, index, KindLunge, role, before.Position, ev.Direction * ev.Strength, config, arena, events, out _, out _, out _))
                     SpendLaunch(ref s, index, role);
             }
             SoftenDentBounce(ref s, before0, 0, config, events);
@@ -2181,9 +2195,17 @@ namespace Knockbox.Simulation
             int endBox = -1;
             // 다중 들기(카드 4단계): 한 번에 던진 조각들은 손에서 겹친 채 출발하므로 같은 사람이 던진 조각끼리는 닿지 않는다(예전 설정은 그대로 닿음).
             int sibling = own && Augments.HoldsMany(s.GetFighter(holder).Augments, config) ? holder : -1;
+            // 투척 점멸(카드 5단계): 점멸 대기 묶음의 파편이면 처음 닿은 곳(상대·지형·경계·구조물, 관통이면 첫 벽)을 첫 충돌 후보로 남긴다.
+            // 최대 비행 시간·맵 밖으로 나감은 충돌이 아니다.
+            bool blink = config.Match.PowerCards && BlinkTracksShot(s, slot, holder);
             // 깨어난 몸은 이미 이동이 끝났다. 겹친 면이 있을 때만 충돌 연출을 붙인다.
             if (end && f.Ticks <= d.ShotMaxTicks)
+            {
                 ShotSurface(s, arena, self, sibling, from, r, closedBoundary, out point, out normal, out endBox);
+                // 다른 구조물이 몸을 깨웠다(닿음).
+                if (blink)
+                    NoteBlinkContact(s.Tick, holder, point, direction, 0f, slot + 1, events);
+            }
             for (int k = 1; k <= samples && !end; k++)
             {
                 at = from + step * ((float)k / samples);
@@ -2206,10 +2228,17 @@ namespace Knockbox.Simulation
                     {
                         struck = target;
                         end = true;
+                        if (blink)
+                            NoteBlinkContact(s.Tick, holder, at, direction, (float)k / samples, slot + 1, events);
                         break;
                     }
                 }
                 end = ShotSurface(s, arena, self, sibling, at, r, closedBoundary, out point, out normal, out endBox);
+                if (end && blink)
+                {
+                    NoteBlinkContact(s.Tick, holder, point, direction, (float)k / samples, slot + 1, events);
+                    blink = false;
+                }
                 // 지형에 닿음: 부술 수 있는 칸이면 관통은 판정 상자(반 크기 r)를 덮는 원 × 배율에 걸친 칸을 떼어 내고 계속 난다.
                 // 경계·구조물에 닿거나 더 뚫지 못하면 예전처럼 가루가 된다(유성은 그 자리에서 폭발).
                 if (!end || pierce <= 0f || (endBox > -2 && !arena.IsPiece(endBox)))

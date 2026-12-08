@@ -258,6 +258,8 @@ namespace Knockbox.Simulation
         {
             var input0 = p1;
             var input1 = p2;
+            // 투척 점멸(카드 5단계): 도착 뒤 행동 불가 중인 선수는 이번 틱 입력이 없다(지속 효과).
+            TerrainDestruction.BlinkLockInputs(s, ref input0, ref input1, Config);
             TerrainDestruction.ProcessInputs(ref s, ref input0, ref input1, Config, Arena, Events);
             // 리워크 3단계(2026-11-25): 날아가는 몸·박치기가 이번 틱 이동으로 닿을 파괴 지형은 이동 전에 깬다(깨지면 그 틈으로 지나감).
             TerrainDestruction.BeforeFighters(ref s, Config, Arena, Events);
@@ -295,6 +297,9 @@ namespace Knockbox.Simulation
                 FighterMovement.ResolveContacts(ref s.Fighter0, s.Fighter1, scratch0, Config, Arena, 0, s.Tick, Events);
             if (!frozen1 || (releasedAtBoundary && scratch1.Contacts.HitBoundary))
                 FighterMovement.ResolveContacts(ref s.Fighter1, s.Fighter0, scratch1, Config, Arena, 1, s.Tick, Events);
+            // 투척 점멸(카드 5단계): 점멸 대기 묶음의 던져진 몸이 이번 이동으로 지형·경계에 닿았으면 첫 충돌 후보.
+            if (!frozen0) TerrainDestruction.NoteBlinkMove(s, 0, prev0, scratch0.Contacts, Config, Events);
+            if (!frozen1) TerrainDestruction.NoteBlinkMove(s, 1, prev1, scratch1.Contacts, Config, Events);
 
             // 같은 기준 잡기(2026-12-06, Grip.SharedReach): 잡기 판정 구간의 파편 후보를 찾아 상대 후보와 함께 상호작용 판정에서 고르고, 고른 파편을 줍는다.
             var reach = FragmentReach.None;
@@ -307,6 +312,8 @@ namespace Knockbox.Simulation
             TerrainDestruction.AfterFighters(ref s, prev0, prev1, Config, Arena, Events);
             // 유성화(2026-12-08 카드 3단계): 이번 틱의 박힘·파편 폭발을 모아 지형을 부수고 선수마다 한 번 피해를 준다(파워업 설정만).
             TerrainDestruction.ResolveBlasts(ref s, Config, Arena, Events);
+            // 투척 점멸(카드 5단계): 폭발까지 끝난 뒤 이번 틱 첫 충돌 후보 중 하나로 던진 사람을 옮긴다(묶음당 한 번, 파워업 설정만).
+            TerrainDestruction.ResolveBlinks(ref s, Config, Arena, Events);
             FighterCombat.ReleaseOrphanHold(ref s.Fighter0, s.Fighter1, 0, Config, s.Tick, Events);
             FighterCombat.ReleaseOrphanHold(ref s.Fighter1, s.Fighter0, 1, Config, s.Tick, Events);
             FighterCombat.SettleThrowDamage(ref s.Fighter0, 0, Config, s.Tick, Events);
@@ -359,6 +366,9 @@ namespace Knockbox.Simulation
             // 다중 들기(카드 4단계, 카드 연결 규칙 13): 쓰러진 선수가 든 상대·조각을 모두 놓는다. 다중 들기가 아니면 예전 그대로다.
             if (down0) TerrainDestruction.ReleaseAllHeld(ref s, 0, Config, Arena, Events);
             if (down1) TerrainDestruction.ReleaseAllHeld(ref s, 1, Config, Arena, Events);
+            // 투척 점멸(카드 5단계, 규칙 11): KO면 두 선수의 점멸 대기·행동 불가를 지운다.
+            TerrainDestruction.ClearBlink(ref s.Fighter0);
+            TerrainDestruction.ClearBlink(ref s.Fighter1);
             s.Fighter0.HitstopTicks = koHitstop;
             s.Fighter1.HitstopTicks = koHitstop;
             if (down0)

@@ -78,9 +78,9 @@
 | 1·2 (끝) | 공통 기반, 거대화·파편 채굴·팽창 파편 | 카드 등록·상한·체력·비석 Ⅱ, 효과 3장 | 없음 |
 | 3 (끝) | 유성화(1006), 관통 투척(1007) | 투척물 확장 | 선수 `PierceWalls` 1바이트(정렬 빈자리), 파편은 던진 뒤 안 쓰는 `TargetAim` 재사용 |
 | 4 (끝) | 싹쓸이 잡기(1005), 돌진 잡기(1010) | 다중 들기 기반 위에 | 선수 `BundleThrown` 1바이트(정렬 빈자리). "포획 돌진 중"은 저장하지 않고 행동(박치기)과 카드로 매번 판단 |
-| 5 | 투척 점멸(1009) | 모든 투척 경로가 끝난 뒤 | 선수 "점멸 대기" 1바이트 |
+| 5 (끝) | 투척 점멸(1009) | 모든 투척 경로가 끝난 뒤 | 선수 `Blink`·`BlinkShots` 2바이트(정렬 빈자리, 상태 크기 그대로). 대기 묶음·행동 불가 시작 틱을 담는다 |
 
-3·4단계는 구현을 마쳤다. 현재 동작은 [현행 개발 명세](CURRENT_DEV_SPEC.md)가 원본이고, 아래 3-1·3-2·4-0~4-2는 계획 당시 기록이다(유성화는 "투척물 비행 끝"에 반응하도록 연결 규칙 6에 맞춰 바뀌었다. 4단계에서 바뀐 점: 포획 돌진 표시를 저장하지 않음, 던질 때 부채꼴은 조준 ±1칸(5.6°), 헛잡기도 잡기 판정 사건은 남김(연출만), 같은 사람이 함께 던진 조각끼리는 닿지 않음).
+3·4·5단계는 구현을 마쳤다(5단계 2026-12-09). 현재 동작은 [현행 개발 명세](CURRENT_DEV_SPEC.md)가 원본이고, 아래 3-1·3-2·4-0~4-2는 계획 당시 기록이다(유성화는 "투척물 비행 끝"에 반응하도록 연결 규칙 6에 맞춰 바뀌었다. 4단계에서 바뀐 점: 포획 돌진 표시를 저장하지 않음, 던질 때 부채꼴은 조준 ±1칸(5.6°), 헛잡기도 잡기 판정 사건은 남김(연출만), 같은 사람이 함께 던진 조각끼리는 닿지 않음). 5단계 구현에서 정한 점: 처리 단계는 유성 폭발 모음 뒤·던진 힘 정리 앞(`ResolveBlinks`), 첫 충돌은 판정용 사건 `ThrowContact`로 모아 고르고, 관통 투척물은 첫 벽에서, 맵 밖으로 나감·최대 비행 시간은 충돌이 아님, 도착 자리는 기본 몸 크기로 충돌점 진입 쪽 격자(0.25 간격, 1.5까지)에서 가장 가까운 빈자리.
 
 **3-1 유성화:** 던진 상대는 박힘이 성립하는 순간(`FighterCombat.TryThrowSlam` 호출부)에만 폭발 — 박힘 12 + 폭발 6, 박힘은 한 던지기에 한 번이라 폭발도 한 번. 파편은 지형에 닿은 자리에서 폭발(반경 안 상대 6), 상대 직격이면 8 + 6. 던진 사람 면역. 반경 안 일반 지형 칸을 부수고 부스러기만 남긴다. 같은 틱에 한 선수에게 겹친 폭발은 가장 큰 것 1회(박힘·직격은 따로 더함). 폭발 피해 `PowerCardParams.MeteorDamage`, 새 사건 `MeteorBlast`(연출은 이 사건만 그린다, 롤백 때 겹치지 않는지 확인). 시작값: 반경 1.5 / 2.2.
 
@@ -102,15 +102,15 @@
 | 2 주는 쪽·받는 쪽 | `GiantPlusMeteor_SlamAndBlastEighteen`, `Meteor_SameTickBlasts_…_GiantPushedLess` | 있음 | 거대화+유성: 150에서 18, 밀림 감소 |
 | 3 카드 번호는 `Augments`에서만 | `Rule03_CardIdsAreReadOnlyInAugments`(소스 검사) | 있음 | — |
 | 5 쌓이는 값의 상한·하한 | `Rule05_StackingValuesHaveCaps_MeteorRadiusAndWalls` | 있음 | 새 누적 값이 생기면 그 상한을 더한다(팽창 크기는 Notion "정할 것") |
-| 6 순간 발동은 발동 단위당 1회, 같은 대상은 같은 규칙 | `Rule06_MeteorFiresOnceWhereFlightEnds_ThrownAndShardAlike` | 있음 | 유성+관통 벽 두 겹(비행 끝 1회) · 유성+관통+점멸(점멸은 첫 충돌, 유성은 비행 끝) · 점멸 여러 대상(묶음당 1회)은 5단계 때 |
+| 6 순간 발동은 발동 단위당 1회, 같은 대상은 같은 규칙 | `Rule06_MeteorFiresOnceWhereFlightEnds_ThrownAndShardAlike`, `Rule06_MeteorPiercePlusBlink_…`, `Rule06_BlinkManyTargetsInBundle_…` | 있음 | 유성+관통 벽 두 겹(비행 끝 1회) · 유성+관통+점멸(점멸은 첫 충돌, 유성은 비행 끝, `Rule06_MeteorPiercePlusBlink_BlinkAtFirstWall_BlastWhereFlightEnds`) · 점멸 여러 대상(묶음당 1회, `Rule06_BlinkManyTargetsInBundle_OnlyOncePerBundle`) |
 | 7 연쇄는 한 단계 | `Rule07_CardEffectsDoNotChain`, `Rule07_LungeGrabMining_ShardsFromItsOwnBreakAreNotCaptured` | 있음 | 돌진 잡기+채굴: 3단 포획 돌진도 채굴(2026-12-08 사용자 결정), 그 돌진이 판 조각은 들지 않음 |
 | 8 같은 틱 겹침 | `Rule08_SameTick_LargestBlastOnce_KnockbackOnce`, `Rule08_BundleShardsBlastSameTick_DamageOnce` | 있음 | 싹쓸이 파편 3개가 같은 벽에 동시에(유성) → 피해 1회 |
 | 9 교체 자리 하나 | `Rule09_LungeHitSlot_CaptureTakesThePlace_SweepJoinsAtLaunch_NoDoubleGrab` | 있음 | 돌진 잡기+싹쓸이(출발 때 한 번 끌어옴, 중복 포획 없음) |
 | 10 휴면 | — | 휴면을 만드는 카드 때 | — |
-| 11 지속 효과 | — | 첫 지속 효과 카드 때 | — |
+| 11 지속 효과 | `Rule11_BlinkRecords_ClearedOnKnockout`, `ThrowBlink_Arrival_LocksInputForLockTicks_ThenRecordClears` | 있음 | 점멸 도착 행동 불가: "시작 틱 + 길이"로 기록, 길이만큼 지나면·KO면 지움(라운드 끝은 선수를 새로 만듦) |
 | 12 누적 카운터 | — | 첫 카운터 카드 때 | — |
 | 13 생성물 한도 | `ShardMining_FullSlots_OldestRestingFragmentGivesWay`, `Rule13_MultiHold_HitOrKnockout_ReleasesEverything` | 있음 | 다중 들기 중 피격·KO·라운드 끝 → 모두 놓음 |
-| 14 처리 순서 | 묶음 결정론(`StageTwoCards_…`·`StageThreeCards_…`·`StageFourCards_RollbackSevenFrames_StaysInSync`) | 부분 | 순서 표는 Notion 2층 "처리 단계" |
+| 14 처리 순서 | `Rule14_BlinkSameTickContacts_EarliestFirst_TiesOpponentThenSlot`, 묶음 결정론(`StageTwoCards_…`~`StageFiveCards_RollbackSevenFrames_StaysInSync`) | 있음 | 같은 틱 점멸 후보: 먼저 닿은 것 → 던진 상대 → 파편 자리순. 순서 표는 Notion 2층 "처리 단계" |
 | 16 결정론·옛 기록 | `StateChecksumTests`, `…_OldConfigs_…`, 롤백 7프레임 | 있음 | — |
 
 규칙 4(효과는 저장하지 않음)와 15(연출은 사건만)는 코드 검토로 확인한다.

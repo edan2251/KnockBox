@@ -113,6 +113,18 @@ namespace Knockbox.Simulation
         /// Strength는 몸 중심에서 끌어오는 거리(몸 반 크기 + 반경). 연출 전용(판정은 이 사건을 읽지 않는다).
         /// </summary>
         SweepGrab,
+        /// <summary>
+        /// 투척 점멸(2026-12-09 카드 5단계) 판정용: 점멸 대기 중인 묶음의 투척물이 처음 닿음(사건 "투척물 첫 충돌"의 후보). Fighter는 던진 사람,
+        /// Position은 접촉점, Direction은 날아오던 방향(단위), Strength는 이 틱 안에서 닿은 때(0~1, 작을수록 먼저), Amount는 동률 순서(던진 상대 0, 파편은 자리 + 1).
+        /// 같은 틱 끝(ResolveBlinks)에 하나를 골라 던진 사람을 옮긴다. 연출은 읽지 않는다.
+        /// </summary>
+        ThrowContact,
+        /// <summary>
+        /// 투척 점멸 도착(연출 전용). Fighter는 옮겨진 선수, Position은 도착 위치, Direction은 출발 위치 − 도착 위치(출발 = Position + Direction),
+        /// Strength는 옮겨졌으면 1, 도착할 빈자리가 없어 점멸만 쓰고 제자리면 0. SurfaceNormal은 법선이 아니라 충돌점 − 도착 위치(충돌점 = Position + SurfaceNormal).
+        /// 연출은 충돌점 고리 → 출발 자리에서 빠져나감·번쩍이는 이동선 → 도착 윤곽·몸 늘림 순으로 띄운다.
+        /// </summary>
+        ThrowBlink,
     }
 
     /// <summary>

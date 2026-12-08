@@ -101,6 +101,45 @@ namespace Knockbox.Presentation
         readonly PuffMark[] puffs = new PuffMark[PuffCapacity];
         int nextPuff;
 
+        // 몸 도장(투척 점멸 연출, 2026-12-09 "게임이랑 어울리는 그래픽으로" 피드백): 돌진·대시 잔상과 같은 둥근 몸 모양·선수 색·반투명으로
+        // 출발 → 도착 사이에 찍는 잔상 줄과 도착 자리로 모이는 윤곽. FighterView 잔상은 몸이 지나간 자리에만 찍히는데 점멸은 몸이 그 사이를
+        // 지나지 않으므로, 같은 모양을 임의의 두 점 사이에 찍도록 여기 둔다. 잔상과 같은 층(팔다리 뒤)에 그린다.
+        const int StampCapacity = 16;
+        const int StampOrder = -10;
+        struct StampMark
+        {
+            public Vector2 Position;
+            public Vector2 Size;
+            public float From;
+            public float To;
+            public float Age;
+            public float Life;
+            public float Delay;
+            public float Alpha;
+            public Color Color;
+        }
+        readonly SpriteRenderer[] stampRenderers = new SpriteRenderer[StampCapacity];
+        readonly StampMark[] stamps = new StampMark[StampCapacity];
+        int nextStamp;
+
+        // 번쩍이는 선(투척 점멸 연출, 2026-12-09 피드백 "잔상으로 이동하는 것보다 이동한 선이 번쩍이는 게 낫다"): 출발 → 도착을 잇는 곧은 띠가
+        // 처음부터 다 그어진 채 번쩍였다가 가늘어지며 사라진다. 몸을 덮지 않게 몸 뒤(잔상 층)에 그린다. 원·고리·빛살(흰색 고정, 한 점에서 뻗음)로는 두 점을 잇는 색 있는 띠를 그릴 수 없어 따로 둔다.
+        const int BeamCapacity = 8;
+        const int BeamOrder = -9;
+        struct BeamMark
+        {
+            public Vector2 From;
+            public Vector2 To;
+            public float Width;
+            public float Age;
+            public float Life;
+            public float Alpha;
+            public Color Color;
+        }
+        readonly SpriteRenderer[] beamRenderers = new SpriteRenderer[BeamCapacity];
+        readonly BeamMark[] beams = new BeamMark[BeamCapacity];
+        int nextBeam;
+
         // 싹쓸이 잡기 범위(2026-12-08 사용자 요청, Rounds 스킬 참고 → 같은 날 "디테일이 너무 많다" 피드백으로 A안 →
         // 같은 날 "펼쳐지는 게 게임스럽지 않다, 팡 나타났다가 플레이어 쪽으로 사악 들어가게" 피드백으로 빨아들이기 →
         // 같은 날 "바닥에 딱 맞지 않는다·빨려 들 때 연해지는 게 어색하다" 피드백으로 윤곽 다듬기·진해지기):
@@ -198,6 +237,18 @@ namespace Knockbox.Presentation
                 puffRenderers[i].enabled = false;
                 puffs[i].Age = puffs[i].Life = 1f;
             }
+            for (int i = 0; i < StampCapacity; i++)
+            {
+                stampRenderers[i] = ShapeLibrary.CreateSliced(transform, "Stamp", shapes.RoundedBody, SortingLayers.LimbBack, StampOrder, palette.flash);
+                stampRenderers[i].enabled = false;
+                stamps[i].Age = stamps[i].Life = 1f;
+            }
+            for (int i = 0; i < BeamCapacity; i++)
+            {
+                beamRenderers[i] = ShapeLibrary.Create(transform, "Beam", shapes.Square, SortingLayers.LimbBack, BeamOrder, palette.flash);
+                beamRenderers[i].enabled = false;
+                beams[i].Age = beams[i].Life = 1f;
+            }
             for (int k = 0; k < SweepFieldCapacity; k++)
             {
                 if (sweepRenderers[k] == null)
@@ -242,6 +293,16 @@ namespace Knockbox.Presentation
             {
                 puffs[i].Age = puffs[i].Life;
                 puffRenderers[i].enabled = false;
+            }
+            for (int i = 0; i < StampCapacity; i++)
+            {
+                stamps[i].Age = stamps[i].Life;
+                stampRenderers[i].enabled = false;
+            }
+            for (int i = 0; i < BeamCapacity; i++)
+            {
+                beams[i].Age = beams[i].Life;
+                beamRenderers[i].enabled = false;
             }
             for (int k = 0; k < SweepFieldCapacity; k++)
             {
@@ -419,6 +480,52 @@ namespace Knockbox.Presentation
             // 지연된 덩이는 Tick에서 처음 나타날 때 켠다(그 전 프레임에 엉뚱한 크기로 보이지 않게).
             puffRenderers[nextPuff].enabled = false;
             nextPuff = (nextPuff + 1) % PuffCapacity;
+        }
+
+        /// <summary>
+        /// 둥근 몸 모양 도장 하나(가운데 position, 크기 size, delay초 뒤 나타나 life초 동안). 크기는 from배에서 to배로 감속하며 바뀌고
+        /// 투명도는 alpha에서 0으로(투척 점멸의 잔상 줄·도착 윤곽).
+        /// </summary>
+        public void Stamp(Vector2 position, Vector2 size, float life, Color color, float alpha, float from = 1f, float to = 1f, float delay = 0f)
+        {
+            ref var m = ref stamps[nextStamp];
+            m.Position = position;
+            m.Size = size;
+            m.From = from;
+            m.To = to;
+            m.Age = 0f;
+            m.Life = Mathf.Max(0.01f, life);
+            m.Delay = delay;
+            m.Alpha = alpha;
+            m.Color = color;
+            // Tick에서 처음 그릴 때 켠다(지연된 도장이 그 전 프레임에 보이지 않게).
+            stampRenderers[nextStamp].enabled = false;
+            nextStamp = (nextStamp + 1) % StampCapacity;
+        }
+
+        /// <summary>
+        /// 번쩍이는 곧은 띠 하나(from → to, 폭 width, life초). 처음 프레임에 다 그어진 채 alpha로 나타나, 폭은 처음엔 천천히 나중엔 빠르게
+        /// 0으로 가늘어지고 투명도는 0으로 줄어든다(투척 점멸 이동선).
+        /// </summary>
+        public void Beam(Vector2 from, Vector2 to, float width, float life, Color color, float alpha = 1f)
+        {
+            ref var b = ref beams[nextBeam];
+            b.From = from;
+            b.To = to;
+            b.Width = width;
+            b.Age = 0f;
+            b.Life = Mathf.Max(0.01f, life);
+            b.Alpha = alpha;
+            b.Color = color;
+            var axis = to - from;
+            float length = axis.magnitude;
+            var sr = beamRenderers[nextBeam];
+            sr.transform.localPosition = (from + to) * .5f;
+            sr.transform.localRotation = Quaternion.Euler(0f, 0f, length > 1e-5f ? Mathf.Atan2(axis.y, axis.x) * Mathf.Rad2Deg : 0f);
+            ShapeLibrary.SetSize(sr, Mathf.Max(length, .01f), Mathf.Max(width, .005f));
+            sr.color = PaletteAsset.WithAlpha(color, alpha);
+            sr.enabled = true;
+            nextBeam = (nextBeam + 1) % BeamCapacity;
         }
 
         /// <summary>
@@ -808,6 +915,51 @@ namespace Knockbox.Presentation
                 ShapeLibrary.SetSize(sr, size, size);
                 sr.color = color;
                 sr.enabled = true;
+                active++;
+            }
+
+            for (int i = 0; i < StampCapacity; i++)
+            {
+                ref var m = ref stamps[i];
+                if (m.Age >= m.Life)
+                    continue;
+                var sr = stampRenderers[i];
+                if (m.Delay > 0f)
+                {
+                    m.Delay -= dt;
+                    active++;
+                    continue;
+                }
+                m.Age += dt;
+                if (m.Age >= m.Life)
+                {
+                    sr.enabled = false;
+                    continue;
+                }
+                float t = m.Age / m.Life;
+                float scale = Mathf.Lerp(m.From, m.To, 1f - (1f - t) * (1f - t));
+                sr.transform.localPosition = m.Position;
+                ShapeLibrary.SetSize(sr, Mathf.Max(m.Size.x * scale, .01f), Mathf.Max(m.Size.y * scale, .01f));
+                sr.color = PaletteAsset.WithAlpha(m.Color, m.Alpha * (1f - t));
+                sr.enabled = true;
+                active++;
+            }
+
+            for (int i = 0; i < BeamCapacity; i++)
+            {
+                ref var b = ref beams[i];
+                if (b.Age >= b.Life)
+                    continue;
+                var sr = beamRenderers[i];
+                b.Age += dt;
+                if (b.Age >= b.Life)
+                {
+                    sr.enabled = false;
+                    continue;
+                }
+                float t = b.Age / b.Life;
+                ShapeLibrary.SetSize(sr, Mathf.Max(Vector2.Distance(b.From, b.To), .01f), Mathf.Max(b.Width * (1f - t * t), .005f));
+                sr.color = PaletteAsset.WithAlpha(b.Color, b.Alpha * (1f - t));
                 active++;
             }
 

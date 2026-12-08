@@ -46,8 +46,11 @@ namespace Knockbox.Simulation
             var before = s.Props;
             BuildFighterBounds(before, arena, config.HalfBody, scratch.FighterBounds);
             var impulses = new PropImpulses(scratch.FighterImpulses);
-            ResolveFighter(ref s.Fighter0, prev0, frozen0, 0, before, scratch.FighterBounds, ref impulses, arena, config, s.Tick, events);
-            ResolveFighter(ref s.Fighter1, prev1, frozen1, 1, before, scratch.FighterBounds, ref impulses, arena, config, s.Tick, events);
+            // 투척 점멸(카드 5단계): 점멸 대기 묶음의 던져진 몸이면 처음 닿은 구조물을 첫 충돌 후보로 남긴다.
+            bool blink0 = config.Match.PowerCards && TerrainDestruction.BlinkTracksBody(s, 0);
+            bool blink1 = config.Match.PowerCards && TerrainDestruction.BlinkTracksBody(s, 1);
+            ResolveFighter(ref s.Fighter0, prev0, frozen0, 0, before, scratch.FighterBounds, ref impulses, arena, config, s.Tick, events, blink0);
+            ResolveFighter(ref s.Fighter1, prev1, frozen1, 1, before, scratch.FighterBounds, ref impulses, arena, config, s.Tick, events, blink1);
             impulses.ApplyTo(ref s.Props, arena, config, scratch);
             // 캐릭터가 준 충격까지 더해 끊어짐을 판정(09 5절: 기준 충격 이상에서만).
             PropPhysics.CheckBreaks(ref s.Props, arena, scratch, s.Tick, events);
@@ -205,7 +208,7 @@ namespace Knockbox.Simulation
         }
 
         static void ResolveFighter(ref FighterState f, in FighterState prev, bool frozen, int index, in PropState props,
-            FighterBounds[] bounds, ref PropImpulses impulses, ArenaDef arena, SimConfig config, int tick, SimEventBuffer events)
+            FighterBounds[] bounds, ref PropImpulses impulses, ArenaDef arena, SimConfig config, int tick, SimEventBuffer events, bool blink = false)
         {
             ref readonly var c = ref config.Combat.Props;
             float half = config.HalfBody;
@@ -268,6 +271,12 @@ namespace Knockbox.Simulation
                     var vp = b.PointVelocity(point);
                     float vn = Vec2.Dot(f.Velocity - vp, n);
                     bool onThis = wasOn == i + 1;
+                    // 투척 점멸: 다가오는 접촉(맞음·부딪힘)이면 첫 충돌 후보(한 번만).
+                    if (blink && vn < 0f)
+                    {
+                        blink = false;
+                        TerrainDestruction.NoteBlinkProp(tick, index, prev, point, depth, events);
+                    }
 
                     // 1) 돌진이 구조물을 침: 공격성 위력 × 1.0을 충격량으로. 무거우면 지형처럼 반사 × 0.6, 가벼우면 계속 나아감.
                     float power = frozen ? 0f : FighterCombat.Power(f, -n, config);

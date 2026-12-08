@@ -410,6 +410,13 @@ namespace Knockbox.Simulation
         /// </summary>
         public int HoldSpreadSteps;
         public int HoldThrowFanSteps;
+        /// <summary>
+        /// 투척 점멸(2026-12-09 카드 5단계): 도착 뒤 행동 불가 틱(지속 효과, 길이), 도착 자리 찾기 간격(칸)과 충돌점에서 날아온 쪽으로 찾는 최대 거리(칸, 몸 반 크기 밖으로).
+        /// 같은 거리에서는 진행 방향 축 → 옆으로 +, − 순서로 고른다. 찾는 범위 안에 몸이 들어갈 빈자리가 없으면 점멸을 쓰고 제자리.
+        /// </summary>
+        public int BlinkLockTicks;
+        public float BlinkSearchStep;
+        public float BlinkSearchReach;
 
         public static PowerCardParams Default => new PowerCardParams
         {
@@ -455,6 +462,10 @@ namespace Knockbox.Simulation
             LungeGrabReach = .2f,
             HoldSpreadSteps = 7,
             HoldThrowFanSteps = 1,
+            // 카드 5단계(2026-12-09) 시작값: 행동 불가 6틱은 카드 개발 안내 6절 계획값, 찾기 간격·거리는 플레이테스트로 정할 값.
+            BlinkLockTicks = 6,
+            BlinkSearchStep = .25f,
+            BlinkSearchReach = 1.5f,
         };
 
         public readonly void Visit<T>(ref T v) where T : struct, IStateVisitor
@@ -495,6 +506,9 @@ namespace Knockbox.Simulation
             v.Value(nameof(LungeGrabReach), LungeGrabReach);
             v.Value(nameof(HoldSpreadSteps), HoldSpreadSteps);
             v.Value(nameof(HoldThrowFanSteps), HoldThrowFanSteps);
+            v.Value(nameof(BlinkLockTicks), BlinkLockTicks);
+            v.Value(nameof(BlinkSearchStep), BlinkSearchStep);
+            v.Value(nameof(BlinkSearchReach), BlinkSearchReach);
         }
     }
 

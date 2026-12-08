@@ -335,6 +335,15 @@ namespace Knockbox.Simulation
             return grab == 0 ? 1f : ByStacks(grab, p.LungeGrabSpeed1, p.LungeGrabSpeed2);
         }
 
+        // 카드 5단계(2026-12-09): 투척 점멸 ----------------------------------------------------------------------------
+
+        /// <summary>
+        /// 투척 점멸(1009): 던질 때 점멸 대기를 거는가(중복 불가 카드라 1장만, 장수에 따른 차이 없음). 파워업 카드 설정이 아니면 거짓.
+        /// 대기·첫 충돌·도착은 TerrainDestruction.Blink.cs가 공용 사건 "투척 시작"·"투척물 첫 충돌"로 처리한다.
+        /// </summary>
+        public static bool ThrowBlinks(in AugmentState held, SimConfig config) =>
+            CardStacks(held, CardCollectionRules.ThrowBlink, config) > 0;
+
         /// <summary>
         /// 사건에 반응하는 트리거(④): 고정 순서 Priority 높은 순 → Id 작은 순. 한 틱 안에서 트리거가 새 트리거를 일으키지 않는다(연쇄 깊이 상한 1).
         /// 지금 효과는 에너지 환급뿐이다. 환급은 OnEnergyRefund 사건이지만 깊이 상한 때문에 여기서 다시 처리하지 않는다.

@@ -478,6 +478,10 @@ namespace Knockbox.Presentation
                     Impulse(e.Direction, 0.3f);
                     trailTimer = 0f;
                     break;
+                case SimEventType.ThrowBlink when e.Strength > 0f:
+                    // 투척 점멸 도착(2026-12-09): 날아온 방향(출발 → 도착)으로 늘었다가 튕기며 자리 잡는다. Direction은 출발 - 도착이다.
+                    Impulse(new Vec2(-e.Direction.X, -e.Direction.Y), 0.32f);
+                    break;
             }
         }
 
