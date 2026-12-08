@@ -163,6 +163,18 @@ namespace Knockbox.Game.UI
         [SerializeField] SpriteRenderer iconSprite;
         [SerializeField] SpriteMask lightMask;
         /// <summary>
+        /// 움직이는 아이콘(2026-12-09, CardFace.iconAnimation): 카드 프리팹을 아이콘 자리에 실행 중에 복제한다(저장하지 않는다).
+        /// 조각 스프라이트는 모양만 쓰는 재질(Knockbox/SpriteFlatTint)로 도형 아이콘과 같은 색을 칠하고, 비석이 켜져 있는 동안만 재생한다.
+        /// </summary>
+        GameObject iconRig, iconRigSource;
+        SpriteRenderer[] iconRigParts = Array.Empty<SpriteRenderer>();
+        Animator iconRigAnimator;
+        bool iconRigPlaying;
+        static Material flatTintMaterial;
+        static readonly System.Collections.Generic.Dictionary<GameObject, Rect> iconRigFrames = new System.Collections.Generic.Dictionary<GameObject, Rect>();
+        /// <summary>아이콘 아트 캔버스 한 변(512픽셀, 100픽셀/유닛). 움직이는 아이콘은 이 틀(움직이는 범위가 더 크면 그 범위)을 아이콘 칸에 맞춘다.</summary>
+        public const float IconArtFrame = 5.12f;
+        /// <summary>
         /// 무늬만 그림 영역(아이콘 배경) 모양 안에서 보이게 하는 마스크(2026-12-06 사용자 요청: 띠가 바깥 테두리 밑으로 들어가는 느낌).
         /// 그림 영역 조각(Icon_fill)의 자식으로 같은 모양 스프라이트를 쓰며, 저장된 프리팹에 없으면 실행 중에 만든다.
         /// 발광 마스크(lightMask)는 무늬 순서를 빼고 발광 부품만, 이 마스크는 무늬 순서만 맡는다(스프라이트 마스크는 겹치면 합쳐 보이기 때문).
@@ -260,6 +272,12 @@ namespace Knockbox.Game.UI
         public Canvas Canvas => canvas;
         public bool IconPartVisible(int part) => iconParts[part].enabled;
         public bool IconSpriteVisible => iconSprite.enabled;
+        /// <summary>움직이는 아이콘이 있는지, 지금 재생 중인지, 조각 색, 뿌리(검사용).</summary>
+        public bool IconAnimationVisible => iconRig != null && iconRig.activeSelf;
+        public bool IconAnimationPlaying => IconAnimationVisible && iconRigPlaying;
+        public GameObject IconAnimationSource => iconRig != null ? iconRigSource : null;
+        public Color IconAnimationColor => iconRigParts.Length > 0 ? iconRigParts[0].color : PaletteAsset.Transparent;
+        public Transform IconAnimationRoot => iconRig != null ? iconRig.transform : null;
         public Color BodyColor => body.color;
         public Color FillColor => iconFill.color;
         public Color TitleColor => title.color;
@@ -1010,17 +1028,126 @@ namespace Knockbox.Game.UI
             }
             FitWidth(title);
             FitWidth(description);
-            bool art = card.iconSprite != null;
+            bool animated = card.iconAnimation != null;
+            bool art = !animated && card.iconSprite != null;
             iconSprite.enabled = art;
             float iconSize = Mathf.Min(FaceTop - .4f - IconBottom, Inner(FaceTop) * 2) - .6f;
+            ShowIconAnimation(animated ? card.iconAnimation : null, iconSize);
             if (art)
             {
                 iconSprite.sprite = card.iconSprite;
                 iconSprite.transform.localPosition = new Vector3(0, IconCenter, 0);
                 ShapeLibrary.SetSize(iconSprite, iconSize, iconSize);
             }
-            DrawIcon(art ? (CardIconShape?)null : card.icon, shapes, iconSize / 3f);
+            DrawIcon(art || animated ? (CardIconShape?)null : card.icon, shapes, iconSize / 3f);
             Present(0, 0, false);
+        }
+
+        /// <summary>
+        /// 움직이는 아이콘을 아이콘 칸에 둔다(source가 없으면 지운다). 같은 프리팹이면 다시 만들지 않는다.
+        /// 크기는 아트 캔버스(<see cref="IconArtFrame"/>)와 움직이는 범위 중 큰 쪽을 아이콘 칸(size)에 맞추고, 움직이는 범위의 가운데를 아이콘 중심에 둔다.
+        /// </summary>
+        void ShowIconAnimation(GameObject source, float size)
+        {
+            if (iconRigSource != source || (source != null && iconRig == null))
+            {
+                if (iconRig != null) { if (Application.isPlaying) Destroy(iconRig); else DestroyImmediate(iconRig); }
+                iconRig = null;
+                iconRigParts = Array.Empty<SpriteRenderer>();
+                iconRigAnimator = null;
+                iconRigSource = source;
+                if (source == null) return;
+                iconRig = Instantiate(source, iconSprite.transform.parent, false);
+                iconRig.name = "Icon_animation";
+                foreach (var t in iconRig.GetComponentsInChildren<Transform>(true)) t.gameObject.hideFlags = HideFlags.DontSave;
+                iconRigParts = iconRig.GetComponentsInChildren<SpriteRenderer>(true);
+                var material = FlatTintMaterial;
+                foreach (var part in iconRigParts)
+                {
+                    if (material != null) part.sharedMaterial = material;
+                    part.sortingLayerName = SortingLayers.Terrain;
+                    part.sortingOrder = IconOrder;
+                    part.maskInteraction = SpriteMaskInteraction.None;
+                    part.color = style.icon;
+                }
+                iconRigAnimator = iconRig.GetComponent<Animator>();
+                if (iconRigAnimator != null)
+                {
+                    iconRigAnimator.updateMode = AnimatorUpdateMode.UnscaledTime;
+                    iconRigAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                }
+                iconRigPlaying = true;
+                PlayIconAnimation(false);
+            }
+            if (iconRig == null) return;
+            iconRig.transform.localRotation = Quaternion.identity;
+            var frame = IconRigFrame(source, iconRig, iconRigAnimator);
+            float scale = size / Mathf.Max(IconArtFrame, Mathf.Max(frame.width, frame.height));
+            iconRig.transform.localScale = new Vector3(scale, scale, 1);
+            iconRig.transform.localPosition = new Vector3(-frame.center.x * scale, IconCenter - frame.center.y * scale, 0);
+        }
+
+        /// <summary>재생(play)하거나 첫 프레임 자세로 멈춘다. 켤 때마다 처음부터 재생한다.</summary>
+        void PlayIconAnimation(bool play)
+        {
+            if (iconRigPlaying == play) return;
+            iconRigPlaying = play;
+            if (iconRigAnimator == null || iconRigAnimator.runtimeAnimatorController == null) return;
+            iconRigAnimator.Rebind();
+            iconRigAnimator.speed = 1;
+            iconRigAnimator.Update(0);
+            if (!play) iconRigAnimator.speed = 0;
+        }
+
+        /// <summary>
+        /// 움직이는 아이콘의 움직이는 범위(프리팹 뿌리 기준 로컬 좌표). 클립을 처음부터 끝까지 표본으로 돌려 조각 스프라이트 경계를 합친다.
+        /// 프리팹마다 한 번만 재고 첫 프레임으로 되돌린다.
+        /// </summary>
+        static Rect IconRigFrame(GameObject source, GameObject rig, Animator animator)
+        {
+            if (iconRigFrames.TryGetValue(source, out var cached)) return cached;
+            var root = rig.transform;
+            var savedPosition = root.localPosition; var savedRotation = root.localRotation; var savedScale = root.localScale;
+            root.localPosition = Vector3.zero; root.localRotation = Quaternion.identity; root.localScale = Vector3.one;
+            float xMin = float.MaxValue, yMin = float.MaxValue, xMax = float.MinValue, yMax = float.MinValue;
+            void Measure()
+            {
+                foreach (var part in rig.GetComponentsInChildren<SpriteRenderer>(true))
+                {
+                    if (part.sprite == null) continue;
+                    var b = part.sprite.bounds;
+                    for (int c = 0; c < 4; c++)
+                    {
+                        var corner = new Vector3((c & 1) == 0 ? b.min.x : b.max.x, (c & 2) == 0 ? b.min.y : b.max.y, 0);
+                        var p = root.InverseTransformPoint(part.transform.TransformPoint(corner));
+                        xMin = Mathf.Min(xMin, p.x); xMax = Mathf.Max(xMax, p.x); yMin = Mathf.Min(yMin, p.y); yMax = Mathf.Max(yMax, p.y);
+                    }
+                }
+            }
+            Measure();
+            var clips = animator != null && animator.runtimeAnimatorController != null ? animator.runtimeAnimatorController.animationClips : null;
+            if (clips != null && clips.Length > 0)
+            {
+                var clip = clips[0];
+                for (float t = 0; t <= clip.length + .0001f; t += 1f / 30f) { clip.SampleAnimation(rig, t); Measure(); }
+                clip.SampleAnimation(rig, 0);
+            }
+            root.localPosition = savedPosition; root.localRotation = savedRotation; root.localScale = savedScale;
+            var frame = xMin <= xMax ? Rect.MinMaxRect(xMin, yMin, xMax, yMax) : new Rect(-IconArtFrame * .5f, -IconArtFrame * .5f, IconArtFrame, IconArtFrame);
+            iconRigFrames[source] = frame;
+            return frame;
+        }
+
+        /// <summary>모양만 쓰는 스프라이트 재질(Resources/Presentation/SpriteFlatTint). 없으면 null(원래 재질 그대로).</summary>
+        static Material FlatTintMaterial
+        {
+            get
+            {
+                if (flatTintMaterial != null) return flatTintMaterial;
+                var shader = Resources.Load<Shader>("Presentation/SpriteFlatTint");
+                if (shader == null) return null;
+                return flatTintMaterial = new Material(shader) { name = "Monolith_icon_flat_tint", hideFlags = HideFlags.HideAndDontSave };
+            }
         }
 
         float IconCenter => (IconBottom + FaceTop - .16f) * .5f;
@@ -1101,6 +1228,13 @@ namespace Knockbox.Game.UI
             }
             if (iconSprite.enabled)
                 iconSprite.color = Color.Lerp(Color.Lerp(PaletteAsset.Neutral, style.silhouette, silhouette), PaletteAsset.Neutral, iconOn);
+            // 움직이는 아이콘: 도형 아이콘과 같은 색. 비석이 켜져 있는 동안만 재생하고, 꺼지면 첫 프레임 자세로 멈춘다.
+            if (iconRig != null)
+            {
+                var rigColor = Color.Lerp(Color.Lerp(style.icon, style.silhouette, Mathf.Max(silhouette, far * .7f)), PaletteAsset.MonolithDefaults.IconOnRarity, iconOn);
+                foreach (var part in iconRigParts) if (part != null) part.color = rigColor;
+                PlayIconAnimation(lit > .001f);
+            }
             // 글자는 읽혀야 하므로 원근 보정을 절반만 준다.
             float textDim = Mathf.Max(silhouette, far * .5f);
             var dimText = Color.Lerp(style.dimText, style.silhouetteText, textDim);
@@ -1114,6 +1248,7 @@ namespace Knockbox.Game.UI
             float iconShow = ContentVisible(IconBottom), bandShow = ContentVisible(BandBottom - .1f), panelShow = ContentVisible(faceBottom);
             for (int i = 0; i < iconParts.Length; i++) if (iconParts[i].enabled) iconParts[i].color = Fade(iconParts[i].color, iconShow);
             if (iconSprite.enabled) iconSprite.color = Fade(iconSprite.color, iconShow);
+            foreach (var part in iconRigParts) if (part != null) part.color = Fade(part.color, iconShow);
             nameBand.color = Fade(nameBand.color, bandShow);
             title.color = Fade(title.color, bandShow);
             panel.color = Fade(panel.color, panelShow);

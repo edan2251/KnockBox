@@ -925,6 +925,10 @@ namespace Knockbox.Tests.PlayMode
             hotkeys.SetPracticeCheat(null,null);
             yield return null;yield return new WaitForEndOfFrame();
             Assert.AreEqual(AugmentRarity.Legendary,stage.Monolith(middle).Rarity,"다음 프레임에도 치트 표시 유지");
+            // 2026-12-09: 무늬를 정하지 않으면 무작위가 아니라 카드의 발동 방식 그대로.
+            Assert.IsTrue(hotkeys.PracticeReroll(0));
+            Assert.IsTrue(stage.Catalog.TryGet(PickOption.AugmentOf(runner.World.State.Match.GetOption(0)),out var leftFace));
+            Assert.AreEqual(leftFace.activation,stage.Monolith(left).Activation,"정하지 않은 무늬는 카드의 발동 방식");
             // 0번: 선택 시간 멈춤. 켜 두면 남은 시간(PhaseTick)이 흐르지 않고, 끄면 다시 흐른다.
             hotkeys.PracticePickTimerPaused=true;
             int frozen=runner.World.State.Match.PhaseTick;

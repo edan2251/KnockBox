@@ -510,6 +510,19 @@
 
 ## 현재 승인 범위
 
+- **2026-12-09 연습 치트 무늬를 카드 발동 방식으로(사용자: "발동 방식별로 모놀리스 아이콘 배경의 무늬가 달랐던 것 같은데 적용이 안 되어 있다").**
+  - 확인: 카드 표시 데이터의 발동 방식은 Notion과 8장 모두 같고(상시 거대화 · 조건 유지 팽창 파편·관통 투척·돌진 잡기 · 순간 나머지), 비석은 발동 방식별 무늬(사선·갈매기·고리)를 움직이는 아이콘 뒤에도 그린다(미리보기 장면에서 Build 뒤 그려 확인).
+  - 원인: 연습 치트 1·2·3으로 카드를 바꾸면 7·8·9로 무늬를 정하지 않았을 때 무늬를 무작위로 골라(`DebugHotkeys.cheatRandom`, 카드에 발동 방식이 없던 2026-12-05 시험용) 카드와 다른 무늬가 보였다.
+  - 수정: 정하지 않으면 카드의 발동 방식 그대로(`CardPickStage.ShowPracticeCheat`의 발동 방식을 null 가능으로, 무작위 난수 제거). 등급(4·5·6)과 같은 규칙. 표시 전용.
+  - 수행·통과: 컴파일 오류 없음. EditMode `CardPickStageTests`·`CardCollectionFlowTests` 86개 모두 통과. PlayMode `ActualMain_PracticeMonolithCheat_RerollsChosenSlotWithRarityAndPattern`에 "정하지 않은 무늬는 카드의 발동 방식" 확인을 더했지만 실행하지 않음. 미확인(사용자): Unity Play에서 치트로 바꾼 카드의 무늬.
+
+- **2026-12-09 움직이는 카드 아이콘(사용자: 아트 디자이너의 `Assets/Intro/Animation` Skill_Animation 8종을 모놀리스 스킬 아이콘으로, "Animated icons" 선택).** [현행 명세](../CURRENT_DEV_SPEC.md) "움직이는 아이콘", [플레이 확인](../../team/PLAYTEST.md) "움직이는 카드 아이콘 확인"
+  - 프리팹: Intro 씬(추가로 열었다가 저장하지 않고 닫음, 씬 파일 변경 없음)의 리그 8개를 `Prefabs/CardPick/Icons/Skill_Animation_1~8_*.prefab`으로 복사(뿌리 위치 0, 원본 스프라이트·애니메이션·컨트롤러는 `Assets/Intro` 그대로 참조). 카드 1003~1010에 번호 순서로 연결(`CardFaceCatalog.asset`의 `iconAnimation`).
+  - 코드: `CardFace.iconAnimation`(+ 검사: Animator·자식 스프라이트 필요). `MonolithView.ShowIconAnimation`이 아이콘 칸에 복제(저장 안 함)·크기 맞춤(클립 표본 범위와 5.12유닛 중 큰 쪽), `Present`가 도형 아이콘과 같은 색·진입 드러남을 주고 켜진 동안만 재생(실제 시간, 꺼지면 첫 프레임).
+  - 새 파일 이유: `Resources/Presentation/SpriteFlatTint.shader` — 아트가 순수 검정(알파만)이라 기본 스프라이트 재질(텍스처 × 색)로는 꺼진 회색을 칠할 수 없음. URP Sprite-Unlit-Default와 같은 구조에 마지막 색만 렌더러 색. 프리팹 8개는 Intro 씬 안의 리그를 비석이 복제하려면 에셋이 필요해서. 새 클래스 없음.
+  - 판정·상태·체크섬·온라인과 무관(표시 전용).
+  - 수행·통과: 컴파일 오류 없음, 셰이더 오류 없음. EditMode `CardPickStageTests`·`NamingConventionTests`·`MaintenanceSafetyTests`·`PaletteTests`·`CardHoverRelayTests` 78개 모두 통과(새 검사: 8장 모두 움직이는 아이콘, 움직이는 내내 아이콘 칸 안, 꺼짐/켜짐 색, 켜진 동안만 재생, 평면 색 재질, 없는 카드는 도형으로). 미리보기 장면에서 비석 8개를 그려 크기·색을 눈으로 확인했고, Animator가 켜진 동안 움직이고 꺼지면 첫 자세로 멈추는 것을 확인. 미확인(사용자): Unity Play에서 실제 움직임·속도·읽힘, 무늬와 겹침, 온라인 화면.
+
 - **2026-12-09 카드 등급 배경·같은 확률 뽑기·거대화 일반(사용자 결정: 카드 종류가 적어 지금은 모두 같은 확률, 한 번의 후보 안에서 같은 카드 없음, 거대화 일반 등급).** [현행 명세](../CURRENT_DEV_SPEC.md) "파워업 카드"·"후보", [플레이 확인](../../team/PLAYTEST.md) "카드 등급 배경·같은 확률 확인"
   - 등급: `CardCollectionRules.PowerCards`의 등급을 Notion 카드 목록에 맞춤(일반 거대화 · 희귀 파편 채굴·팽창 파편·돌진 잡기 · 전설 싹쓸이 잡기·유성화·관통 투척·투척 점멸). 그 전 코드는 8장 모두 일반이라 비석 배경이 늘 옥빛이었다.
   - 배경: 비석 아이콘 배경 등급색(`MonolithStyle.RarityColor`, `PaletteAsset.MonolithDefaults.Rarity*`)과 연습 치트 4·5·6의 화면 등급(`CardPickStage.ShowPracticeCheat` → `BindOption`)은 이미 있어 재사용, 표시 코드는 바꾸지 않음(호버한 비석만 배경이 켜지는 2026-12-05 설계 그대로).

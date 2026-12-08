@@ -841,6 +841,65 @@ namespace Knockbox.Tests.EditMode
             finally { Object.DestroyImmediate(go); }
         }
 
+        [Test]
+        public void PowerCards_UseAnimatedIcons_FitIconArea_TintLikeShapes_PlayOnlyWhileLit()
+        {
+            // 2026-12-09: 아트 디자이너의 스킬 애니메이션 8종(Intro 씬의 리그를 Prefabs/CardPick/Icons 프리팹으로 복사)을 비석 아이콘으로 쓴다.
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/CardPick/Monolith.prefab");
+            var view = Object.Instantiate(prefab).GetComponent<MonolithView>();
+            try
+            {
+                var shapes = AssetDatabase.LoadAssetAtPath<ShapeLibrary>("Assets/_Project/Art/ShapeLibrary.asset");
+                shapes.Activate();
+                view.Build(shapes, FrontendTheme.Load());
+                var style = MonolithStyle.Default;
+                foreach (var spec in CardCollectionRules.PowerCards)
+                {
+                    Assert.IsTrue(Catalog.TryGet(spec.Id, out var face), spec.Name);
+                    Assert.NotNull(face.iconAnimation, spec.Name + " 움직이는 아이콘");
+                    view.Bind(face, shapes, spec.Rarity);
+                    Assert.IsTrue(view.IconAnimationVisible, spec.Name);
+                    Assert.AreSame(face.iconAnimation, view.IconAnimationSource);
+                    Assert.IsFalse(view.IconSpriteVisible);
+                    for (int i = 0; i < 4; i++) Assert.IsFalse(view.IconPartVisible(i), spec.Name + " 도형 아이콘은 끔");
+                    // 움직이는 내내 조각이 아이콘 칸(그림 영역) 안에 있다.
+                    var root = view.IconAnimationRoot;
+                    var clip = root.GetComponent<Animator>().runtimeAnimatorController.animationClips[0];
+                    for (float t = 0; t <= clip.length; t += .1f)
+                    {
+                        clip.SampleAnimation(root.gameObject, t);
+                        foreach (var part in root.GetComponentsInChildren<SpriteRenderer>())
+                        {
+                            var b = part.sprite.bounds;
+                            for (int c = 0; c < 4; c++)
+                            {
+                                var p = view.transform.InverseTransformPoint(part.transform.TransformPoint(
+                                    new Vector3((c & 1) == 0 ? b.min.x : b.max.x, (c & 2) == 0 ? b.min.y : b.max.y, 0)));
+                                Assert.That(p.y, Is.InRange(view.IconBottom - .01f, view.FaceTop + .01f), spec.Name + " 세로 " + t);
+                                Assert.That(Mathf.Abs(p.x), Is.LessThanOrEqualTo(view.Width * .5f), spec.Name + " 가로 " + t);
+                            }
+                        }
+                    }
+                    // 색은 도형 아이콘과 같다: 꺼짐 회색, 켜지면 등급색 위 진한 색. 켜져 있는 동안만 재생한다.
+                    view.Present(0, 0, false);
+                    Assert.AreEqual(style.icon, view.IconAnimationColor);
+                    Assert.IsFalse(view.IconAnimationPlaying, "꺼진 비석은 첫 프레임 자세로 멈춤");
+                    view.Present(1, 0, false);
+                    Assert.AreEqual(PaletteAsset.MonolithDefaults.IconOnRarity, view.IconAnimationColor);
+                    Assert.IsTrue(view.IconAnimationPlaying, "호버한 비석은 재생");
+                    foreach (var part in root.GetComponentsInChildren<SpriteRenderer>())
+                        Assert.AreEqual("Knockbox/SpriteFlatTint", part.sharedMaterial.shader.name, "검은 아트를 비석 색으로 칠하는 재질");
+                }
+                // 움직이는 아이콘이 없는 카드로 바꾸면 리그를 지우고 도형 아이콘으로.
+                Assert.IsTrue(Catalog.TryGet(CardCollectionRules.FirstCardId, out var plain));
+                Assert.IsNull(plain.iconAnimation);
+                view.Bind(plain, shapes);
+                Assert.IsFalse(view.IconAnimationVisible);
+                Assert.IsTrue(view.IconPartVisible(0));
+            }
+            finally { Object.DestroyImmediate(view.gameObject); }
+        }
+
         [TestCase(AugmentRarity.Common)] [TestCase(AugmentRarity.Rare)] [TestCase(AugmentRarity.Legendary)]
         public void LitIconBackground_UsesRarityColor_AndUnlitSteleHidesIt(AugmentRarity rarity)
         {

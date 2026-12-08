@@ -23,7 +23,7 @@
 | 카드 수치 | `Simulation/Data/CombatParams.cs` `PowerCardParams`(값 `Default`, 체크섬 `Visit`에 새 필드도 반드시 추가) |
 | 효과 계산 | `Simulation/Systems/Augments.cs` — `CardStacks(held, id, config)`(파워업 설정이 아니면 0)를 기준으로 `MaxHealth`·`KnockbackScale`·`Movement`·`MinedShards`·`ShotStage` 같은 함수를 둔다. **효과는 상태에 저장하지 않고 보유 장수로 매번 계산한다** |
 | 효과를 쓰는 곳(지금까지) | 이동 `FighterMovement`, 피격·밀림 `FighterCombat`, 파편·지형 `TerrainDestruction(.Cells)`, 구조물 접촉 `PropInteraction`, 체력 `SimState`·`MatchFlow` |
-| 비석 표시 | `Data/Cards/CardFaceCatalog.asset`(제목·설명·효과 줄·강화 줄·극성·발동 방식). Notion 속성과 1:1: 비석 설명 = `description`, 효과 줄 = `effects`(+ 1, − 2, 무표시 0), 강화 줄 = `upgradeEffects`, 발동 방식 = `activation`(상시 0, 조건 유지 1, 순간 2) |
+| 비석 표시 | `Data/Cards/CardFaceCatalog.asset`(제목·설명·효과 줄·강화 줄·극성·발동 방식). Notion 속성과 1:1: 비석 설명 = `description`, 효과 줄 = `effects`(+ 1, − 2, 무표시 0), 강화 줄 = `upgradeEffects`, 발동 방식 = `activation`(상시 0, 조건 유지 1, 순간 2). 움직이는 아이콘 = `iconAnimation`(`Prefabs/CardPick/Icons`의 Animator 프리팹, 2026-12-09) |
 | 번역 | `Game/UI/Localization.cs` "파워업 카드" 줄 — 지금은 **카드 이름만** 번역표에 있다(설명·효과 줄은 한국어 그대로) |
 | 연출(판정과 무관) | `Presentation/…`, `Game/UI/HudView.cs` 등. 시뮬레이션 사건(event)만 읽어 그린다(연결 규칙 15). 유성 꼬리·거대화 착지 먼지처럼 계속 그리는 표시는 상태(`Augments` 계산값)를 읽는다 — 연결 규칙 페이지의 예외 목록(2026-12-08 사용자 승인). 새 예외는 같은 목록에 승인받아 올린다 |
 | 연습 치트 | `Game/Debug/DebugHotkeys.cs` 모놀리스 치트 — 선택 화면에서 1·2·3 그 비석을 다음 카드로(Shift 이전), 0 선택 시간 멈춤 |

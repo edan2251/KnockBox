@@ -47,6 +47,8 @@ namespace Knockbox.Game.Cards
         public CardActivation activation;
         [Tooltip("나중에 교체할 아이콘 아트. 비어 있으면 도형 조합 아이콘을 그린다.")]
         public Sprite iconSprite;
+        [Tooltip("움직이는 아이콘(2026-12-09): Animator가 자식 스프라이트를 움직이는 프리팹(Prefabs/CardPick/Icons). 있으면 아이콘 아트·도형보다 먼저 쓴다. 스프라이트는 모양(알파)만 쓰고 색은 비석이 칠한다.")]
+        public GameObject iconAnimation;
         [Tooltip("효과가 아직 없는 레이아웃 시험용 문구")]
         public bool placeholder;
 
@@ -132,6 +134,9 @@ namespace Knockbox.Game.Cards
                 if (string.IsNullOrWhiteSpace(text) || text.Contains("\n") || Length(text) > LineMaxChars)
                     errors.Add($"{who}: 강화 줄은 비지 않은 한 줄 {LineMaxChars}자 이하입니다: {text}");
             }
+            if (face.iconAnimation != null && (face.iconAnimation.GetComponent<Animator>() == null
+                || face.iconAnimation.GetComponentInChildren<SpriteRenderer>(true) == null))
+                errors.Add($"{who}: 움직이는 아이콘은 Animator와 자식 스프라이트가 있는 프리팹입니다.");
             if (face.placeholder && (face.description == null || !face.description.Contains(PlaceholderMark)))
                 errors.Add($"{who}: 시험용 문구는 설명에 '{PlaceholderMark}'을 표시합니다.");
             return errors;

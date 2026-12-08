@@ -36,7 +36,7 @@ namespace Knockbox.Game.UI
         // 연습 치트(2026-12-05)로 다시 뽑은 선택지의 표시 등급·발동 방식(선택지 번호별). 표시 전용이며 선택 단계마다 지운다.
         readonly bool[] cheatShown = new bool[MatchState.MaxOptions];
         readonly AugmentRarity[] cheatRarity = new AugmentRarity[MatchState.MaxOptions];
-        readonly CardActivation[] cheatActivation = new CardActivation[MatchState.MaxOptions];
+        readonly CardActivation?[] cheatActivation = new CardActivation?[MatchState.MaxOptions];
         ConvexPolygon[] shadowPolygons;
         Vector2[][] mapOutlines;
         Vector3[] mapPositions;
@@ -726,7 +726,11 @@ namespace Knockbox.Game.UI
             int optionIndex = options[index], option = m.GetOption(optionIndex);
             var face = Face(option, config);
             var rarity = Rarity(option, config);
-            if (cheatShown[optionIndex]) { face.activation = cheatActivation[optionIndex]; rarity = cheatRarity[optionIndex]; }
+            if (cheatShown[optionIndex])
+            {
+                if (cheatActivation[optionIndex].HasValue) face.activation = cheatActivation[optionIndex].Value;
+                rarity = cheatRarity[optionIndex];
+            }
             // 고르는 선수가 이미 가진 카드는 2장 강화로 보인다(2026-12-08).
             var world = runner.FrontendWorld;
             bool upgrade = PickOption.IsAugment(option) && m.Picker >= 0 && world != null
@@ -736,9 +740,10 @@ namespace Knockbox.Game.UI
 
         /// <summary>
         /// 연습 치트(2026-12-05): 다시 뽑은 선택지(선택지 번호 = 화면 왼쪽부터 순서)를 표시 등급·발동 방식과 함께 다시 그린다.
-        /// 등급은 카드에 그 등급이 없을 때 화면에서만 바꿔 보이는 값이고, 발동 방식은 무늬 시험용이다. 시뮬레이션 상태는 읽기만 한다.
+        /// 등급은 카드에 그 등급이 없을 때 화면에서만 바꿔 보이는 값이고, 발동 방식은 무늬 시험용이다(null이면 카드의 발동 방식 그대로, 2026-12-09).
+        /// 시뮬레이션 상태는 읽기만 한다.
         /// </summary>
-        public bool ShowPracticeCheat(int optionIndex, AugmentRarity rarity, CardActivation activation)
+        public bool ShowPracticeCheat(int optionIndex, AugmentRarity rarity, CardActivation? activation = null)
         {
             if (!active || optionIndex < 0 || optionIndex >= cheatShown.Length) return false;
             cheatShown[optionIndex] = true;

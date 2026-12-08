@@ -27,11 +27,10 @@ namespace Knockbox.Game
         readonly DummyInputSource dummy = new DummyInputSource();
         BrawlBot brawlBot;
         LungePracticeBot practiceBot;
-        // 연습 모놀리스 치트: 다음 뽑기의 등급·무늬(null이면 무작위). 표시용 난수라 시뮬레이션 난수를 쓰지 않는다.
+        // 연습 모놀리스 치트: 다음 뽑기의 등급·무늬(null이면 그 카드의 실제 등급·발동 방식, 2026-12-09부터 무늬도 무작위 대신 카드 값).
         AugmentRarity? cheatRarity;
         bool pickTimerPaused;
         Knockbox.Game.Cards.CardActivation? cheatPattern;
-        readonly System.Random cheatRandom = new System.Random();
 
         void Awake()
         {
@@ -184,9 +183,10 @@ namespace Knockbox.Game
             if (card < 0 || !runner.TryPracticeReplaceOption(optionIndex, card)) return false;
             bool known = Augments.TryGet(world.Config, card, out var def);
             var shownRarity = cheatRarity ?? (known ? def.Rarity : AugmentRarity.Common);
-            var pattern = cheatPattern ?? (Knockbox.Game.Cards.CardActivation)cheatRandom.Next(3);
-            stage.ShowPracticeCheat(optionIndex, shownRarity, pattern);
-            Debug.Log("[Knockbox] 연습 치트: " + (optionIndex + 1) + "번 비석 → " + (known ? def.Name : "카드") + "(" + card + "), 등급 " + shownRarity + ", 무늬 " + pattern);
+            // 무늬를 정하지 않으면 카드의 발동 방식(CardFace.activation) 그대로 보인다(2026-12-09: 전에는 무작위라 카드와 다른 무늬가 나왔다).
+            stage.ShowPracticeCheat(optionIndex, shownRarity, cheatPattern);
+            Debug.Log("[Knockbox] 연습 치트: " + (optionIndex + 1) + "번 비석 → " + (known ? def.Name : "카드") + "(" + card + "), 등급 " + shownRarity
+                + ", 무늬 " + (cheatPattern.HasValue ? cheatPattern.Value.ToString() : "카드 발동 방식"));
             return true;
         }
 
