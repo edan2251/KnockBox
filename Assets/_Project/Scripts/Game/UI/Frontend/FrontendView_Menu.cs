@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using Knockbox.Presentation;
 using Knockbox.Simulation;
 using UnityEngine;
@@ -26,6 +27,40 @@ namespace Knockbox.Game.UI
         /// <summary>닉네임을 확정했다(정리 전 입력값). 저장·전송은 FrontendController가 맡는다.</summary>
         public event Action<string> NicknameEdited;
         [SerializeField] Button startGame, optionsButton, quitButton;
+        [SerializeField] CanvasGroup startupSplash;
+        [SerializeField] Image startupLogo;
+        const float LogoFadeInEnd = .6f, LogoHoldEnd = 1.6f, LogoFadeOutEnd = 2.1f, MenuRevealEnd = 2.3f;
+        int startupMenuOpenedFrame = -2;
+        internal bool StartupSplashActive => startupSplash && startupSplash.gameObject.activeSelf;
+
+        internal void BeginStartupSplash(MusicPlayer music) => StartCoroutine(PlayStartupSplash(music));
+
+        IEnumerator PlayStartupSplash(MusicPlayer music)
+        {
+            startupSplash.transform.SetAsLastSibling();
+            startupSplash.alpha = 1f;
+            menuAlpha.interactable = menuAlpha.blocksRaycasts = false;
+            startupSplash.gameObject.SetActive(true);
+            startupLogo.canvasRenderer.SetAlpha(0f);
+            // Present one covered frame before timing the logo and scheduling the score.
+            yield return null;
+
+            music?.StartMenuSplash(LogoFadeInEnd, LogoFadeOutEnd - LogoFadeInEnd);
+            double start = Time.realtimeSinceStartupAsDouble;
+            while (true)
+            {
+                float age = (float)(Time.realtimeSinceStartupAsDouble - start);
+                if (age >= MenuRevealEnd) break;
+                float logoAlpha = age < LogoFadeInEnd ? Smooth(Range(age, 0f, LogoFadeInEnd))
+                    : 1f - Smooth(Range(age, LogoHoldEnd, LogoFadeOutEnd));
+                startupLogo.canvasRenderer.SetAlpha(logoAlpha);
+                startupSplash.alpha = 1f - Smooth(Range(age, LogoFadeOutEnd, MenuRevealEnd));
+                yield return null;
+            }
+            startupMenuOpenedFrame = Time.frameCount;
+            startupSplash.gameObject.SetActive(false);
+            menuAlpha.interactable = menuAlpha.blocksRaycasts = true;
+        }
         /// <summary>참이면 게임 시작 하위 메뉴(방 만들기·코드로 참가·연습)를 보여준다.</summary>
         public bool StartMenuOpen { get; private set; }
 

@@ -3,6 +3,7 @@ using Knockbox.Presentation;
 using Knockbox.Simulation;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 
 namespace Knockbox.Game.UI
 {
@@ -59,6 +60,10 @@ namespace Knockbox.Game.UI
         public PracticeSession Practice => practice;
         public static bool UseFrontendForThisRun => !Application.isBatchMode
             && !AutoPlayDebug.HasArg(ReplayCheck.Arg) && !AutoPlayDebug.HasArg("-autobots");
+        static bool startupSplashShown;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStartupSplash() => startupSplashShown = false;
 
         void Start()
         {
@@ -112,6 +117,12 @@ namespace Knockbox.Game.UI
 #if UNITY_EDITOR
                 if(runner.PreviewUsage==Knockbox.Game.Maps.MapUsage.Reward)runner.EnterAuthoringRewardPick();
 #endif
+            }
+            else if (!startupSplashShown && View.IsAuthored && !online.Active && lobby.IsOpen
+                && gameObject.scene.name == "Main" && gameObject.scene == SceneManager.GetSceneAt(0))
+            {
+                startupSplashShown = true;
+                View.BeginStartupSplash(presenter.Music);
             }
         }
 
@@ -483,7 +494,7 @@ namespace Knockbox.Game.UI
 
         void Update()
         {
-            if(View==null || runner.World==null)return;
+            if(View==null || runner.World==null || View.StartupSplashActive)return;
             var keyboard=Keyboard.current;
             if (online.DepartureDelivered)
             {

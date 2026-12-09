@@ -106,7 +106,7 @@ namespace Knockbox.Game.UI
                 menuAlpha.alpha = Mathf.Lerp(menuAlpha.alpha, main && spaceExit != SpaceExit.Practice ? 1 : 0, speed);
                 lobbyAlpha.alpha = Mathf.Lerp(lobbyAlpha.alpha, room && !HideRoomPanel ? 1 : 0, speed);
                 // 연습으로 나가는 동안은 메뉴를 누를 수 없다(공간이 닫힌 뒤 연습이 시작된다).
-                menuAlpha.interactable = menuAlpha.blocksRaycasts = main && spaceExit != SpaceExit.Practice;
+                menuAlpha.interactable = menuAlpha.blocksRaycasts = main && !StartupSplashActive && spaceExit != SpaceExit.Practice;
                 lobbyAlpha.interactable = lobbyAlpha.blocksRaycasts = room && !HideRoomPanel;
                 AnimateMenuColumn(main, age);
                 if (Screen == FrontendScreen.Options) AnimateOptions(age);

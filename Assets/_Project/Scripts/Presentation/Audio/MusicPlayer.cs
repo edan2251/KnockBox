@@ -86,7 +86,11 @@ namespace Knockbox.Presentation
             source.PlayScheduled(at);
         }
 
-        public void SetScene(MusicScene next)
+        public void SetScene(MusicScene next) => ChangeScene(next, ScheduleAhead, FadeDuration);
+
+        public void StartMenuSplash(double delay, double fade) => ChangeScene(MusicScene.Menu, delay, fade);
+
+        void ChangeScene(MusicScene next, double delay, double menuFade)
         {
             if (active && scene == next) return;
             if (!menu) Load();
@@ -99,7 +103,7 @@ namespace Knockbox.Presentation
                 songPending = false;
             }
             lead = -1;
-            double start = now + ScheduleAhead;
+            double start = now + delay;
             bool entering = !active || scene == MusicScene.Menu;
             scene = next;
             active = true;
@@ -110,7 +114,7 @@ namespace Knockbox.Presentation
                 double introDuration = hasIntro ? introClip.samples / (double)introClip.frequency : 0;
                 StartVoice(menu, menuClip ? menuClip : calmClip, true, start + introDuration);
                 menuStarted = true;
-                FadeTo(0, start, FadeDuration);
+                FadeTo(0, start, menuFade);
                 return;
             }
             if (next != MusicScene.Menu && !cardsStarted)

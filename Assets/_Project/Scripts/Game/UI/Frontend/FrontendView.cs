@@ -19,7 +19,12 @@ namespace Knockbox.Game.UI
     [DefaultExecutionOrder(200)]
     public sealed partial class FrontendView : MonoBehaviour
     {
-        internal void PlayButtonSound(Sfx cue, float gain) => motionPresenter?.SfxPlayer?.Play(cue, gain);
+        internal void PlayButtonSound(Sfx cue, float gain)
+        {
+            // Removing the cover can give a stationary pointer its first hover.
+            if (StartupSplashActive || (cue == Sfx.UiFocus && Time.frameCount <= startupMenuOpenedFrame + 1)) return;
+            motionPresenter?.SfxPlayer?.Play(cue, gain);
+        }
 
         internal void BindButtonSounds()
         {

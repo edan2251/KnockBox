@@ -1143,6 +1143,73 @@ namespace Knockbox.Tests.PlayMode
             Assert.That(next.time, Is.InRange(0f, 2f));
         }
 
+        static AsyncOperation LaunchMain()
+        {
+#if UNITY_EDITOR
+            return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/_Project/Scenes/Main.unity", new LoadSceneParameters(LoadSceneMode.Single));
+#else
+            return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
+#endif
+        }
+
+        [UnityTest]
+        public IEnumerator ActualMain_StartupSplashFadesWithMusicAndPlaysOnce()
+        {
+            yield return LaunchMain();
+            yield return null;
+            controller = Object.FindFirstObjectByType<FrontendController>();
+            var presenter = controller.GetComponent<MatchPresenter>();
+            var cover = View.Canvas.transform.Find("Startup_Splash").GetComponent<CanvasGroup>();
+            var mark = cover.transform.Find("Team_Logo").GetComponent<Image>();
+            var start = ButtonAt("Main_and_lobby/Menu/Start_game");
+            Assert.IsTrue(cover.gameObject.activeSelf);
+            Assert.AreEqual("Wombat_Splash", mark.sprite.name);
+            Assert.AreEqual(1f, cover.alpha);
+            int effects = 0;
+            void Heard(AudioClip clip, float volume, float pitch) => effects++;
+            presenter.SfxPlayer.Played += Heard;
+            presenter.Music.SetVolume(.5f);
+            var introClip = Resources.Load<AudioClip>("KnockboxMusic/DarkMenuIntro");
+            AudioSource intro = null;
+            bool peak = false, heardFade = false;
+            double deadline = Time.realtimeSinceStartupAsDouble + 8;
+            while (cover.gameObject.activeSelf && Time.realtimeSinceStartupAsDouble < deadline)
+            {
+                Assert.IsFalse(start.IsInteractable());
+                if (introClip && !intro)
+                    intro = presenter.Music.GetComponents<AudioSource>().FirstOrDefault(v => v.clip == introClip);
+                float opacity = mark.canvasRenderer.GetAlpha();
+                peak |= opacity > .99f;
+                if (!peak && opacity < .9f && intro) Assert.AreEqual(0f, intro.volume);
+                if (peak && intro && intro.volume > .001f && intro.volume < .06f) heardFade = true;
+                if (cover.alpha < .99f) Assert.AreEqual(0f, opacity, "메뉴가 나타나기 전에 로고가 사라진다");
+                yield return null;
+            }
+            Assert.IsTrue(peak);
+            Assert.IsFalse(cover.gameObject.activeSelf);
+            Assert.IsTrue(start.IsInteractable());
+            Assert.IsTrue(ButtonAt("Main_and_lobby/Menu/Options").IsInteractable());
+            Assert.IsTrue(ButtonAt("Main_and_lobby/Menu/Quit").IsInteractable());
+            yield return null;
+            Assert.AreEqual(0, effects, "로고와 첫 메뉴 등장에는 효과음이 없다");
+            presenter.SfxPlayer.Played -= Heard;
+            if (introClip)
+            {
+                Assert.IsTrue(heardFade);
+                Assert.Greater(intro.timeSamples, 0);
+                int before = intro.timeSamples;
+                start.onClick.Invoke();
+                yield return new WaitForSecondsRealtime(.1f);
+                Assert.IsTrue(View.StartMenuOpen);
+                Assert.Greater(intro.timeSamples, before, "게임 시작을 눌러도 같은 음악이 이어진다");
+            }
+            yield return LaunchMain();
+            yield return null;
+            controller = Object.FindFirstObjectByType<FrontendController>();
+            Assert.IsFalse(View.Canvas.transform.Find("Startup_Splash").gameObject.activeSelf);
+            Assert.AreEqual(FrontendScreen.Main, View.Screen);
+        }
+
         [UnityTest]
         public IEnumerator ActualMain_MenuIntroAndBodyLoop()
         {
