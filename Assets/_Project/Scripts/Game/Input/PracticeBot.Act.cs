@@ -51,6 +51,9 @@ namespace Knockbox.Game
         float shotBest;
         byte shotAim;
         readonly int[] shotSeenAt = new int[TerrainState.FragmentCapacity];
+        /// <summary>줍기 시간이 다 되도록 잡지 못한 파편 자리: 이 틱까지 다시 고르지 않는다(2026-12-09 QA 반영).</summary>
+        readonly int[] fetchBanUntil = new int[TerrainState.FragmentCapacity];
+        const int FetchBanTicks = 180;
         int shotAnswered;
         int dodgeX;
         int carrySeenAt = -1;
@@ -97,6 +100,7 @@ namespace Knockbox.Game
             shotBest = 0f;
             shotAim = 0;
             for (int i = 0; i < shotSeenAt.Length; i++) shotSeenAt[i] = -1;
+            for (int i = 0; i < fetchBanUntil.Length; i++) fetchBanUntil[i] = int.MinValue;
             shotAnswered = 0;
             dodgeX = 0;
             carrySeenAt = -1;
@@ -198,6 +202,9 @@ namespace Knockbox.Game
             {
                 if (!PlanFinished(me))
                     return Out(Execute(w, me, other, delta));
+                // 줍기 시간(150틱)이 다 되도록 잡기를 시작하지 못했고 파편이 그대로면, 그 파편은 몇 초 동안 다시 고르지 않는다.
+                if (plan == Plan.Fetch && !planStarted && !planReleased && fetchSlot >= 0 && LooseAt(w, fetchSlot, out _))
+                    fetchBanUntil[fetchSlot] = newestTick + FetchBanTicks;
                 EndPlan();
             }
             if (!me.InMovementState)
@@ -1193,14 +1200,24 @@ namespace Knockbox.Game
             return true;
         }
 
-        /// <summary>range 안의 가장 가까운 쉬는 파편(상대가 나보다 0.5칸 넘게 가까운 것은 뺀다).</summary>
-        static bool FindLoose(SimWorld w, in FighterState me, in FighterState other, float range, out int slot, out float distance)
+        /// <summary>
+        /// range 안의 가장 가까운 쉬는 파편(상대가 나보다 0.5칸 넘게 가까운 것은 뺀다).
+        /// 2026-12-09 QA 반영: 선수 경계 밖(가지 못하는 자리)의 파편, 줍다가 시간이 다 된 지 얼마 안 된 파편은 빼고,
+        /// 길 찾기 난이도(Navigate)는 길 격자에 길이 있을 때만 고른다(길 격자가 준비되기 전에는 고르지 않는다).
+        /// </summary>
+        bool FindLoose(SimWorld w, in FighterState me, in FighterState other, float range, out int slot, out float distance)
         {
             slot = -1;
             distance = float.MaxValue;
+            var arena = w.Arena;
             for (int i = 0; i < TerrainState.FragmentCapacity; i++)
             {
                 if (!LooseAt(w, i, out var at))
+                    continue;
+                if (fetchBanUntil[i] > newestTick)
+                    continue;
+                if (nav.Ready ? !nav.Inside(at)
+                    : arena.HasBoundary && (Math.Abs(at.X) > arena.BoundaryHalfWidth || Math.Abs(at.Y) > arena.BoundaryHalfHeight))
                     continue;
                 float mine = SimMath.Length(at - me.Position);
                 // 아래 경계 가까이(구덩이 바닥) 떨어진 파편은 주우러 가지 않는다.
@@ -1208,6 +1225,12 @@ namespace Knockbox.Game
                     continue;
                 if (mine > range || mine >= distance || SimMath.Length(at - other.Position) < mine - .5f)
                     continue;
+                if (profile.Navigate)
+                {
+                    if (!nav.Ready) continue;
+                    nav.Now = newestTick;
+                    if (nav.PathCost(me.Position, at) == float.MaxValue) continue;
+                }
                 slot = i;
                 distance = mine;
             }

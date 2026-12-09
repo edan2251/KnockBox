@@ -387,11 +387,13 @@ namespace Knockbox.Game
                                 for (int grabRevision = 0; grabRevision < (slime == 1 ? 2 : 1); grabRevision++)
                                 // 물리 상자·경계 수정은 보로노이 지형을 켠 경기에서만 사용한다.
                                 for (int boxRevision = 0; boxRevision < (cells == 1 ? 2 : 1); boxRevision++)
+                                // 2026-12-09부터 0.3.0 QA 반영 기록(잡기 수정과 함께만 켠다).
+                                for (int qaRevision = 0; qaRevision < (grabRevision == 1 ? 2 : 1); qaRevision++)
                                 {
                                     var config = CreateConfig(tuning, candidate, online == 1,
                                         controls != 2, controls == 0, controls == 0 && balance == 0, smoothBoxes: boxResponse == 0, stableConnectors: connectorResponse == 0,
                                         grip: grip == 1, destruct: destruct == 1, cells: cells == 1, slime: slime == 1, cursorCarry: cursorCarry == 1,
-                                        grabRevision: grabRevision == 1, breakableBoxes: boxRevision == 1);
+                                        grabRevision: grabRevision == 1, breakableBoxes: boxRevision == 1, qaRevision: qaRevision == 1);
                                     if (config.ComputeChecksum() == recording.ConfigChecksum)
                                         return config;
                                     if (!candidate.LegacyMatch)
@@ -759,6 +761,23 @@ namespace Knockbox.Game
             return true;
         }
 
+        /// <summary>
+        /// 연습 대결·결과 공간에서 자유 연습으로 돌아간다(2026-12-09 QA 반영: 봇 대결 Esc 메뉴의 "나가기", 연습 결과 공간의 Esc).
+        /// 같은 설정·맵 목록에서 지금 순환 자리의 맵으로 자유 공간을 처음 상태로 다시 연다(결과 처리 없음). 입력원(연습 상대 포함)은 그대로 둔다.
+        /// 이미 자유 연습이면 하지 않는다. 연습에서 시작한 월드인지는 부르는 쪽(PracticeSession)이 확인한다.
+        /// </summary>
+        public bool ReturnToPracticeSpace()
+        {
+            if (World == null || World.InPractice) return false;
+            var config = World.Config;
+            var arenas = new ArenaDef[World.ArenaCount];
+            for (int i = 0; i < arenas.Length; i++) arenas[i] = World.GetArena(i);
+            var state = SimState.CreatePractice(config, arenas, World.State.Rng.State | 1u, World.State.Match.Rotation);
+            Begin(config, arenas, state);
+            configFromTuning = true;
+            return true;
+        }
+
         void StartPreparedMatch(SimConfig config, ArenaDef[] arenas, uint matchSeed, bool allowLocalFastStart=true, MatchPhase onlinePhase=MatchPhase.Countdown)
         {
             var phase = allowLocalFastStart && skipCountdown ? MatchPhase.Fighting : onlinePhase;
@@ -796,7 +815,9 @@ namespace Knockbox.Game
                 stableConnectors: combatTuning == null || combatTuning.StableConnectorContacts,
                 grip: grip, destruct: destruct, cells: voronoiCells, slime: slimeCharacter && grip, cursorCarry: true,
                 // 2026-12-06 잡기 수정(헛잡기 후 이동·상대·파편 같은 기준). 슬라임 조작 경기에만 적용된다.
-                grabRevision: true, breakableBoxes: true);
+                grabRevision: true, breakableBoxes: true,
+                // 2026-12-09 0.3.0 QA 반영(누를 때 잡기·타이밍 받아내기·싹쓸이 구간·돌진 잡기 안 A·경직 18·맵 밖 파편·작은 상자 조각). 잡기 수정 경기에만 적용된다.
+                qaRevision: true);
             return includeFrontend && brawlExperiment
                 ? CardCollectionRules.Apply(config, resultsSpace: resultsMap != null, lobbySpace: lobbyMap != null, vsIntro: false, lobbyExit: true,
                     resultsCeremonyTicks: ResultsCeremonyTicksFor(resultsMap), resultsPropReleaseTick: ResultsPropReleaseTickFor(resultsMap), cardDraft: true,
@@ -829,7 +850,8 @@ namespace Knockbox.Game
         SimConfig CreateConfig(CombatTuning combat, in RuleSet ruleSet, bool onlineRematch = false,
             bool separateChargeInput = true, bool combinedAttackInput = true,
             bool revisedBalance = true, bool smoothBoxes = false, bool stableConnectors = false, bool grip = false,
-            bool destruct = false, bool cells = false, bool slime = false, bool cursorCarry = false, bool grabRevision = false, bool breakableBoxes = false)
+            bool destruct = false, bool cells = false, bool slime = false, bool cursorCarry = false, bool grabRevision = false, bool breakableBoxes = false,
+            bool qaRevision = false)
         {
             var match = movementTuning != null ? movementTuning.Match : MatchParams.Default;
             var movement = movementTuning != null ? movementTuning.Movement : MovementParams.Default;
@@ -842,7 +864,7 @@ namespace Knockbox.Game
             combatParams.Props.ReleasedBoxFrictionScale = Mathf.Clamp(combat != null ? combat.ReleasedBoxFrictionScale : 0.15f, 0.02f, 1f);
             var brawlCombat = BrawlParams.Combat(combatParams, surfaceMode, separateChargeInput,
                 combinedAttackInput && bothBody, revisedBalance && bothBody, grip && bothBody, slime && grip && bothBody,
-                grabRevision && slime && grip && bothBody);
+                grabRevision && slime && grip && bothBody, qaRevision && grabRevision && slime && grip && bothBody);
             // 리워크 3단계 경기장 부분 파괴(꺼져 있으면 설정 체크섬에 들어가지 않는다).
             if (destruct && bothBody)
             {
@@ -850,6 +872,15 @@ namespace Knockbox.Game
                 brawlCombat.Destruct.Cells = cells;
                 brawlCombat.Destruct.BreakableBoxes = cells && breakableBoxes;
                 brawlCombat.Destruct.CursorCarry = cursorCarry && brawlCombat.Grip.SlimeHandling;
+                // 2026-12-09 0.3.0 QA 반영: 맵 밖에서 멈춘 파편 부스러뜨리기(약 0.5초, 파워업 설정에서만 동작), 작은 상자 조각을 파편으로.
+                if (brawlCombat.Grip.PressGrab)
+                {
+                    brawlCombat.Destruct.OffMapCrumbleTicks = 30;
+                    brawlCombat.Destruct.SmallChunkShards = cells && breakableBoxes;
+                    brawlCombat.Destruct.SmallChunkMaxArea = 0.7f;
+                    brawlCombat.Destruct.SmallChunkMaxRadius = 0.6f;
+                    brawlCombat.Destruct.SmallChunkHullSlack = 0.1f;
+                }
                 // 2026-11-26: 지형이 부서지는 경기는 경계 구조 튕김(밖으로 나가면 위로 띄워 다시 들어옴).
                 brawlCombat.Rescue = BoundaryRescueParams.Default;
             }

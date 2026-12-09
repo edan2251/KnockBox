@@ -95,7 +95,8 @@ namespace Knockbox.Simulation
             return false;
         }
 
-        static void RemoveBoxCells(ref SimState s, in BoxCut target, List<int> take)
+        /// <param name="config">작은 상자 조각(2026-12-09 0.3.0 QA 반영)을 켤 때만 준다. 폭발로 깎는 경로(CarveBoxes)는 부스러기만 남기므로(카드 규칙 7) 주지 않는다.</param>
+        static void RemoveBoxCells(ref SimState s, in BoxCut target, List<int> take, SimConfig config = null, int index = -1, SimEventBuffer events = null, Scratch sc = null)
         {
             var world = target.World;
             var layout = target.Layout;
@@ -118,11 +119,28 @@ namespace Knockbox.Simulation
             else
             {
                 var components = new List<ulong>();
+                List<ulong> shards = null;
+                bool small = config != null && config.Combat.Destruct.SmallChunkShards && events != null && !BoxTied(s.Props, world, target.Body, target.Source);
                 while (remaining != 0)
                 {
                     ulong component = layout.Component(remaining);
-                    components.Add(component);
+                    // 작은 상자 조각(2026-12-09 0.3.0 QA 반영): 갈라진 덩어리가 충분히 작고 아무 데도 묶이지 않았으면 구조물 대신 파편으로 만든다.
+                    if (small && SmallChunk(layout, component, config))
+                        (shards = shards ?? new List<ulong>()).Add(component);
+                    else
+                        components.Add(component);
                     remaining &= ~component;
+                }
+                if (components.Count == 0)
+                {
+                    // 남은 덩어리가 모두 파편이 되면 원래 몸은 다 떨어진 상자처럼 없앤다.
+                    ref var gone = ref PropState.Get(ref s.Props, target.Body);
+                    gone.BoxSource = (byte)(target.Source + 1);
+                    gone.BoxCells = 0;
+                    s.Props.Graph.Destroy(target.Body);
+                    world.SyncBoxes(s.Props);
+                    SpawnChunkShards(ref s, target, shards, original, config, index, events, sc);
+                    return;
                 }
                 // Keep the legacy joint on its owner. Otherwise the largest part retains the body slot.
                 int keep = 0;
@@ -145,8 +163,108 @@ namespace Knockbox.Simulation
                     SetBoxComponent(ref s.Props, slot, components[i], target.Source, layout, origin, original);
                 }
                 SetBoxComponent(ref s.Props, target.Body, kept, target.Source, layout, origin, original);
+                if (shards != null)
+                {
+                    world.SyncBoxes(s.Props);
+                    SpawnChunkShards(ref s, target, shards, original, config, index, events, sc);
+                    return;
+                }
             }
             world.SyncBoxes(s.Props);
+        }
+
+        /// <summary>
+        /// 줄·관절·연결체·고정점·플레이어 통과에 묶인 상자인가(작은 상자 조각 제외 기준). 갈라진 몸(분할 자리)과 원래 상자 모두 본다.
+        /// </summary>
+        static bool BoxTied(in PropState props, ArenaDef world, int body, int source)
+        {
+            for (int k = 0; k < 2; k++)
+            {
+                int b = k == 0 ? body : source;
+                ref readonly var def = ref world.GetProp(world.DynamicProp(b));
+                if (def.PlayerPassThrough || def.IsConnector || def.Rope.Enabled) return true;
+                if (world.InitialJoint(b).Kind != PropJointKind.None || world.GetJoint(b).Kind != PropJointKind.None) return true;
+            }
+            for (int k = 0; k < world.GraphRopeCount; k++)
+            {
+                ref readonly var r = ref world.GetGraphRope(k);
+                if (r.Body == body || r.Body == source || r.Joint.OtherBody == body || r.Joint.OtherBody == source) return true;
+            }
+            for (int i = 0; i < props.Count; i++)
+            {
+                int other = world.GetJoint(i).OtherBody;
+                if (world.GetJoint(i).Kind != PropJointKind.None && (other == body || other == source)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>덩어리의 볼록 껍질(상자 좌표, 반시계). 칸 다각형 꼭짓점 전체의 단조 사슬.</summary>
+        static int ComponentHull(BoxFractureLayout layout, ulong mask, Vec2[] dst)
+        {
+            var pts = new List<Vec2>();
+            for (int c = 0; c < layout.Area.Length; c++)
+            {
+                if ((mask & (1UL << c)) == 0) continue;
+                var poly = layout.Polygon(c);
+                for (int i = 0; i < poly.Count; i++) pts.Add(poly.Point(i));
+            }
+            pts.Sort((u, v) => u.X != v.X ? u.X.CompareTo(v.X) : u.Y.CompareTo(v.Y));
+            int m = 0;
+            var hull = new Vec2[pts.Count * 2 + 2];
+            for (int i = 0; i < pts.Count; i++)
+            {
+                while (m >= 2 && ConvexPolygon.Cross(hull[m - 1] - hull[m - 2], pts[i] - hull[m - 1]) <= 0f) m--;
+                hull[m++] = pts[i];
+            }
+            for (int i = pts.Count - 2, lower = m + 1; i >= 0; i--)
+            {
+                while (m >= lower && ConvexPolygon.Cross(hull[m - 1] - hull[m - 2], pts[i] - hull[m - 1]) <= 0f) m--;
+                hull[m++] = pts[i];
+            }
+            m = SimMath.Max(0, m - 1);
+            int n = SimMath.Min(m, Buffer);
+            for (int i = 0; i < n; i++) dst[i] = hull[i];
+            return Cleanup(dst, n);
+        }
+
+        /// <summary>
+        /// 파편으로 바꿀 작은 덩어리인가: 넓이 FragmentMinArea ~ SmallChunkMaxArea, 껍질 가운데서 꼭짓점까지 SmallChunkMaxRadius 이하,
+        /// 볼록 껍질 넓이가 실제 넓이보다 SmallChunkHullSlack(비율) 넘게 크지 않음(보이는 모양과 판정을 맞춘다).
+        /// </summary>
+        static bool SmallChunk(BoxFractureLayout layout, ulong mask, SimConfig config)
+        {
+            ref readonly var d = ref config.Combat.Destruct;
+            layout.Center(mask, out float area);
+            if (area < d.FragmentMinArea || area > d.SmallChunkMaxArea) return false;
+            var hull = new Vec2[Buffer];
+            int n = ComponentHull(layout, mask, hull);
+            if (n < 3) return false;
+            if (Area(hull, n) > area * (1f + d.SmallChunkHullSlack)) return false;
+            var c = Centroid(hull, n);
+            for (int i = 0; i < n; i++)
+                if ((hull[i] - c).LengthSquared > d.SmallChunkMaxRadius * d.SmallChunkMaxRadius) return false;
+            return true;
+        }
+
+        /// <summary>작은 덩어리를 그 모양(볼록 껍질) 파편으로 만든다. 처음 속도·회전은 원래 몸의 그 자리 속도 그대로다(튀어 오르지 않는다).</summary>
+        static void SpawnChunkShards(ref SimState s, in BoxCut target, List<ulong> shards, in PropBody original, SimConfig config, int index, SimEventBuffer events, Scratch sc)
+        {
+            sc = sc ?? new Scratch();
+            var hull = new Vec2[Buffer];
+            foreach (ulong mask in shards)
+            {
+                int n = ComponentHull(target.Layout, mask, hull);
+                for (int i = 0; i < n; i++) hull[i] = target.Frame.ToWorld(hull[i]);
+                var c0 = Centroid(hull, n);
+                // 다른 칸 모양 조각처럼 조금 줄여 이웃·구멍에 끼지 않게 한다.
+                for (int i = 0; i < n; i++) hull[i] = c0 + (hull[i] - c0) * 0.92f;
+                var velocity = original.PointVelocity(c0);
+                int slot = SpawnFragment(ref s, hull, n, c0, velocity, index, TerrainFragment.BoxTint, config, target.World, events, sc);
+                if (slot < 0) continue;
+                ref var body = ref PropState.Get(ref s.Props, target.World.FragmentBody(slot));
+                body.Velocity = velocity;
+                body.AngularVelocity = SimMath.Clamp(original.AngularVelocity, -16f, 16f);
+            }
         }
 
         static void SetBoxComponent(ref PropState props, int slot, ulong mask, int source, BoxFractureLayout layout,

@@ -71,6 +71,9 @@ namespace Knockbox.Game.UI
 
         public PracticeChecklist Checklist { get; private set; } = new PracticeChecklist();
 
+        /// <summary>이 연습 세션에서 체크리스트를 모두 끝낸 시각(Time.unscaledTime, 아직이면 음수). "튜토리얼 완료" 배너가 읽는다.</summary>
+        public float CompletedAt { get; private set; } = -10f;
+
         /// <summary>연습 세션 중(자유 연습과 그 뒤의 대결·결과 공간).</summary>
         public bool Active => world != null && runner.World == world;
 
@@ -246,6 +249,7 @@ namespace Knockbox.Game.UI
                 bot.ForgetHabits();
                 Checklist = new PracticeChecklist();
                 Checklist.Progressed += OnProgressed;
+                CompletedAt = -10f;
                 advanceAt = -1;
                 eyes = BotOn ? 1f : 0f;
                 devolveCue = devolved = false;
@@ -287,6 +291,8 @@ namespace Knockbox.Game.UI
         void OnProgressed(int page, int task, bool done)
         {
             if (done) sound?.Play(Checklist.PageDone(page) ? Sfx.SetPoint : Sfx.Score, .45f);
+            // 모든 쪽을 처음 끝낸 순간 "튜토리얼 완료"를 잠깐 띄운다(2026-12-09 QA 반영, 화면이 CompletedAt을 읽는다).
+            if (done && CompletedAt < 0 && Checklist.AllDone) CompletedAt = Time.unscaledTime;
             if (!done || !Checklist.PageDone(page)) return;
             advanceFrom = page;
             advanceAt = Time.unscaledTime + AutoAdvanceSeconds;
@@ -308,6 +314,8 @@ namespace Knockbox.Game.UI
             if (on) bot.Reset();
             runner.PracticeOpponent = on ? bot : dummy;
             if (feedback) sound?.Play(Sfx.UiConfirm, .35f);
+            // 체크리스트 5쪽 "봇 켜기": 직접(B) 켤 때만 센다(대결 연출이 켜는 것은 세지 않는다).
+            if (on && feedback) Checklist.Mark(PracticeChecklist.BotPage, PracticeChecklist.BotToggle);
         }
 
         /// <summary>T: 다른 경기 맵으로 자유 연습을 처음 상태로 다시 연다. 진행도·연습 상대는 그대로.</summary>
@@ -317,6 +325,28 @@ namespace Knockbox.Game.UI
             sound?.Play(Sfx.UiConfirm, .4f);
             world = runner.World;
             if (BotOn) bot.Reset();
+        }
+
+        /// <summary>
+        /// 봇 대결의 Esc 메뉴 "나가기"와 연습 결과 공간의 Esc(2026-12-09 QA 반영): 결과 처리 없이 자유 연습으로 돌아간다.
+        /// 맵 바꾸기처럼 세션이 새 월드를 직접 열어 체크리스트 진행도는 이어진다. 연습 상대는 대결 때 그대로(결과 공간에서 끈 봇은 다시 켠다). 돌아갔으면 참.
+        /// </summary>
+        public bool ReturnToFree()
+        {
+            if (!Active || Free || !runner.ReturnToPracticeSpace()) return false;
+            world = runner.World;
+            ClearDuelStart();
+            ClearResultsChoice();
+            // 결과 공간에서 이 세션이 끈 봇은 다시 켠다(대결 전과 같은 상대로 돌아간다).
+            bool restoreBot = devolved;
+            devolveCue = devolved = false;
+            drainAge = -1f;
+            if (restoreBot) SetBot(true, false);
+            else if (BotOn) bot.Reset();
+            eyes = BotOn ? 1f : 0f;
+            sound?.Play(Sfx.UiBack, .45f);
+            SyncHeld();
+            return true;
         }
 
         /// <summary>
@@ -394,6 +424,8 @@ namespace Knockbox.Game.UI
             Difficulty = pick;
             choosing = false;
             sound?.Play(Sfx.Ready, .5f);
+            // 체크리스트 5쪽 "대결 시작": 난이도를 확정한 순간 센다(완료 소리·튜토리얼 완료는 OnProgressed).
+            Checklist.Mark(PracticeChecklist.BotPage, PracticeChecklist.BotDuel);
             if (choiceInResults)
             {
                 choiceInResults = false;

@@ -469,8 +469,9 @@ namespace Knockbox.Simulation
             velocity = box.Direction(velocity);
             var apex = p - dir * d.ApexBack;
             // 떼어 낼 칸을 먼저 모두 없애고 맵에 반영한 뒤 조각을 만든다(조각이 막 떨어진 이웃 칸과 겹친다고 보지 않게).
+            // 작은 상자 조각(2026-12-09 0.3.0 QA 반영, 켜졌을 때만): 갈라져 남은 작은 덩어리는 파편이 된다.
             if (box.World != null)
-                RemoveBoxCells(ref s, box, take);
+                RemoveBoxCells(ref s, box, take, d.SmallChunkShards ? config : null, index, events, sc);
             else
             {
                 foreach (int c in take) s.Terrain.SetCell(c, TerrainState.CellRemoved);

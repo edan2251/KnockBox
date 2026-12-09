@@ -123,7 +123,8 @@ namespace Knockbox.Game
             }
         }
 
-        bool Inside(Vec2 p)
+        /// <summary>선수 경계(경계가 없으면 맵) 안에 몸이 들어가는 자리인지. Bind 뒤에만 쓴다.</summary>
+        public bool Inside(Vec2 p)
         {
             float w = arena.HasBoundary ? arena.BoundaryHalfWidth : halfW;
             float h = arena.HasBoundary ? arena.BoundaryHalfHeight : halfH;
@@ -264,7 +265,11 @@ namespace Knockbox.Game
             int start = StandBelow(from), goal = StandBelow(to);
             if (start < 0 || goal < 0) return float.MaxValue;
             if (start == goal) return 0f;
-            return Search(start, goal) ? dist[goal] : float.MaxValue;
+            // 길 묻기만 하는 탐색이 다음 NextWaypoint의 조합 동작 탐색 방향(focus)을 바꾸지 않게 되돌린다.
+            bool hadFocus = focusActive;
+            float cost = Search(start, goal) ? dist[goal] : float.MaxValue;
+            focusActive = hadFocus;
+            return cost;
         }
 
         /// <summary>start에서 갈 수 있는 칸을 다 퍼뜨렸는데 goal이 없었다: 조합 동작을 찾을 출발 칸을 goal 쪽으로 몬다.</summary>

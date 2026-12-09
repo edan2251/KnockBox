@@ -61,7 +61,9 @@ namespace Knockbox.Game.UI
         CanvasGroup practiceHudAlpha, clPanelAlpha, clListAlpha;
         Image clFillImage, clFooterLine;
         readonly Image[] clEdges = new Image[4];
-        Text clTitle, clReset, practiceExitHint;
+        Text clTitle, clReset, practiceExitHint, practiceDoneBanner;
+        /// <summary>"튜토리얼 완료" 배너가 보이는 시간(초): 튀어 오름 0.25, 머묾, 사라짐 0.4.</summary>
+        const float DoneBannerSeconds = 2.2f;
         readonly Text[] practiceNames = new Text[2];
         readonly int[] practiceNameBase = new int[2];
         readonly Image[] clDots = new Image[PracticeChecklist.Pages.Length];
@@ -142,6 +144,13 @@ namespace Knockbox.Game.UI
             practiceExitHint = Text(practiceHud, "Practice_exit_hint", new Rect(44, 1006, 420, 44), "[Esc] 나가기", Theme.textFont, 26,
                 Theme.white, TextAnchor.MiddleLeft);
             ReadableRing(practiceExitHint, 1.5f); // 8방향 고른 둘레(기본 외곽선은 가는 글꼴 사이로 번져 탁해 보인다).
+            // "튜토리얼 완료"(2026-12-09 QA 반영): 모든 쪽을 처음 끝낸 순간 화면 위쪽 가운데에 잠깐 떠오른다.
+            practiceDoneBanner = Text(practiceHud, "Tutorial_complete", new Rect(460, 190, 1000, 90), "", Theme.boldFont, 56,
+                playerColors[0], TextAnchor.MiddleCenter);
+            practiceDoneBanner.horizontalOverflow = HorizontalWrapMode.Overflow;
+            practiceDoneBanner.rectTransform.pivot = new Vector2(.5f, .5f);
+            ReadableRing(practiceDoneBanner, 2.5f);
+            practiceDoneBanner.gameObject.SetActive(false);
             practiceHud.SetAsLastSibling();
             practiceHud.gameObject.SetActive(false);
         }
@@ -445,6 +454,18 @@ namespace Knockbox.Game.UI
             }
             // 난이도를 고르는 동안의 Esc는 고르기 취소라 나가기 안내를 숨긴다.
             practiceExitHint.gameObject.SetActive(s.Free && !(s.Session != null && (s.Session.Evolving || s.Session.Choosing)));
+            float doneAge = s.Session != null && s.Session.CompletedAt >= 0 ? now - s.Session.CompletedAt : -1;
+            bool banner = doneAge >= 0 && doneAge < DoneBannerSeconds;
+            practiceDoneBanner.gameObject.SetActive(banner);
+            if (banner)
+            {
+                practiceDoneBanner.text = Localization.T("튜토리얼 완료");
+                float rise = Out(Range(doneAge, 0, .25f));
+                float fade = 1 - Smooth(Range(doneAge, DoneBannerSeconds - .4f, DoneBannerSeconds));
+                practiceDoneBanner.color = PaletteAsset.WithAlpha(playerColors[0], rise * fade);
+                practiceDoneBanner.rectTransform.anchoredPosition = new Vector2(960, -235 + 18 * (1 - rise));
+                practiceDoneBanner.rectTransform.localScale = Vector3.one * (1.25f - .25f * rise);
+            }
         }
 
         // ── 대결 시작 연출: 더미가 봇으로 진화(2026-12-02, 2026-12-07 고르기 전에 진화) ─────────────────

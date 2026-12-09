@@ -145,16 +145,27 @@ namespace Knockbox.Presentation
         // 같은 날 "바닥에 딱 맞지 않는다·빨려 들 때 연해지는 게 어색하다" 피드백으로 윤곽 다듬기·진해지기):
         // 반투명한 평평한 원판과 매끈한 테두리 한 줄. 지형에 막히는 데까지만 그려 바닥·벽에 딱 붙는다(윤곽의 꺾임·끊김은 부르는 쪽이
         // 광선을 더 쏴서 꼭짓점을 넣는다). 시전 자리에 처음부터 다 큰 크기로 흰 테두리와 함께 팡 나타나고(아주 살짝 조여 들며 색이 돌아옴),
-        // 잠깐 멈춘 뒤 둘레의 점마다 선수 몸(지금 그림 위치)으로 가속하며 빨려 들어간다. 몸에 가까운 점일수록 먼저 출발해 먼 쪽이 꼬리처럼
-        // 뒤따라오므로, 선수가 움직였으면 시전 자리에서 몸으로 늘어진 물방울 모양이 된다. 원판은 커지거나 새 자리를 덮지 않고, 좁아질수록
-        // 진해지며(같은 양이 모이는 느낌) 몸 그림 안쪽에서 끝나 몸에 가려 사라진다. 범위 안에서 주운 조각·상대의 그림도 같은 규칙(SweepPull)으로 끌려온다.
+        // 곧바로 선수 몸(지금 그림 위치)으로 빨려 든다. 그물은 펼친 자리에 남고, 펼친 뒤 선수가 움직였으면 그쪽 점이 먼저 출발해
+        // 물방울처럼 늘어나며 흡수된다(움직이지 않았으면 원형으로 준다). 원판은 커지지 않고, 좁아질수록
+        // 진해지며(같은 양이 모이는 느낌) 몸 그림 안쪽에서 끝나 몸에 가려 사라진다. 범위 안에서 주운 조각·상대의 그림도 같은 박자(SweepRide)로 끌려온다.
         /// <summary>범위 윤곽의 기본 광선 수(고른 각도). 부르는 쪽이 지형 꺾임에 점을 더해 SweepFieldMaxPoints까지 넘긴다.</summary>
         public const int SweepFieldRays = 96;
         public const int SweepFieldMaxPoints = 256;
         const int SweepFieldCapacity = 2;
-        const float SweepPop = .05f, SweepHold = .05f, SweepSuck = .2f;
-        // 빨아들이는 시간 중 가장 먼 점이 늦게 출발하는 몫(나머지가 각 점이 움직이는 시간).
-        const float SweepStagger = .45f;
+        // 2026-12-09 0.3.0 QA 반영: 싹쓸이 잡기 판정이 잡기 판정 구간(9틱 = 0.15초) 동안 반경이 몸 끝까지 줄어든다.
+        // 연출 시간(나타남 + 멈춤 + 빨아들임)을 그 구간과 맞춘다(예전 0.05 + 0.05 + 0.2 = 0.3초).
+        // 2026-12-09 "더 부드럽게 쫓아오게, 그물을 펼치고 잡아오는 느낌" 피드백으로 바꿈: 둘레 점마다 출발 시차를 두던 방식은 윤곽이
+        // 들쭉날쭉 일그러졌고 0.15초에서는 끊겨 보였다. 이제 천천히 출발해 천천히 닿는 곡선으로 몸까지 오므라들고(시차는 아래 SweepDrift처럼 몸이 움직인 방향에 따라서만),
+        // 잡기 판정 구간 중 어느 틱에 잡힌 것이든 잡힌 자리에서 같은 그물을 타고 끝에 함께 손에 닿는다(SweepRide).
+        // 판정 반경은 0.15초(9틱) 동안 곧게 줄고, 연출은 조금 더 길게 그려 부드럽게 보이게 한다(표시 전용).
+        // 같은 날 "펼치고 이동하면 따라오기 전에 뚝 끊긴다" 피드백으로 멈춤(0.02초)을 없앴다. 이어서 "범위 전체를 옮기지 말고 처음 펼친 자리에서
+        // 움직이는 캐릭터 쪽으로 물방울처럼 늘어나며 빨려 들게" 피드백(그림 첨부): 그물은 펼친 자리에 남고, 둘레 점마다 몸 쪽을 향한 정도만큼
+        // 먼저 출발한다(SweepDrift). 몸이 움직이지 않았으면 모든 점이 함께 출발해 원형으로 줄고, 움직였으면 몸 쪽 점이 먼저 몸에 닿아 꼬리가
+        // 되고 반대쪽은 둥근 채 뒤따라와 물방울 모양으로 늘어났다가 흡수된다. 점마다 진행도가 연속이고 되돌아가지 않아 모양이 갑자기 바뀌지 않는다.
+        // 나타남 0.02 + 오므라듦 0.26 = 0.28초(가장 늦은 점도 약 0.14초 동안 움직인다).
+        const float SweepPop = .02f, SweepHold = 0f, SweepSuck = .26f;
+        // 몸이 그물 최대 거리의 SweepDriftReach배 이상 움직였을 때 가장 먼 쪽 점이 늦게 출발하는 몫(덜 움직였으면 그만큼 줄어 원형에 가깝다).
+        const float SweepDrift = .45f, SweepDriftReach = .6f;
         const float SweepPopScale = 1.05f, SweepPopFill = .3f;
         // 다 빨려 들었을 때의 원판 불투명도, 끝점의 몸 반 크기 대비 비율(몸 그림 안쪽이라 몸에 가려진다).
         const float SweepDenseFill = .45f, SweepCoreRatio = .55f;
@@ -166,6 +177,9 @@ namespace Knockbox.Presentation
         {
             public Vector2 Origin;
             public Vector2 Center;
+            // 시전 직후 처음 받은 몸 그림 위치. 그 뒤 몸이 움직인 방향·정도(Center - Anchor)로 그물이 늘어나는 방향을 정한다.
+            public Vector2 Anchor;
+            public bool Anchored;
             public float Body;
             public float MaxReach;
             public float Age;
@@ -175,6 +189,8 @@ namespace Knockbox.Presentation
         readonly SweepFieldMark[] sweepFields = new SweepFieldMark[SweepFieldCapacity];
         readonly float[] sweepAngle = new float[SweepFieldCapacity * SweepFieldMaxPoints];
         readonly float[] sweepReach = new float[SweepFieldCapacity * SweepFieldMaxPoints];
+        // 점마다 지금까지 몸 쪽으로 온 정도(0~1). 몸이 방향을 바꿔도 되돌아가지 않게 가장 큰 값을 남긴다.
+        readonly float[] sweepProgress = new float[SweepFieldCapacity * SweepFieldMaxPoints];
         readonly Vector2[] sweepPoints = new Vector2[SweepFieldMaxPoints];
         readonly Vector2[] sweepNormals = new Vector2[SweepFieldMaxPoints];
         // 정점: 0 가운데, 1~N 원판 둘레(= 테두리 안쪽), N+1~2N 테두리 안쪽, 2N+1~3N 테두리 바깥. 점 수가 범위마다 달라 앞부분만 쓴다.
@@ -539,6 +555,7 @@ namespace Knockbox.Presentation
             count = Mathf.Min(count, SweepFieldMaxPoints);
             ref var f = ref sweepFields[owner];
             f.Origin = f.Center = origin;
+            f.Anchored = false;
             f.Body = body;
             f.MaxReach = Mathf.Max(maxReach, body);
             f.Age = 0f;
@@ -549,6 +566,7 @@ namespace Knockbox.Presentation
             {
                 sweepAngle[first + k] = angles[k];
                 sweepReach[first + k] = Mathf.Max(reach[k], body * .9f);
+                sweepProgress[first + k] = 0f;
             }
             // 점 수에 맞춘 삼각형: 원판 부채꼴 + 테두리 띠.
             int n = count, next = 0;
@@ -568,23 +586,46 @@ namespace Knockbox.Presentation
         }
 
         /// <summary>
-        /// 싹쓸이 범위가 뜬 지 age초에, 선수 몸에서 distance만큼 떨어진 것이 몸 쪽으로 얼마나 끌려왔는가(0 제자리 ~ 1 도착).
-        /// 범위 둘레·주운 조각·잡힌 상대의 그림이 같은 박자로 움직이게 하는 공통 규칙이다. reach는 그 싹쓸이의 최대 거리.
-        /// 가까운 것이 먼저 출발하고, 각자는 가속(t²)하며 들어온다. 판정과 무관하다.
+        /// 싹쓸이 그물이 뜬 지 age초에 몸 쪽으로 얼마나 오므라들었는가(0 제자리 ~ 1 몸). 그물 둘레 전체가 같은 값을 쓰고(모양이 일그러지지 않음),
+        /// 천천히 출발해 천천히 닿는다(smootherstep). 끌려오는 조각·상대는 SweepRide로 같은 박자를 탄다. 판정과 무관하다.
         /// </summary>
-        public static float SweepPull(float age, float distance, float reach)
+        public static float SweepNet(float age)
         {
-            float s = (age - SweepPop - SweepHold) / SweepSuck;
-            float delay = SweepStagger * Mathf.Clamp01(distance / Mathf.Max(reach, .01f));
-            float t = Mathf.Clamp01((s - delay) / (1f - SweepStagger));
-            return t * t;
+            float t = Mathf.Clamp01((age - SweepPop - SweepHold) / SweepSuck);
+            return t * t * t * (t * (6f * t - 15f) + 10f);
         }
 
-        /// <summary>빨아들일 끝점을 그 선수 몸의 지금 그림 위치로 옮긴다(움직이거나 돌진해도 몸으로 들어간다. 원판의 출발 모양은 시전 자리에 그대로).</summary>
+        /// <summary>
+        /// 그물이 뜬 지 caught초에 잡힌 것이 age초에 잡힌 자리에서 손까지 얼마나 왔는가(0~1). 잡힌 자리는 그대로 두고 지금 손 위치로 당긴다. 남은 그물 박자를 그대로 따라 그물이 다 오므라드는
+        /// 순간 손에 닿는다(처음부터 잡힌 것은 SweepNet과 같다). 그물이 이미 다 오므라든 뒤에 잡혔으면 1.
+        /// </summary>
+        public static float SweepRide(float age, float caught)
+        {
+            float start = SweepNet(caught);
+            if (start >= .999f)
+                return 1f;
+            return Mathf.Clamp01((SweepNet(age) - start) / (1f - start));
+        }
+
+        /// <summary>선수 owner의 싹쓸이 그물이 아직 그려지는 중인가(나타나 오므라드는 동안).</summary>
+        public bool SweepFieldAlive(int owner) =>
+            owner >= 0 && owner < SweepFieldCapacity && sweepFields[owner].Age < SweepFieldLife && sweepFields[owner].Count >= 3;
+
+        /// <summary>
+        /// 빨아들일 끝점을 그 선수 몸의 지금 그림 위치로 옮긴다. 그물 자체는 펼친 자리에 남고, 처음 받은 위치에서 몸이 움직인 방향·정도로
+        /// 몸 쪽 점이 먼저 끌려가 물방울처럼 늘어난다(그물 전체를 옮기지 않는다).
+        /// </summary>
         public void FollowSweepField(int owner, Vector2 center)
         {
-            if (owner >= 0 && owner < SweepFieldCapacity && sweepFields[owner].Age < SweepFieldLife)
-                sweepFields[owner].Center = center;
+            if (owner < 0 || owner >= SweepFieldCapacity || sweepFields[owner].Age >= SweepFieldLife)
+                return;
+            ref var f = ref sweepFields[owner];
+            if (!f.Anchored)
+            {
+                f.Anchor = center;
+                f.Anchored = true;
+            }
+            f.Center = center;
         }
 
         int TickSweepFields(float dt)
@@ -601,23 +642,34 @@ namespace Knockbox.Presentation
                     continue;
                 }
                 // 팡: 처음부터 다 큰 크기, 흰 테두리·진한 원판이 아주 살짝 조여 들며 잡기 색으로 돌아온다(펼쳐지지 않는다).
-                // 잠깐 멈춤(범위 안을 읽을 틈). 빨아들이기: 점마다 SweepPull 박자로 몸에 들어가며, 흐려지지 않고 좁아질수록 진해진다.
+                // 곧바로 빨아들이기: 그물은 펼친 자리에 남고 둘레 점마다 지금 몸 위치로 끌려간다. 몸이 움직였으면 몸 쪽 점이 먼저 출발해
+                // 물방울처럼 늘어나며 흡수된다(SweepDrift). 흐려지지 않고 좁아질수록 진해진다.
                 float pop = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(f.Age / SweepPop));
                 float scale = Mathf.Lerp(SweepPopScale, 1f, pop);
                 int n = f.Count, first = owner * SweepFieldMaxPoints;
+                float u = Mathf.Clamp01((f.Age - SweepPop - SweepHold) / SweepSuck);
+                // 펼친 뒤 몸이 움직인 방향과 정도(그물을 옮기지 않고 늘어나는 방향·정도로만 쓴다).
+                var moved = f.Anchored ? f.Center - f.Anchor : Vector2.zero;
+                float drift = SweepDrift * Mathf.Clamp01(moved.magnitude / Mathf.Max(f.MaxReach * SweepDriftReach, .01f));
+                var toward = moved.sqrMagnitude > 1e-8f ? moved.normalized : Vector2.zero;
                 float pulled = 0f;
                 for (int k = 0; k < n; k++)
                 {
                     float angle = sweepAngle[first + k];
                     var dir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                    // 몸 쪽을 향한 점(1)은 바로, 반대쪽 점(0)은 drift만큼 늦게 출발한다. 각도에 따라 매끈하게 달라져 윤곽이 들쭉날쭉하지 않다.
+                    float facing = Vector2.Dot(dir, toward) * .5f + .5f;
+                    float delay = drift * (1f - facing);
+                    float t = Mathf.Clamp01((u - delay) / (1f - drift));
+                    float progress = Mathf.Max(sweepProgress[first + k], t * t * t * (t * (6f * t - 15f) + 10f));
+                    sweepProgress[first + k] = progress;
                     var outer = f.Origin + dir * (scale * sweepReach[first + k]);
                     var inner = f.Center + dir * (f.Body * SweepCoreRatio);
-                    float pull = SweepPull(f.Age, Vector2.Distance(outer, f.Center), f.MaxReach);
-                    sweepPoints[k] = Vector2.LerpUnclamped(outer, inner, pull);
-                    pulled += pull;
+                    sweepPoints[k] = Vector2.LerpUnclamped(outer, inner, progress);
+                    pulled += progress;
                 }
                 pulled /= n;
-                // 부채꼴 가운데: 처음엔 시전 자리(윤곽이 그 자리에서 보이는 모양이라 빈틈 없음), 빨려 든 만큼 몸 쪽으로.
+                // 부채꼴 가운데: 처음엔 펼친 자리(윤곽이 그 자리에서 보이는 모양이라 빈틈 없음), 빨려 든 만큼 몸 쪽으로(물방울의 축 위).
                 var fan = Vector2.LerpUnclamped(f.Origin, f.Center, pulled);
                 var edge = Color.Lerp(palette != null ? palette.flash : f.Color, f.Color, pop);
                 float fill = Mathf.Lerp(Mathf.Lerp(SweepPopFill, SweepFillAlpha, pop), SweepDenseFill, pulled);

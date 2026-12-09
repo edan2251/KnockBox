@@ -238,7 +238,7 @@ namespace Knockbox.Simulation
         /// </summary>
         static float ThrownPierce(in SimState s, in FighterState f, int index, SimConfig config, ArenaDef arena)
         {
-            if ((!arena.HasCells && !arena.HasBreakableBoxes) || f.Action != ActionState.Thrown || (index != 0 && index != 1)
+            if ((!arena.HasCells && !arena.HasBreakableBoxes) || !ThrownFlight(f, config) || (index != 0 && index != 1)
                 || SimMath.Length(f.Velocity) < config.Combat.Grab.ThrownSplatSpeed)
                 return 0f;
             return Augments.PierceWidth(s.GetFighter(1 - index).Augments, config);

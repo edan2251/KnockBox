@@ -217,12 +217,24 @@ namespace Knockbox.Tests.EditMode
             var current = runner.CreateConfig();
             Assert.IsTrue(current.Combat.Grip.SlimeHandling);
             Assert.IsTrue(current.Combat.Grip.WhiffMove && current.Combat.Grip.SharedReach, "현재 경기는 잡기 수정 규칙");
+            // 2026-12-09 0.3.0 QA 반영은 잡기 수정 위에서만 켜진다. 잡기 수정만 있던 기록(QA 반영 전)부터 만든다.
+            Assert.IsTrue(current.Combat.Grip.PressGrab, "현재 경기는 0.3.0 QA 반영 규칙");
             var combat = current.Combat;
+            combat.Grip.PressGrab = combat.Grip.TimedCatch = combat.Grip.SweepWindow = false;
+            combat.Grip.LungeGrabFirst = combat.Grip.ThrowFlightArmed = combat.Grip.SweepOncePerPress = false;
+            combat.Grip.CatchFromTick = 0;
+            combat.Grip.ThrownAirJumpKeep = 0f;
+            combat.Grab.ThrownTicks = 30;
+            combat.Destruct.OffMapCrumbleTicks = 0;
+            combat.Destruct.SmallChunkShards = false;
+            combat.Destruct.SmallChunkMaxArea = combat.Destruct.SmallChunkMaxRadius = combat.Destruct.SmallChunkHullSlack = 0f;
+            var beforeQa = new SimConfig(current.Movement, current.Match, combat, current.Rules, current.Augments);
             combat.Grip.WhiffMove = combat.Grip.SharedReach = false;
             combat.Grip.AssistSlope = 0f;
             var before = new SimConfig(current.Movement, current.Match, combat, current.Rules, current.Augments);
-            Assert.AreNotEqual(before.ComputeChecksum(), current.ComputeChecksum());
-            foreach (var config in new[] { before, current })
+            Assert.AreNotEqual(before.ComputeChecksum(), beforeQa.ComputeChecksum());
+            Assert.AreNotEqual(beforeQa.ComputeChecksum(), current.ComputeChecksum());
+            foreach (var config in new[] { before, beforeQa, current })
             {
                 var found = runner.FindRecordedConfig(InputRecording.FromBytes(Recording(config).ToBytes()));
                 Assert.IsNotNull(found);

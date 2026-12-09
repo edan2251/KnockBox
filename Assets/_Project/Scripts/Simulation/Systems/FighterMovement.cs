@@ -144,7 +144,7 @@ namespace Knockbox.Simulation
                 bool climb = body.ClimbSpeed > 0f && f.WallSide != 0 && moveX == f.WallSide && moveY > 0 && f.JumpBuffer <= 0;
                 bool apex = !f.Grounded && SimMath.Abs(f.Velocity.Y) < m.ApexSpeedThreshold && jumpHeld;
                 ApplyHorizontal(ref f, m, moveX, RunSpeed(f, m, config, moveY), apex ? m.ApexAirAccelMultiplier : 1f, 1f);
-                ResolveJumpRequest(ref f, m, arena, moveY, index, tick, events);
+                ResolveJumpRequest(ref f, m, config, arena, moveY, index, tick, events);
                 ApplyGravity(ref f, m, jumpHeld, moveX, moveY);
                 if (climb)
                 {
@@ -204,7 +204,7 @@ namespace Knockbox.Simulation
             float speed = f.Action == ActionState.GripReady
                 ? SimMath.Min(RunSpeed(f, m, config, moveY), m.MaxRunSpeed * SlimeReadySpeedScale) : m.MaxRunSpeed;
             ApplyHorizontal(ref f, m, moveX, speed, apex ? m.ApexAirAccelMultiplier : 1f, 1f);
-            ResolveJumpRequest(ref f, m, arena, moveY, index, tick, events);
+            ResolveJumpRequest(ref f, m, config, arena, moveY, index, tick, events);
             ApplyGravity(ref f, m, jumpHeld, moveX, moveY);
             if (climb)
             {
@@ -675,7 +675,7 @@ namespace Knockbox.Simulation
         }
 
         /// <summary>점프 버퍼가 있으면 우선순위대로 처리한다: 땅·코요테 점프 → 벽 점프 → 공중 점프.</summary>
-        static void ResolveJumpRequest(ref FighterState f, in MovementParams m, ArenaDef arena, int moveY, int index, int tick, SimEventBuffer events)
+        static void ResolveJumpRequest(ref FighterState f, in MovementParams m, SimConfig config, ArenaDef arena, int moveY, int index, int tick, SimEventBuffer events)
         {
             if (f.JumpBuffer <= 0)
                 return;
@@ -693,6 +693,16 @@ namespace Knockbox.Simulation
             if (f.AirJumpsLeft > 0)
             {
                 f.AirJumpsLeft--;
+                // 2026-12-09 0.3.0 QA 반영(사용자 결정, 2026-12-03 "점프는 회피가 아니다"를 이 범위에서 바꿈): 던진 힘이 살아 있는 채로
+                // 조작이 돌아와 공중 점프를 하면 던진 방향 속도를 ThrownAirJumpKeep배로 줄인다(세로 속도는 점프가 정한다).
+                ref readonly var grip = ref config.Combat.Grip;
+                if (grip.ThrowFlightArmed && FighterCombat.ThrowSlamArmed(f, config))
+                {
+                    var slam = SimMath.Normalize(f.SlamDirection);
+                    float along = Vec2.Dot(f.Velocity, slam);
+                    if (along > 0f)
+                        f.Velocity = f.Velocity - slam * (along * (1f - grip.ThrownAirJumpKeep));
+                }
                 f.Velocity.Y = m.AirJumpSpeed;
                 f.JumpBuffer = 0;
                 f.JumpCutEligible = true;

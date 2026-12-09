@@ -311,8 +311,13 @@ namespace Knockbox.Tests.EditMode
             {
                 if (!path.StartsWith("Combat.Grip.", StringComparison.Ordinal) || path == "Combat.Grip.Enabled")
                     continue;
-                var c = (CombatParams)mutate(combat);
-                if (new SimConfig(MovementParams.Default, MatchParams.Default, c, rules).ComputeChecksum() == baseChecksum)
+                // 0.3.0 QA 반영(2026-12-09): 딸린 수치는 자기 스위치가 켜졌을 때만 해시한다(꺼진 설정의 예전 체크섬 보존). 스위치를 켠 기준에서 확인한다.
+                var start = combat;
+                if (path == "Combat.Grip.CatchFromTick") start.Grip.TimedCatch = true;
+                if (path == "Combat.Grip.ThrownAirJumpKeep") start.Grip.ThrowFlightArmed = true;
+                uint expected = new SimConfig(MovementParams.Default, MatchParams.Default, start, rules).ComputeChecksum();
+                var c = (CombatParams)mutate(start);
+                if (new SimConfig(MovementParams.Default, MatchParams.Default, c, rules).ComputeChecksum() == expected)
                     missing.AppendLine(path);
             }
             Assert.AreEqual(string.Empty, missing.ToString(), "켜진 Grip 수치가 설정 체크섬에 빠짐");
@@ -333,8 +338,13 @@ namespace Knockbox.Tests.EditMode
             {
                 if (!path.StartsWith("Combat.Destruct.", StringComparison.Ordinal) || path == "Combat.Destruct.Enabled")
                     continue;
-                var c = (CombatParams)mutate(combat);
-                if (new SimConfig(MovementParams.Default, MatchParams.Default, c, rules).ComputeChecksum() == baseChecksum)
+                // 작은 상자 조각 수치(2026-12-09)는 SmallChunkShards가 켜졌을 때만 해시한다. 켠 기준에서 확인한다.
+                var start = combat;
+                if (path.StartsWith("Combat.Destruct.SmallChunkMax", StringComparison.Ordinal) || path == "Combat.Destruct.SmallChunkHullSlack")
+                    start.Destruct.SmallChunkShards = true;
+                uint expected = new SimConfig(MovementParams.Default, MatchParams.Default, start, rules).ComputeChecksum();
+                var c = (CombatParams)mutate(start);
+                if (new SimConfig(MovementParams.Default, MatchParams.Default, c, rules).ComputeChecksum() == expected)
                     missing.AppendLine(path);
             }
             Assert.AreEqual(string.Empty, missing.ToString(), "켜진 Destruct 수치가 설정 체크섬에 빠짐");

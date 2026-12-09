@@ -9,10 +9,18 @@ using static Knockbox.Game.UI.FrontendWidgets;
 namespace Knockbox.Game.UI
 {
     // 기존 Frontend의 로컬 메뉴. 네트워크 상태·시간은 변경하지 않는다.
+    // 연습(2026-12-09 QA 반영)에서도 같은 메뉴를 쓴다. 자유 연습은 "계속 / 나가기", 봇 대결은 "계속 / 항복 / 나가기"이고
+    // 메뉴가 열린 동안 시간을 멈추는 것은 FrontendController가 한다(runner.Running). 연습의 나가기는 한 번에, 항복은 두 번 눌러 확인한다.
     public sealed partial class FrontendView
     {
+        public enum EscapeMenuKind { Online, PracticeFree, PracticeDuel }
+
         public event Action Surrender, LeaveMatch;
         public bool EscapeMenuOpen { get; private set; }
+        /// <summary>지금 열린(또는 마지막으로 연) 메뉴의 종류. 버튼 구성과 확인 방식이 달라진다.</summary>
+        public EscapeMenuKind EscapeKind { get; private set; }
+        /// <summary>항복 버튼을 보일지(봇 대결에서 항복할 수 없는 순간이면 숨긴다). FrontendController가 매 프레임 정한다.</summary>
+        public bool EscapeCanSurrender { get; set; } = true;
         public bool EscapeInputBlocked => EscapeMenuOpen || Time.frameCount - escapeClosedFrame <= 1;
         int escapeClosedFrame = -10, escapeConfirm, escapeHovered = -1;
         float escapeFade, escapeOpenedAt;
@@ -25,6 +33,12 @@ namespace Knockbox.Game.UI
         readonly SortingGroup[] escapeFighters = new SortingGroup[2];
         Vector2 escapePosition;
         bool escapePlaced, escapeLeft;
+
+        public void SetEscapeMenu(bool open, EscapeMenuKind kind)
+        {
+            if (open && !EscapeMenuOpen) EscapeKind = kind;
+            SetEscapeMenu(open);
+        }
 
         public void SetEscapeMenu(bool open)
         {
@@ -84,10 +98,15 @@ namespace Knockbox.Game.UI
         {
             if (!EscapeMenuOpen) return;
             if (index == 0) { SetEscapeMenu(false); return; }
-            if (escapeConfirm != index) { escapeConfirm = index; return; }
+            if (index == 1 && !SurrenderShown) return;
+            // 연습의 나가기는 기권패가 없어 한 번에 나간다(항복은 온라인과 같이 두 번 눌러 확인).
+            bool confirm = EscapeKind == EscapeMenuKind.Online || index == 1;
+            if (confirm && escapeConfirm != index) { escapeConfirm = index; return; }
             SetEscapeMenu(false);
             if (index == 1) Surrender?.Invoke(); else LeaveMatch?.Invoke();
         }
+
+        bool SurrenderShown => EscapeKind == EscapeMenuKind.Online || EscapeKind == EscapeMenuKind.PracticeDuel && EscapeCanSurrender;
 
         // 캔버스 기준 위치. 우측 공간이 없으면 좌측, 최종 위치는 화면 안으로 제한한다.
         public static Vector2 EscapePosition(Vector2 head, Vector2 halfScreen, bool left, float width = 350, float height = 210)
@@ -144,12 +163,16 @@ namespace Knockbox.Game.UI
             float slide = 1 - FrontendMotion.Out(Mathf.Clamp01((Time.unscaledTime - escapeOpenedAt) / .18f));
             escapeRoot.anchoredPosition = escapePosition + Vector2.right * (escapeLeft ? 22 : -22) * slide;
             escapeWarning.text = Localization.T(escapeConfirm == 2 ? "지금 나가면 기권패로 처리됩니다" : escapeConfirm == 1 ? "이 경기를 항복할까요?" : "");
+            bool online = EscapeKind == EscapeMenuKind.Online, surrender = SurrenderShown;
             for (int i = 0; i < 3; i++)
             {
                 var button = escapeButtons[i];
-                button.gameObject.SetActive(escapeConfirm == 0 || i == 0 || i == escapeConfirm);
+                button.gameObject.SetActive((escapeConfirm == 0 || i == 0 || i == escapeConfirm) && (i != 1 || surrender));
+                // 항복이 없으면 나가기가 항복 자리로 올라온다.
+                int row = i == 2 && !surrender ? 1 : i;
+                ((RectTransform)button.transform).anchoredPosition = new Vector2(0, -row * 52);
                 button.GetComponentInChildren<Text>().text = Localization.T(i == 0 ? "계속 [Esc]" : i == 1 ? (escapeConfirm == 1 ? "항복 확인" : "항복")
-                    : escapeConfirm == 2 ? "나가기 확인" : "메인으로 나가기");
+                    : !online ? "나가기" : escapeConfirm == 2 ? "나가기 확인" : "메인으로 나가기");
                 button.GetComponentInChildren<Text>().color = i == escapeHovered ? Color.Lerp(Theme.white, playerColors[localSlot], .6f) : Theme.white;
             }
         }

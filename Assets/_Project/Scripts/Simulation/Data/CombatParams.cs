@@ -181,6 +181,35 @@ namespace Knockbox.Simulation
         /// <summary>보정 범위: 조준선에서 떨어진 거리 ÷ 조준선 위 거리의 한도(0.2 ≈ 좌우 11°, 조준 2칸).</summary>
         public float AssistSlope;
 
+        // 2026-12-09 0.3.0 QA 반영(사용자 결정). 잡기 수정(SharedReach) 위에서만 켜고, 켜졌을 때만 체크섬에 넣어 그 전 기록·설정은 그대로다.
+        /// <summary>
+        /// 누를 때 잡기: 잡기 자세 ReadyStartupTicks째 틱에 한 번, 떼서 잡기와 같은 상자·ClassifyReach·파편 고르기로 판정한다(사건 "잡기 판정").
+        /// 잡으면 들기(떼도 들고 있고 새로 누르면 던짐), 못 잡으면 자세가 그대로 이어지고 벌칙이 없다.
+        /// </summary>
+        public bool PressGrab;
+        /// <summary>
+        /// 타이밍 받아내기: 잡기 자세 유지 중의 자동 받아내기(IsCatchReady)를 없애고, 떼서 잡기의 CatchFromTick ~ 판정 끝 틱과
+        /// 누를 때 잡기의 판정 틱에만 날아오는 박치기를 받아낸다. 받아낸 뒤는 지금처럼 들기.
+        /// </summary>
+        public bool TimedCatch;
+        /// <summary>떼서 잡기에서 받아내기가 켜지는 틱(뗀 틱 0부터). TimedCatch일 때만 쓴다.</summary>
+        public int CatchFromTick;
+        /// <summary>싹쓸이 잡기 판정 구간: 잡기 판정 구간(누를 때는 자세의 같은 길이) 내내, 반경이 가득 → 몸 가장자리로 줄며 처음 무언가 닿는 틱에 모두 잡는다.</summary>
+        public bool SweepWindow;
+        /// <summary>돌진 잡기 안 A: 경로에서 처음 닿은 유효 대상 하나를 잡고 그 자리에서 돌진을 끝낸다. 싹쓸이는 첫 접촉 틱에 그 자리에서 한 번.</summary>
+        public bool LungeGrabFirst;
+        /// <summary>
+        /// 싹쓸이 한 번(2026-12-09 사용자 결정): 잡기를 누른 채 누를 때 잡기의 판정(자세 ReadyStartupTicks째)을 지난 뒤 떼면, 뗀 잡기는
+        /// 잡기 판정만 하고 싹쓸이 구간을 다시 열지 않는다(한 번 누름에 싹쓸이 판정 한 번). 누를 때 잡기 판정 전에 떼면 뗀 잡기가 싹쓸이한다.
+        /// </summary>
+        public bool SweepOncePerPress;
+        /// <summary>
+        /// "던져진 비행" 판정(벽 파괴·파편 생성·관통·점멸 첫 충돌)을 행동(Thrown)이 아니라 던진 힘(ThrowSlamArmed) 기준으로 본다.
+        /// 그리고 조작이 돌아온 뒤 공중 점프를 하면 던진 방향 속도를 ThrownAirJumpKeep배로 줄인다.
+        /// </summary>
+        public bool ThrowFlightArmed;
+        public float ThrownAirJumpKeep;
+
         public static GripParams Default => new GripParams
         {
             Enabled = true,
@@ -223,6 +252,25 @@ namespace Knockbox.Simulation
             // 보정 기울기는 켜졌거나 0이 아니면 넣는다(설정에 다른 값이 있으면 체크섬도 달라야 한다. 예전 설정은 0이라 그대로).
             if (SharedReach || AssistSlope != 0f)
                 v.Value(nameof(AssistSlope), AssistSlope);
+            // 2026-12-09 0.3.0 QA 반영: 켜졌을 때만 해시한다(그 전 기록·설정 체크섬 그대로). 다른 조건부 값과 겹치지 않는 표지값.
+            if (PressGrab)
+                v.Value(nameof(PressGrab), 0x3A53);
+            if (TimedCatch)
+            {
+                v.Value(nameof(TimedCatch), 0x3A54);
+                v.Value(nameof(CatchFromTick), CatchFromTick);
+            }
+            if (SweepWindow)
+                v.Value(nameof(SweepWindow), 0x3A55);
+            if (LungeGrabFirst)
+                v.Value(nameof(LungeGrabFirst), 0x3A56);
+            if (SweepOncePerPress)
+                v.Value(nameof(SweepOncePerPress), 0x3A58);
+            if (ThrowFlightArmed)
+            {
+                v.Value(nameof(ThrowFlightArmed), 0x3A57);
+                v.Value(nameof(ThrownAirJumpKeep), ThrownAirJumpKeep);
+            }
         }
     }
 
@@ -637,6 +685,19 @@ namespace Knockbox.Simulation
         public int ShotMaxTicks;
         /// <summary>박치기·날아가는 몸이 떨어진 조각을 부술 때(피해 없음) 그 몸이 받는 짧은 히트스탑(타격감).</summary>
         public int SmashHitstop;
+        /// <summary>
+        /// 맵 밖 파편(2026-12-09 0.3.0 QA 반영): 선수 경계 밖에서 멈춘(놓임·느림) 조각을 이 틱만큼 지나면 부스러뜨린다. 0이면 끔.
+        /// 파워업 설정에서만 동작하고, 켜졌을 때만 체크섬에 넣어 그 전 기록은 예전 그대로다.
+        /// </summary>
+        public int OffMapCrumbleTicks;
+        /// <summary>
+        /// 작은 상자 조각(2026-12-09 0.3.0 QA 반영): 상자가 갈라질 때 넓이 FragmentMinArea~SmallChunkMaxArea, 반지름 SmallChunkMaxRadius 이하,
+        /// 볼록 껍질과 넓이 차이 SmallChunkHullSlack 이내이고 아무 데도 묶이지 않은 덩어리는 구조물 대신 파편으로 만든다. 켜졌을 때만 체크섬에 넣는다.
+        /// </summary>
+        public bool SmallChunkShards;
+        public float SmallChunkMaxArea;
+        public float SmallChunkMaxRadius;
+        public float SmallChunkHullSlack;
 
         public static DestructParams Default => new DestructParams
         {
@@ -764,6 +825,15 @@ namespace Knockbox.Simulation
             if (CursorCarry) v.Value(nameof(CursorCarry), true);
                 if (BreakableBoxes) v.Value(nameof(BreakableBoxes), true);
             v.Value(nameof(SmashHitstop), SmashHitstop);
+            // 2026-12-09 0.3.0 QA 반영: 켜졌을 때만 해시한다.
+            if (OffMapCrumbleTicks != 0) v.Value(nameof(OffMapCrumbleTicks), OffMapCrumbleTicks);
+            if (SmallChunkShards)
+            {
+                v.Value(nameof(SmallChunkShards), true);
+                v.Value(nameof(SmallChunkMaxArea), SmallChunkMaxArea);
+                v.Value(nameof(SmallChunkMaxRadius), SmallChunkMaxRadius);
+                v.Value(nameof(SmallChunkHullSlack), SmallChunkHullSlack);
+            }
         }
     }
 

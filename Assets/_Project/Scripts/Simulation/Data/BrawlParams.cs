@@ -31,7 +31,8 @@ namespace Knockbox.Simulation
         /// </summary>
         /// <param name="surfaceMode">표면 이동(7절): 0 끔, 1 D, 2 E.</param>
         public static CombatParams Combat(CombatParams combat, int surfaceMode = 0, bool separateChargeInput = true,
-            bool combinedAttackInput = false, bool revisedBalance = false, bool grip = false, bool slime = false, bool grabRevision = false)
+            bool combinedAttackInput = false, bool revisedBalance = false, bool grip = false, bool slime = false, bool grabRevision = false,
+            bool qaRevision = false)
         {
             combat.Charge.FullChargeTicks = 24;
             combat.Charge.LungeMinSpeed = 24f;
@@ -85,6 +86,21 @@ namespace Knockbox.Simulation
                     combat.Grip.WhiffMove = true;
                     combat.Grip.SharedReach = true;
                     combat.Grip.AssistSlope = 0.2f;
+                    // 2026-12-09 0.3.0 QA 반영(사용자 결정, 잡기 수정 위에서만 켠다): 누를 때 잡기, 타이밍 받아내기(뗀 틱 0부터),
+                    // 싹쓸이 판정 구간, 돌진 잡기 첫 대상(안 A), 던져진 경직 30 → 18과 조작 회복 뒤 공중 점프 감속(×0.5), "던져진 비행" = 던진 힘.
+                    if (qaRevision)
+                    {
+                        combat.Grip.PressGrab = true;
+                        combat.Grip.TimedCatch = true;
+                        combat.Grip.CatchFromTick = 0;
+                        combat.Grip.SweepWindow = true;
+                        combat.Grip.LungeGrabFirst = true;
+                        // 같은 날 "누른 채 떼면 싹쓸이 판정이 두 번" → 사용자 결정으로 한 번(이 반영 기록이 아직 없어 같은 묶음에 넣었다).
+                        combat.Grip.SweepOncePerPress = true;
+                        combat.Grip.ThrowFlightArmed = true;
+                        combat.Grip.ThrownAirJumpKeep = 0.5f;
+                        combat.Grab.ThrownTicks = 18;
+                    }
                 }
             }
             return combat;

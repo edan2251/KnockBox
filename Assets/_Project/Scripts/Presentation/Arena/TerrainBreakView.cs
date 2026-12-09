@@ -43,13 +43,15 @@ namespace Knockbox.Presentation
         readonly float[] flyAge = new float[Fragments];
         readonly float[] flyLife = new float[Fragments];
         readonly int[] flyTick = new int[Fragments];
-        // 싹쓸이로 주운 조각(그 선수의 SweepGrab 사건과 같은 틱): 범위가 팡 뜨고 멈춘 동안 제자리에 있다가, 범위 둘레와 같은
-        // 규칙(ImpactFx.SweepPull: 몸에 가까운 것부터 가속하며)으로 손에 빨려 들어온다.
+        // 싹쓸이로 주운 조각(그 선수의 SweepGrab 사건 틱부터 싹쓸이 판정 구간 안): 그물이 팡 뜨고 멈춘 동안 제자리에 있다가, 잡힌 자리에서
+        // 그물과 같은 박자(ImpactFx.SweepRide)로 손에 끌려와 그물이 다 오므라드는 순간 닿는다.
         readonly int[] sweepTick = { -1, -1 };
         readonly float[] sweepReach = new float[2];
         readonly int[] sweptCount = new int[2];
         readonly bool[] flySwept = new bool[Fragments];
         readonly float[] flyArrived = new float[Fragments];
+        // 그물이 뜬 지 몇 초에 잡혔는가(2026-12-09 싹쓸이 판정 구간: 구간 중 어느 틱에 잡혀도 같은 그물을 타고 함께 손에 닿는다).
+        readonly float[] flyCaught = new float[Fragments];
         float frameDt;
 
         int drawingBox;
@@ -653,7 +655,7 @@ namespace Knockbox.Presentation
         }
 
         /// <summary>
-        /// 빨려 들어오기: 다중 들기 선수가 방금 주운 조각이면 그림 위치를 원래 자리 → 손으로 가속해 옮기고 줄 자국을 긋는다.
+        /// 빨려 들어오기: 다중 들기 선수가 방금 주운 조각이면 그림 위치를 원래 자리 → 손으로 옮기고 줄 자국을 긋는다(싹쓸이로 주웠으면 그물 박자).
         /// 반환값은 도착 직후 밝힘 정도(0~1). 같은 틱을 여러 프레임 그려도 시작은 한 번만, 되감기로 줍기가 취소되면 바로 끝난다.
         /// </summary>
         float FlyIn(int i, in TerrainFragment f, in TerrainFragment pf, int body, in SimState previous, in SimState current, SimConfig config,
@@ -668,10 +670,14 @@ namespace Knockbox.Presentation
                 flyFrom[i] = ToView(from.Position);
                 flyFromAngle[i] = Angle(from.Rotation);
                 float distance = Vector2.Distance(flyFrom[i], at);
-                bool swept = sweepTick[f.Holder] == current.Tick;
+                // 싹쓸이 판정 구간(Grip.SweepWindow)이면 구간 안 어느 틱에 주워도 그물이 끌어온 것이다. 예전 설정은 사건 틱 하나.
+                int since = sweepTick[f.Holder] < 0 ? -1 : current.Tick - sweepTick[f.Holder];
+                int span = config.Combat.Grip.SweepWindow ? config.Combat.Grab.ActiveTicks : 1;
+                bool swept = since >= 0 && since < span;
                 flySwept[i] = swept;
                 flyArrived[i] = -1f;
-                flyAge[i] = 0f;
+                flyCaught[i] = swept ? since * SimConfig.Dt : 0f;
+                flyAge[i] = flyCaught[i];
                 flyLife[i] = swept ? ImpactFx.SweepFieldLife : distance < FlyInMinDistance ? 0f : Mathf.Min(FlyInMax, FlyInBase + distance * FlyInPerUnit);
                 if (swept)
                     sweptCount[f.Holder]++;
@@ -702,8 +708,8 @@ namespace Knockbox.Presentation
         }
 
         /// <summary>
-        /// 싹쓸이로 주운 조각: 범위가 팡 뜨고 멈춘 동안은 주운 자리에 그대로(무엇이 범위 안이었는지 보이게), 그다음 범위 둘레와 같은
-        /// 박자로 손에 빨려 들어오며 짧은 줄 자국을 남긴다. 손에 닿는 순간부터 잠깐 밝아진다(반환값).
+        /// 싹쓸이로 주운 조각: 그물이 팡 뜨고 멈춘 동안은 주운 자리에 그대로(무엇이 범위 안이었는지 보이게), 그다음 그물과 같은
+        /// 박자(SweepRide)로 손에 끌려오며 짧은 줄 자국을 남긴다. 손에 닿는 순간부터 잠깐 밝아진다(반환값).
         /// </summary>
         float SweepIn(int i, int holder, Color terrain, ref Vector2 at, ref float angle)
         {
@@ -715,19 +721,19 @@ namespace Knockbox.Presentation
                 return after >= 1f ? 0f : .55f * (1f - after);
             }
             var target = at;
-            float reach = sweepReach[holder];
-            float distance = Vector2.Distance(flyFrom[i], target);
-            float pull = ImpactFx.SweepPull(flyAge[i], distance, reach);
+            float pull = ImpactFx.SweepRide(flyAge[i], flyCaught[i]);
             if (pull >= 1f)
             {
                 flyArrived[i] = flyAge[i];
                 return .55f;
             }
+            // 걸린 자리에서 지금 손 위치로 당긴다(손이 움직였으면 그쪽으로 늘어나며 끌려온다).
             at = Vector2.LerpUnclamped(flyFrom[i], target, pull);
             angle = Mathf.LerpAngle(flyFromAngle[i], angle, pull);
             if (pull > 0f)
             {
-                var tail = Vector2.LerpUnclamped(flyFrom[i], target, ImpactFx.SweepPull(flyAge[i] - SweepTrailLag, distance, reach));
+                var tail = Vector2.LerpUnclamped(flyFrom[i], target,
+                    ImpactFx.SweepRide(Mathf.Max(flyCaught[i], flyAge[i] - SweepTrailLag), flyCaught[i]));
                 var streak = Color.Lerp(terrain, palette.flash, .35f);
                 streak.a = .55f;
                 Segment(tail, at, .07f + .05f * pull, streak);

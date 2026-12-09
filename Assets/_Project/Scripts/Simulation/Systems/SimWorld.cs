@@ -304,6 +304,8 @@ namespace Knockbox.Simulation
             // 같은 기준 잡기(2026-12-06, Grip.SharedReach): 잡기 판정 구간의 파편 후보를 찾아 상대 후보와 함께 상호작용 판정에서 고르고, 고른 파편을 줍는다.
             var reach = FragmentReach.None;
             TerrainDestruction.FindReach(s, frozen0, frozen1, Config, Arena, ref reach);
+            // 돌진 잡기 안 A(2026-12-09 0.3.0 QA 반영, Grip.LungeGrabFirst): 포획 돌진이 이번 틱 길에서 처음 닿은 조각을 찾아 상대와 함께 고른다.
+            TerrainDestruction.FindLungeContacts(s, prev0, prev1, frozen0, frozen1, Config, Arena, ref reach);
             if (interact && !releasedAtBoundary)
                 FighterCombat.ResolveInteractions(ref s.Fighter0, ref s.Fighter1, frozen0, frozen1, contact, Config, Arena, s.Tick, Events, ref reach);
             else

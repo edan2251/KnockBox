@@ -86,6 +86,9 @@ namespace Knockbox.Game
         readonly bool[] sweepReeling = new bool[2];
         readonly bool[] sweepLanded = new bool[2];
         readonly Vector2[] sweepReelFrom = new Vector2[2];
+        // 그물이 뜬 지 몇 초에 상대가 잡혔는가, 잡히기 전 마지막으로 그린 상대 위치(2026-12-09 싹쓸이 판정 구간: 구간 중간에 잡혀도 그물을 탄다).
+        readonly float[] sweepReelCaught = new float[2];
+        readonly Vector2[] sweepVictimLast = new Vector2[2];
         readonly int[] thrownShards = new int[2];
         readonly Vector2[] thrownAt = new Vector2[2];
         readonly Vector2[] thrownDir = new Vector2[2];
@@ -1431,13 +1434,19 @@ namespace Knockbox.Game
             sweepLanded[holder] = false;
             sweepReeling[holder] = state.GetFighter(1 - holder).Action == ActionState.Held
                 && FighterCombat.HoldsOpponent(state.GetFighter(holder), runner.World.Config);
+            sweepReelCaught[holder] = 0f;
+            sweepVictimLast[holder] = Fighter(1 - holder).transform.localPosition;
             if (sweepReeling[holder])
-                sweepReelFrom[holder] = Fighter(1 - holder).transform.localPosition;
+                sweepReelFrom[holder] = sweepVictimLast[holder];
         }
 
+        /// <summary>선수 holder의 싹쓸이 그물이 아직 오므라드는 중이고 상대를 끌어온 적이 없는가(그동안 잡힌 상대는 그물을 타고 온다).</summary>
+        bool SweepNetOpen(int holder) =>
+            (holder == 0 || holder == 1) && sweepAge[holder] < ImpactFx.SweepFieldLife && !sweepLanded[holder];
+
         /// <summary>
-        /// 싹쓸이 빨아들이기의 상대 그림(2026-12-08): 잡힌 상대를 출발점에서 손(이번 프레임에 그린 실제 위치)으로 범위 둘레와 같은
-        /// 박자(ImpactFx.SweepPull)로 옮긴다. 손에 닿는 순간 원래 잡기 연출(번쩍·고리·흔들림·소리)을 낸다. 끌려오는 동안 풀리면
+        /// 싹쓸이 빨아들이기의 상대 그림(2026-12-08): 잡힌 상대를 출발점(잡히기 전 마지막으로 그린 자리)에서 손(이번 프레임에 그린 실제 위치)으로
+        /// 그물과 같은 박자(ImpactFx.SweepRide)로 옮겨 그물이 다 오므라드는 순간 닿게 한다. 손에 닿는 순간 원래 잡기 연출(번쩍·고리·흔들림·소리)을 낸다. 끌려오는 동안 풀리면
         /// 바로 실제 위치로 돌아간다. 범위가 끝날 때 무언가 모았으면 잡기 색 작은 고리로 마무리한다. 판정·상태와 무관하다.
         /// </summary>
         void UpdateSweepReel(in SimState current, bool stage, float dt)
@@ -1446,17 +1455,30 @@ namespace Knockbox.Game
             {
                 if (sweepAge[k] >= ImpactFx.SweepFieldLife)
                     continue;
-                sweepAge[k] += dt;
                 var holder = Fighter(k);
+                var victim = Fighter(1 - k);
+                // 싹쓸이 판정 구간(2026-12-09): 그물이 오므라드는 중에 잡힌 상대도 잡히기 전 자리에서 그물을 타고 온다.
+                if (!sweepReeling[k] && !sweepLanded[k] && !stage)
+                {
+                    if (current.GetFighter(1 - k).Action == ActionState.Held
+                        && FighterCombat.HoldsOpponent(current.GetFighter(k), runner.World.Config))
+                    {
+                        sweepReeling[k] = true;
+                        sweepReelFrom[k] = sweepVictimLast[k];
+                        sweepReelCaught[k] = sweepAge[k];
+                    }
+                    else
+                        sweepVictimLast[k] = victim.transform.localPosition;
+                }
+                sweepAge[k] += dt;
                 if (sweepReeling[k])
                 {
-                    var victim = Fighter(1 - k);
                     if (stage || current.GetFighter(1 - k).Action != ActionState.Held)
                         sweepReeling[k] = false;
                     else
                     {
                         Vector2 target = victim.transform.localPosition;
-                        float pull = ImpactFx.SweepPull(sweepAge[k], Vector2.Distance(sweepReelFrom[k], target), sweepReach[k]);
+                        float pull = ImpactFx.SweepRide(sweepAge[k], sweepReelCaught[k]);
                         if (pull >= 1f)
                         {
                             sweepReeling[k] = false;
@@ -1468,6 +1490,7 @@ namespace Knockbox.Game
                         }
                         else
                         {
+                            // 잡힌 자리에서 지금 손 위치로 당긴다(손이 움직였으면 그쪽으로 늘어나며 끌려온다).
                             var drawn = Vector2.LerpUnclamped(sweepReelFrom[k], target, pull);
                             victim.transform.localPosition = new Vector3(drawn.x, drawn.y, victim.transform.localPosition.z);
                         }
@@ -1620,12 +1643,28 @@ namespace Knockbox.Game
                 case SimEventType.PowerCheck:
                     overlay.ShowPower(e.Fighter, e.Strength);
                     break;
+                case SimEventType.LungeCaught:
+                {
+                    // 받아내기 성공(2026-12-09 0.3.0 QA 반영: "받아내기 연출을 더 분명하게"): 같은 틱의 잡기 연출 위에
+                    // 패링 색 별 섬광·고리, 받아낸 쪽 외곽선 번쩍임, 짧은 확대(멈칫하는 느낌)와 화면 펄스, 패링 소리를 더한다. 판정과 무관한 연출만.
+                    int catcher = 1 - e.Fighter;
+                    fx.Star(onBody, 8, 1.2f);
+                    fx.RingBurst(onBody, palette.energy, 0.25f, 1.6f, 0.18f);
+                    fx.Glow(onBody, palette.flash, 2.8f, 0.5f, 0.2f);
+                    if (catcher == 0 || catcher == 1)
+                        Fighter(catcher).FlashOutline(5f * Frame);
+                    AddTrauma(0.3f, e.Direction.X);
+                    Punch(0.018f, 6f * Frame);
+                    postFx.Pulse(0.2f, 0.12f);
+                    sfxPlayer.Play(Sfx.Parry);
+                    break;
+                }
                 case SimEventType.Grab:
                 {
                     // 손이 붙는 순간: 양쪽 짧은 번쩍임, 작은 고리, 약한 흔들림.
                     int grabber = 1 - e.Fighter;
-                    // 싹쓸이로 잡혀 끌려오는 중이면 손에 닿는 순간(UpdateSweepReel)으로 미룬다.
-                    if ((grabber == 0 || grabber == 1) && sweepReeling[grabber])
+                    // 싹쓸이로 잡혀 끌려오는 중이면(그물이 오므라드는 동안 잡힌 것 포함, 2026-12-09) 손에 닿는 순간(UpdateSweepReel)으로 미룬다.
+                    if ((grabber == 0 || grabber == 1) && (sweepReeling[grabber] || SweepNetOpen(grabber)))
                         break;
                     Fighter(grabber).Flash(2f * Frame);
                     fx.RingBurst(onBody, palette.flash, 0.2f, 1.0f, 0.12f);
@@ -1816,6 +1855,12 @@ namespace Knockbox.Game
                     // 몸 중심에서 끌어오는 거리(Strength = 몸 반 크기 + 반경)까지, 판정과 같은 지형 교차(FighterCombat.SweepReach)로
                     // 벽에 막히는 데까지만 잡기 색 반투명 원판과 테두리 한 줄을 시전 자리에 팡 띄웠다가 몸으로 빨아들인다
                     // (같은 날 피드백으로 펼침 제거·빨아들이기). 범위로 잡힌 상대·조각도 같은 박자로 끌려온다. 판정과 무관한 연출만.
+                    // 2026-12-09 "그물이 생긴 뒤 원 전체가 한 번 슉 옮겨 간다" 피드백: 잡기를 누른 채 움직이다 떼면 누를 때 잡기의 판정(자세 3틱째)과
+                    // 뗀 뒤 떼서 잡기의 판정 첫 틱에 사건이 두 번 나서(약 0.1초 뒤 옮겨 간 자리) 두 번째 사건이 그물을 새 자리에 다시 띄웠다.
+                    // 같은 날 사용자 결정으로 판정도 한 번이 됐다(Grip.SweepOncePerPress, QaRevisionTests.SweepOncePerPress_…). 그 스위치가 꺼진
+                    // 설정(예전 기록)도 앞 그물이 아직 오므라드는 중이면 그 그물을 이어 간다(그 사이 잡힌 상대는 열린 그물을 타고, 조각은 앞 사건 기준).
+                    if (fx.SweepFieldAlive(e.Fighter))
+                        break;
                     var at = V(e.Position);
                     var arena = runner.World.Arena;
                     float body = runner.World.Config.HalfBody;

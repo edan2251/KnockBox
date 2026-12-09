@@ -33,7 +33,8 @@ namespace Knockbox.Game.UI
         public const int QuickLunge = 0, StrongLunge = 1;
         public const int GrabReady = 0, Grab = 1, Throw = 2;
         public const int WallBreak = 0, FragmentThrow = 1;
-        public const int BasicsPage = 0, LungePage = 1, GrabPage = 2, TerrainPage = 3;
+        public const int BotToggle = 0, BotDuel = 1;
+        public const int BasicsPage = 0, LungePage = 1, GrabPage = 2, TerrainPage = 3, BotPage = 4;
 
         /// <summary>사용자가 정한 과제 목록(2026-11-30). 문구의 가운데 점 대신 "/"를 쓴다.</summary>
         public static readonly Page[] Pages =
@@ -48,11 +49,15 @@ namespace Knockbox.Game.UI
                 new Task("강한 박치기", "{RMB} 길게 누른 뒤 떼기", 2)),
             new Page("잡기 / 던지기",
                 new Task("잡기 준비", "{LMB} 길게 누르기", 1),
-                new Task("잡기", "상대 가까이서 {LMB}", 1),
-                new Task("던지기", "{@잡기} 후 {LMB}", 2)),
+                new Task("잡기", "주변에서 {LMB} 누르기, 또는 누른 채 다가가 떼기", 1),
+                new Task("던지기", "{@잡기} 후 {LMB} 다시 누르기", 2)),
             new Page("지형 파괴 / 파편",
                 new Task("벽 파괴", "벽에 상대를 {@던지기} 또는 {@강한 박치기}", 3),
-                new Task("파편 던지기", "{@벽 파괴} 후 떨어진 파편을 {@잡기} 후 {@던지기}", 2)),
+                new Task("파편 던지기", "상대를 벽에 {@던지기}한 뒤, 떨어진 파편을 {@잡기} 후 {@던지기}", 2)),
+            // 5쪽(2026-12-09 QA 반영): B·R은 시뮬레이션 사건이 아니라 PracticeSession이 Mark로 직접 센다.
+            new Page("봇과 대결",
+                new Task("봇 켜기", "{B}로 연습 상대 봇 켜기 / 끄기", 1),
+                new Task("대결 시작", "{R}로 난이도를 고른 뒤 {R}로 시작", 1)),
         };
 
         /// <summary>땅에서 걸은 것으로 볼 연속 틱(0.5초)과 벽을 탄 것으로 볼 연속 틱(0.3초).</summary>
@@ -193,6 +198,9 @@ namespace Knockbox.Game.UI
             climb = me.Action == ActionState.Climb ? climb + 1 : 0;
             if (climb == ClimbTicks) Add(BasicsPage, Climb);
         }
+
+        /// <summary>시뮬레이션 사건이 아닌 과제(봇 켜기·대결 시작)를 화면 쪽에서 센다. 다른 과제와 같이 지금 펼친 페이지만 센다.</summary>
+        public void Mark(int page, int task) => Add(page, task);
 
         void Add(int page, int task)
         {

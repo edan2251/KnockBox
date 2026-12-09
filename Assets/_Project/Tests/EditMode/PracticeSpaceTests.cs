@@ -169,5 +169,24 @@ namespace Knockbox.Tests.EditMode
             Assert.AreEqual(0, list.NextUnfinished(PracticeChecklist.Pages.Length - 1));
             Assert.IsFalse(list.AllDone);
         }
+
+        /// <summary>5쪽 "봇과 대결"(2026-12-09 QA 반영): B·R은 화면 쪽이 Mark로 센다. 다른 과제처럼 펼친 페이지만 센다.</summary>
+        [Test]
+        public void Checklist_BotPage_MarkedByPracticeSession_OnlyOnShownPage()
+        {
+            var list = new PracticeChecklist();
+            Assert.AreEqual("봇과 대결", PracticeChecklist.Pages[PracticeChecklist.BotPage].Title);
+            int progressed = 0;
+            list.Progressed += (page, task, done) => progressed++;
+            list.Mark(PracticeChecklist.BotPage, PracticeChecklist.BotToggle);
+            Assert.AreEqual(0, list.Count(PracticeChecklist.BotPage, PracticeChecklist.BotToggle), "보지 않는 페이지는 세지 않는다");
+            list.ShowPage(PracticeChecklist.BotPage);
+            list.Mark(PracticeChecklist.BotPage, PracticeChecklist.BotToggle);
+            list.Mark(PracticeChecklist.BotPage, PracticeChecklist.BotDuel);
+            Assert.IsTrue(list.PageDone(PracticeChecklist.BotPage));
+            Assert.AreEqual(2, progressed);
+            Assert.IsFalse(list.AllDone, "다른 쪽이 남아 있으면 튜토리얼 완료가 아니다");
+            Assert.AreEqual(0, list.NextUnfinished(PracticeChecklist.BotPage));
+        }
     }
 }

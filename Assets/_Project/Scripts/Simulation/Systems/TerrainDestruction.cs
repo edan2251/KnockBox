@@ -480,15 +480,66 @@ namespace Knockbox.Simulation
         {
             if (!config.Combat.Grip.SharedReach || !Active(s, arena) || arena.FragmentBodyCount == 0)
                 return;
-            if (!frozen0 && FighterCombat.IsGrabActive(s.Fighter0, config) && HeldBy(s.Terrain, 0) < 0)
+            // 누를 때 잡기(Grip.PressGrab, 2026-12-09)의 판정 틱도 떼서 잡기와 같은 파편 고르기를 한다.
+            if (!frozen0 && FighterCombat.IsGrabJudging(s.Fighter0, config) && HeldBy(s.Terrain, 0) < 0)
                 reach.Fragment0 = BestReach(s, s.Fighter0, config, arena);
-            if (!frozen1 && FighterCombat.IsGrabActive(s.Fighter1, config) && HeldBy(s.Terrain, 1) < 0)
+            if (!frozen1 && FighterCombat.IsGrabJudging(s.Fighter1, config) && HeldBy(s.Terrain, 1) < 0)
                 reach.Fragment1 = BestReach(s, s.Fighter1, config, arena);
             // 싹쓸이 잡기(2026-12-08 카드 4단계): 잡기 판정 첫 틱이면 반경 안의 줍기 조건 조각(놓임, 거의 멈춤)을 모두 후보로 둔다.
-            if (!frozen0 && FighterCombat.IsGrabActive(s.Fighter0, config))
-                reach.Sweep0 = SweepMask(s, s.Fighter0, FighterCombat.SweepNow(s.Fighter0, config), config, arena);
-            if (!frozen1 && FighterCombat.IsGrabActive(s.Fighter1, config))
-                reach.Sweep1 = SweepMask(s, s.Fighter1, FighterCombat.SweepNow(s.Fighter1, config), config, arena);
+            // 싹쓸이 판정 구간(Grip.SweepWindow, 2026-12-09)이면 판정 구간 내내 지금 몸 위치·줄어드는 반경으로 본다(GrabSweepNow).
+            if (!frozen0)
+                reach.Sweep0 = SweepMask(s, s.Fighter0, FighterCombat.GrabSweepNow(s.Fighter0, config), config, arena);
+            if (!frozen1)
+                reach.Sweep1 = SweepMask(s, s.Fighter1, FighterCombat.GrabSweepNow(s.Fighter1, config), config, arena);
+        }
+
+        /// <summary>
+        /// 돌진 잡기 안 A(Grip.LungeGrabFirst, 2026-12-09 0.3.0 QA 반영): 이동이 끝난 뒤 상호작용 판정 전에, 포획 돌진이 이번 틱 지나간 길
+        /// (이동 전 → 이동 후 몸 중심, 몸 반 크기 + PowerCards.LungeGrabReach)에서 처음 닿는 놓인·날아가는 조각(경로 위 위치가 가장 앞, 같으면 앞 자리)과,
+        /// 첫 접촉 틱에 펼칠 싹쓸이 반경(가득) 안의 줍기 조건 조각을 찾는다. 방금 생긴 조각(맞기 쉼 중)은 들지 않는다(규칙 7). 판정은 FighterCombat이 한다.
+        /// </summary>
+        public static void FindLungeContacts(in SimState s, in FighterState before0, in FighterState before1, bool frozen0, bool frozen1,
+            SimConfig config, ArenaDef arena, ref FragmentReach reach)
+        {
+            if (!config.Combat.Grip.LungeGrabFirst || !Active(s, arena) || arena.FragmentBodyCount == 0)
+                return;
+            reach.LungeFrom0 = before0.Position;
+            reach.LungeFrom1 = before1.Position;
+            if (!frozen0)
+                FirstLungeShard(s, before0, s.Fighter0, 0, config, arena, out reach.LungeSlot0, out reach.LungeAt0, out reach.LungeSweep0);
+            if (!frozen1)
+                FirstLungeShard(s, before1, s.Fighter1, 1, config, arena, out reach.LungeSlot1, out reach.LungeAt1, out reach.LungeSweep1);
+        }
+
+        static void FirstLungeShard(in SimState s, in FighterState before, in FighterState now, int index, SimConfig config, ArenaDef arena,
+            out int slot, out float at, out int sweepMask)
+        {
+            slot = -1;
+            at = float.MaxValue;
+            sweepMask = 0;
+            if (!(FighterCombat.CaptureLunge(before, config) || FighterCombat.CaptureLunge(now, config)) || !CanHold(now, config))
+                return;
+            float reach = config.HalfBody + config.Combat.PowerCards.LungeGrabReach;
+            var from = before.Position;
+            var path = now.Position - from;
+            float pathSq = path.LengthSquared;
+            for (int i = 0; i < TerrainState.FragmentCapacity && i < arena.FragmentBodyCount; i++)
+            {
+                var frag = s.Terrain.GetFragment(i);
+                if (frag.Mode != FragmentMode.Loose && frag.Mode != FragmentMode.Flying)
+                    continue;
+                ref readonly var body = ref PropState.At(s.Props, arena.FragmentBody(i));
+                if (body.GetHitCooldown(index) > 0)
+                    continue;
+                float t = pathSq > 0f ? SimMath.Clamp(Vec2.Dot(body.Position - from, path) / pathSq, 0f, 1f) : 0f;
+                float limit = reach + FragmentRadius(frag);
+                if ((body.Position - (from + path * t)).LengthSquared > limit * limit || t >= at)
+                    continue;
+                slot = i;
+                at = t;
+            }
+            if (slot >= 0)
+                sweepMask = SweepMask(s, now, Augments.SweepRadius(now.Augments, config), config, arena);
         }
 
         /// <summary>몸 가장자리에서 sweep 안에 있는 줍기 조건 조각(놓임, 거의 멈춤)의 자리 비트. sweep이 0이면 0.</summary>
@@ -526,7 +577,10 @@ namespace Knockbox.Simulation
                 PickUp(ref s, ref s.Fighter1, 1, reach.Picked1, reach.Aim1, config, arena, events);
             int swept0 = reach.Swept0, swept1 = reach.Swept1;
             if ((swept0 | swept1) == 0)
+            {
+                PickUpLungeContacts(ref s, reach, config, arena, events);
                 return;
+            }
             int both = swept0 & swept1;
             for (int i = 0; both != 0 && i < TerrainState.FragmentCapacity && i < arena.FragmentBodyCount; i++)
             {
@@ -538,6 +592,62 @@ namespace Knockbox.Simulation
             }
             PickUpMask(ref s, ref s.Fighter0, 0, swept0, reach.Aim0, config, arena, events);
             PickUpMask(ref s, ref s.Fighter1, 1, swept1, reach.Aim1, config, arena, events);
+            PickUpLungeContacts(ref s, reach, config, arena, events);
+        }
+
+        /// <summary>
+        /// 돌진 잡기 안 A(2026-12-09): 상호작용 판정이 잡게 한 조각(LungeTaken)을 든다. 상호작용 판정이 처리하지 않은 포획 돌진(두 선수 판정이 없는 틱,
+        /// 또는 이번 틱 이동으로 돌진이 끝남)이 조각에 처음 닿았으면 여기서 그 조각(과 싹쓸이 반경 안 조각)을 잡고 돌진을 끝낸다. 둘이 같은 조각이면 가까운 쪽.
+        /// </summary>
+        static void PickUpLungeContacts(ref SimState s, in FragmentReach reach, SimConfig config, ArenaDef arena, SimEventBuffer events)
+        {
+            if (!config.Combat.Grip.LungeGrabFirst || arena.FragmentBodyCount == 0)
+                return;
+            int take0 = reach.LungeDone0 ? reach.LungeTaken0 : LateLungeTake(ref s.Fighter0, 0, reach.LungeSlot0, reach.LungeSweep0, config, s.Tick, events);
+            int take1 = reach.LungeDone1 ? reach.LungeTaken1 : LateLungeTake(ref s.Fighter1, 1, reach.LungeSlot1, reach.LungeSweep1, config, s.Tick, events);
+            if ((take0 | take1) == 0)
+                return;
+            int both = take0 & take1;
+            for (int i = 0; both != 0 && i < TerrainState.FragmentCapacity && i < arena.FragmentBodyCount; i++)
+            {
+                if ((both & (1 << i)) == 0)
+                    continue;
+                var center = PropState.At(s.Props, arena.FragmentBody(i)).Position;
+                if (FighterCombat.FirstIsCloser(s.Fighter0.Position, s.Fighter1.Position, center, s.Tick)) take1 &= ~(1 << i);
+                else take0 &= ~(1 << i);
+            }
+            CaptureMaskPickUp(ref s, ref s.Fighter0, 0, FreeShards(s, take0, arena), config, arena, events);
+            CaptureMaskPickUp(ref s, ref s.Fighter1, 1, FreeShards(s, take1, arena), config, arena, events);
+        }
+
+        /// <summary>상호작용 판정 밖에서 처리하는 안 A의 조각 첫 접촉: 조각(과 싹쓸이 반경 안 조각)을 잡을 비트. 아직 포획 돌진 중이면 그 자리에서 끝낸다.</summary>
+        static int LateLungeTake(ref FighterState f, int index, int slot, int sweepMask, SimConfig config, int tick, SimEventBuffer events)
+        {
+            // 이번 틱 받아내기·피격 등으로 들 수 없는 상태가 됐으면 잡지 않는다.
+            if (slot < 0 || !CanHold(f, config))
+                return 0;
+            float sweep = Augments.SweepRadius(f.Augments, config);
+            if (sweep > 0f)
+                events?.Add(new SimEvent(tick, SimEventType.SweepGrab, index, f.Position, Vec2.Zero, config.HalfBody + sweep));
+            if (FighterCombat.CaptureLunge(f, config))
+            {
+                f.Velocity = Vec2.Zero;
+                f.ThrowPending = false;
+                f.RestartAction(ActionState.Airborne);
+            }
+            return (1 << slot) | (sweep > 0f ? sweepMask : 0);
+        }
+
+        /// <summary>아직 아무도 들지 않은(놓임·날아감) 조각만 남긴다(같은 틱 다른 판정이 먼저 든 조각 제외).</summary>
+        static int FreeShards(in SimState s, int mask, ArenaDef arena)
+        {
+            for (int i = 0; mask != 0 && i < TerrainState.FragmentCapacity && i < arena.FragmentBodyCount; i++)
+            {
+                var mode = s.Terrain.GetFragment(i).Mode;
+                if ((mask & (1 << i)) != 0 && mode != FragmentMode.Loose && mode != FragmentMode.Flying)
+                    mask &= ~(1 << i);
+            }
+            return mask;
         }
 
         static void PickUpMask(ref SimState s, ref FighterState f, int index, int mask, Vec2 aim, SimConfig config, ArenaDef arena, SimEventBuffer events)
@@ -876,8 +986,8 @@ namespace Knockbox.Simulation
         {
             if (!Active(s, arena))
                 return;
-            s.Terrain.Cooldown0 = NextCooldown(s.Terrain.Cooldown0, s.Fighter0);
-            s.Terrain.Cooldown1 = NextCooldown(s.Terrain.Cooldown1, s.Fighter1);
+            s.Terrain.Cooldown0 = NextCooldown(s.Terrain.Cooldown0, s.Fighter0, config);
+            s.Terrain.Cooldown1 = NextCooldown(s.Terrain.Cooldown1, s.Fighter1, config);
             Sweep(ref s, ref s.Fighter0, 0, config, arena, events);
             Sweep(ref s, ref s.Fighter1, 1, config, arena, events);
         }
@@ -885,22 +995,31 @@ namespace Knockbox.Simulation
         /// <summary>떼어 내는 역할(3단 박치기·던져진 몸)이면서 충분히 센가. 잔해·점수 숫자 부수기에 쓴다.</summary>
         static bool Destroys(in FighterState before, SimConfig config)
         {
-            int kind = before.Action == ActionState.Thrown ? KindThrown : before.Action == ActionState.Lunge ? KindLunge : KindKnock;
+            int kind = ThrownFlight(before, config) ? KindThrown : before.Action == ActionState.Lunge ? KindLunge : KindKnock;
             float speed = SimMath.Length(before.Velocity);
             int role = RoleOf(kind, speed, before, config);
             return (role == RoleOpen || role == RoleThrow) && BaseReach(kind, speed, config) >= config.Combat.Destruct.ScoreBreakReach;
         }
 
-        static byte NextCooldown(byte cooldown, in FighterState f)
+        static byte NextCooldown(byte cooldown, in FighterState f, SimConfig config)
         {
             if (cooldown == LaunchSpent)
-                return InLaunch(f) ? LaunchSpent : (byte)0;
+                return InLaunch(f, config) ? LaunchSpent : (byte)0;
             return cooldown > 0 ? (byte)(cooldown - 1) : (byte)0;
         }
 
         /// <summary>한 번의 비행(던져짐·맞아 날아감·박치기) 중인가. 끝나면(착지·회복) 파괴 기회가 돌아온다.</summary>
-        static bool InLaunch(in FighterState f) =>
-            f.Action == ActionState.Thrown || f.Action == ActionState.Hitstun || f.Action == ActionState.Lunge;
+        static bool InLaunch(in FighterState f, SimConfig config) =>
+            ThrownFlight(f, config) || f.Action == ActionState.Hitstun || f.Action == ActionState.Lunge;
+
+        /// <summary>
+        /// 던져진 비행인가. 2026-12-09 0.3.0 QA 반영(Grip.ThrowFlightArmed): 던져짐 상태가 끝나도(경직 18틱) 던진 힘이 살아 있으면(ThrowSlamArmed)
+        /// 던져진 몸으로 본다. 그래야 조작이 돌아온 뒤의 벽꽝에서도 벽이 부서지고 파편·관통·점멸 첫 충돌이 난다. 박치기 중이면 박치기로 본다.
+        /// 꺼진 설정은 예전처럼 던져짐 상태만.
+        /// </summary>
+        public static bool ThrownFlight(in FighterState f, SimConfig config) =>
+            f.Action == ActionState.Thrown
+            || (config.Combat.Grip.ThrowFlightArmed && f.Action != ActionState.Lunge && FighterCombat.ThrowSlamArmed(f, config));
 
         /// <summary>떼어 내는 역할로 지형을 바꿨으면 이 비행의 파괴 기회를 쓴다.</summary>
         static void SpendLaunch(ref SimState s, int index, int role)
@@ -910,12 +1029,12 @@ namespace Knockbox.Simulation
             if (index == 0) s.Terrain.Cooldown0 = LaunchSpent; else s.Terrain.Cooldown1 = LaunchSpent;
         }
 
-        static bool Breaks(in FighterState f) =>
-            f.HitstopTicks == 0 && (f.Action == ActionState.Thrown || f.Action == ActionState.Hitstun || f.Action == ActionState.Lunge);
+        static bool Breaks(in FighterState f, SimConfig config) =>
+            f.HitstopTicks == 0 && (ThrownFlight(f, config) || f.Action == ActionState.Hitstun || f.Action == ActionState.Lunge);
 
         static void Sweep(ref SimState s, ref FighterState f, int index, SimConfig config, ArenaDef arena, SimEventBuffer events)
         {
-            if (!Breaks(f))
+            if (!Breaks(f, config))
                 return;
             // 잔해 부수기를 이동 전에도(2026-11-26): 패인 자리에 쌓인 조각이 몸을 먼저 막아 다음 충격이 지형에 닿지 못했다.
             var step = f.Velocity * SimConfig.Dt;
@@ -923,7 +1042,7 @@ namespace Knockbox.Simulation
             SmashFragments(ref s, f, f.Position + step, index, config, arena, events);
             if ((index == 0 ? s.Terrain.Cooldown0 : s.Terrain.Cooldown1) > 0)
                 return;
-            int kind = f.Action == ActionState.Thrown ? KindThrown : f.Action == ActionState.Lunge ? KindLunge : KindKnock;
+            int kind = ThrownFlight(f, config) ? KindThrown : f.Action == ActionState.Lunge ? KindLunge : KindKnock;
             int role = RoleOf(kind, SimMath.Length(f.Velocity), f, config);
             var velocity = f.Velocity;
             // 관통 투척(2026-12-08 카드 3단계): 던진 사람이 카드를 가졌으면 정면 충격은 늘 뚫고(통로 폭 × 배율), 이 비행의 파괴 기회를 쓰지 않는다.
@@ -1701,7 +1820,7 @@ namespace Knockbox.Simulation
             apex = hit + into * 2f;
         }
 
-        static void SpawnFragment(ref SimState s, Vec2[] pts, int n, Vec2 apex, Vec2 velocity, int index, byte tint, SimConfig config, ArenaDef arena, SimEventBuffer events, Scratch sc)
+        static int SpawnFragment(ref SimState s, Vec2[] pts, int n, Vec2 apex, Vec2 velocity, int index, byte tint, SimConfig config, ArenaDef arena, SimEventBuffer events, Scratch sc)
         {
             ref readonly var d = ref config.Combat.Destruct;
             int slot = -1, oldest = -1, oldestTicks = -1;
@@ -1721,7 +1840,7 @@ namespace Knockbox.Simulation
             if (slot < 0)
             {
                 Debris(ref s, pts, n, velocity, events);
-                return;
+                return -1;
             }
             // 꼭짓점이 여섯보다 많으면 모양에 가장 덜 중요한 꼭짓점(이웃과 만드는 삼각형이 가장 작은 것)부터 뺀다.
             for (int k = 0; k < n; k++) sc.D[k] = pts[k];
@@ -1794,7 +1913,7 @@ namespace Knockbox.Simulation
                         Park(ref s, slot, config, arena);
                     }
                     Debris(ref s, sc.D, m, velocity, events);
-                    return;
+                    return -1;
                 }
             }
             var frag = new TerrainFragment { Mode = FragmentMode.Loose, Holder = -1, VertexCount = (byte)m, Tint = tint };
@@ -1810,6 +1929,7 @@ namespace Knockbox.Simulation
             body.SetHitCooldown(index, 18);
             ApplyFragment(frag, slot, arena);
             events.Add(new SimEvent(s.Tick, SimEventType.FragmentSpawn, index, center, v, slot));
+            return slot;
         }
 
         // 이동·전투 뒤 ------------------------------------------------------------------------------
@@ -1853,7 +1973,8 @@ namespace Knockbox.Simulation
         /// </summary>
         static void CaptureFragments(ref SimState s, in FighterState before0, in FighterState before1, SimConfig config, ArenaDef arena, SimEventBuffer events)
         {
-            if (arena.FragmentBodyCount == 0)
+            // 안 A(Grip.LungeGrabFirst, 2026-12-09)는 첫 접촉만 잡는다: FindLungeContacts → 상호작용 판정 → PickUpReached.
+            if (arena.FragmentBodyCount == 0 || config.Combat.Grip.LungeGrabFirst)
                 return;
             int mask0 = CaptureMask(s, before0, s.Fighter0, 0, config, arena);
             int mask1 = CaptureMask(s, before1, s.Fighter1, 1, config, arena);
@@ -1987,7 +2108,7 @@ namespace Knockbox.Simulation
 
         static void SmashFragments(ref SimState s, in FighterState before, Vec2 now, int index, SimConfig config, ArenaDef arena, SimEventBuffer events)
         {
-            if (!Breaks(before) || arena.FragmentBodyCount == 0 || !Destroys(before, config))
+            if (!Breaks(before, config) || arena.FragmentBodyCount == 0 || !Destroys(before, config))
                 return;
             if (PassesFragments(before, config))
                 return;
@@ -2027,7 +2148,7 @@ namespace Knockbox.Simulation
         /// </summary>
         static void ShatterScoreBodies(ref SimState s, in FighterState before, int index, SimConfig config, ArenaDef arena, SimEventBuffer events)
         {
-            if (!s.Props.Graph.Enabled || !Breaks(before) || !Destroys(before, config))
+            if (!s.Props.Graph.Enabled || !Breaks(before, config) || !Destroys(before, config))
                 return;
             var now = s.GetFighter(index);
             float half = config.HalfBody + 0.05f;
@@ -2136,6 +2257,21 @@ namespace Knockbox.Simulation
                     && (!config.Match.PowerCards || (PropPhysics.Asleep(body, config.Combat.Props) && f.Ticks > config.Combat.PowerCards.RestCrumbleTicks)))
                 {
                     // 2026-11-26: 구멍(원래 지형 자리) 안에서 멈춘 조각은 부스러진다. 조각끼리·구멍 벽에 끼어 길을 막고 떠 있지 않게.
+                    events.Add(new SimEvent(s.Tick, SimEventType.FragmentDebris, SimEvent.NoFighter, body.Position, Vec2.Zero, FragmentArea(f)));
+                    f.Mode = FragmentMode.None;
+                    f.Holder = -1;
+                    f.VertexCount = 0;
+                    s.Terrain.SetFragment(i, f);
+                    Park(ref s, i, config, arena);
+                    continue;
+                }
+                // 0.3.0 QA 반영(2026-12-09): 선수 경계 밖(가운데가 경계 너머)에서 멈춘 조각은 OffMapCrumbleTicks(약 0.5초) 멈춰 있으면 부스러진다.
+                // 선수가 닿을 수 없는 맵 가장자리 지형 위에 파편이 쌓여 공용 8칸을 차지하지 않게. 날아서 나가는 조각은 그대로다.
+                // 파워업 카드 경기에서만 동작하고, 꺼진 설정(0)은 예전 기록 그대로다.
+                if (d.OffMapCrumbleTicks > 0 && config.Match.PowerCards && arena.HasBoundary && f.Mode == FragmentMode.Loose
+                    && TouchesBoundary(body.Position, 0f, arena) && SimMath.Length(body.Velocity) < d.SettleSpeed
+                    && body.SleepTicks >= SimMath.Min(d.OffMapCrumbleTicks, config.Combat.Props.SleepTicks))
+                {
                     events.Add(new SimEvent(s.Tick, SimEventType.FragmentDebris, SimEvent.NoFighter, body.Position, Vec2.Zero, FragmentArea(f)));
                     f.Mode = FragmentMode.None;
                     f.Holder = -1;

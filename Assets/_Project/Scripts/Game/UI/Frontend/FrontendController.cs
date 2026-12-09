@@ -94,7 +94,13 @@ namespace Knockbox.Game.UI
             runner.PointerOverFrontendButton=()=>View.PointerOverPodiumButton() || View.PointerOverEscapeMenu();
             practice=new PracticeSession(runner, presenter.SfxPlayer);
             View.Surrender+=()=>{if(online.Active)online.RequestMatchCommand(MatchCommand.Surrender);else runner.RequestMatchCommand(MatchCommand.Surrender);};
-            View.LeaveMatch+=()=>{if(online.Active)online.RequestMatchCommand(MatchCommand.Leave);else lobby.CancelAndOpen();};
+            // 연습 Esc 메뉴(2026-12-09 QA 반영): 봇 대결의 나가기는 결과 처리 없이 자유 연습으로, 자유 연습의 나가기는 지금까지의 Esc처럼 메인으로.
+            View.LeaveMatch+=()=>{
+                if(online.Active)online.RequestMatchCommand(MatchCommand.Leave);
+                else if(practice.Active && !practice.Free) practice.ReturnToFree();
+                else if(practice.Active){if(!lobby.IsOpen)lobby.TogglePracticeMenu();}
+                else lobby.CancelAndOpen();
+            };
             View.Quit+=QuitGame;
             settings=GameSettings.Load();settings.Apply(presenter);
             // 언어(2026-11-30): 설정의 언어로 화면 글자를 바꾼다. 옵션에서 바꾸면 매 프레임 확인해 바로 반영한다.
@@ -458,6 +464,28 @@ namespace Knockbox.Game.UI
         /// <summary>연결이 로비(혼자·공유 로비 또는 퇴장 전환)에서 끝났는지.</summary>
         bool EndedInLobby => online.Ended && runner.World != null && (runner.World.InLobby || runner.World.InLobbyExit);
 
+        bool practiceMenuPaused, practiceMenuResume;
+
+        /// <summary>
+        /// 연습 Esc 메뉴가 열린 동안 시뮬레이션을 멈추고(runner.Running = false), 닫히면 연 순간의 상태로 되돌린다(디버그 멈춤은 그대로).
+        /// 메인 메뉴로 나갔으면 메뉴가 Running을 정하므로 건드리지 않는다.
+        /// </summary>
+        void PausePracticeForMenu(bool practiceMenu)
+        {
+            if (practiceMenu && View.EscapeMenuOpen)
+            {
+                if (practiceMenuPaused) return;
+                practiceMenuPaused = true;
+                practiceMenuResume = runner.Running;
+                runner.Running = false;
+            }
+            else if (practiceMenuPaused && !View.EscapeMenuOpen)
+            {
+                practiceMenuPaused = false;
+                if (!lobby.IsOpen) runner.Running = practiceMenuResume;
+            }
+        }
+
         void LeaveFreeSpace()
         {
             presenter.BeginFreeSpaceExit();
@@ -503,7 +531,11 @@ namespace Knockbox.Game.UI
             bool battleMenu = online.Active && !online.Ended && !online.DeparturePending && !online.PeerDeparture
                 && SimWorld.CanForfeit(runner.FrontendWorld.State.Match, runner.FrontendWorld.Config.Match)
                 && View.Screen != FrontendScreen.Lobby && View.Screen != FrontendScreen.Waiting;
-            if (!battleMenu && View.EscapeMenuOpen) View.SetEscapeMenu(false);
+            // 연습 Esc 메뉴(2026-12-09 QA 반영): 자유 연습은 계속/나가기, 봇 대결은 계속/항복/나가기. 열린 동안 시간을 멈춘다(Ctrl+P와 같은 방식, 결정론과 무관).
+            bool practiceMenu = !online.Active && !lobby.IsOpen && practice.Active && View.Screen == FrontendScreen.Hidden
+                && spaceWorld == null && !View.SpaceExiting;
+            View.EscapeCanSurrender = online.Active || SimWorld.CanForfeit(runner.FrontendWorld.State.Match, runner.FrontendWorld.Config.Match);
+            if (!battleMenu && !practiceMenu && View.EscapeMenuOpen) View.SetEscapeMenu(false);
             // 로비의 나가기는 Esc 하나(2026-11-19). 방장은 방을 닫고 메인으로(손님도 메인으로 돌아간다),
             // 손님은 메인으로 가고 방장은 같은 로비에서 같은 코드로 다시 기다린다. 둘 다 준비해 퇴장 전환이 시작된 뒤에는 받지 않는다.
             bool roomLobby=View.Screen==FrontendScreen.Lobby && (online.Active||lobby.Reopening) && !online.Ended;
@@ -520,9 +552,14 @@ namespace Knockbox.Game.UI
                 escape = false;
             if (escape && (battleMenu || roomLobby || View.Screen == FrontendScreen.Podium || optionsOpen || joinEntry || createEntry || View.StartMenuOpen || practice.Active))
                 presenter.SfxPlayer.Play(Sfx.UiBack, .45f);
-            if(escape && battleMenu) View.SetEscapeMenu(!View.EscapeMenuOpen);
+            if(escape && battleMenu) View.SetEscapeMenu(!View.EscapeMenuOpen, FrontendView.EscapeMenuKind.Online);
+            else if(escape && practiceMenu)
+                View.SetEscapeMenu(!View.EscapeMenuOpen, practice.Free ? FrontendView.EscapeMenuKind.PracticeFree : FrontendView.EscapeMenuKind.PracticeDuel);
+            // 연습 결과 공간의 Esc는 자유 연습으로 돌아간다(2026-12-09, 체크리스트 진행도 유지). 그 밖의 결과 공간은 지금처럼 나간다.
             else if(escape && View.Screen==FrontendScreen.Podium && !online.Ended)
-                LeaveFreeSpace();
+            {
+                if(online.Active || !practice.Active || !practice.ReturnToFree()) LeaveFreeSpace();
+            }
             else if(escape && roomLobby)
             {
                 if(!runner.World.InLobbyExit && !runner.FrontendWorld.InLobbyExit) LeaveFreeSpace();
@@ -539,6 +576,7 @@ namespace Knockbox.Game.UI
                 else if(spaceWorld==null && !View.SpaceExiting && !lobby.IsOpen)
                     lobby.TogglePracticeMenu();
             }
+            PausePracticeForMenu(practiceMenu);
             if(joinEntry && View.CodeSubmitPressed && !View.NameInputBusy && !lobby.Busy && !online.Active)Join();
             if((View.Screen==FrontendScreen.Podium||View.Screen==FrontendScreen.Lobby) && keyboard!=null && keyboard.rKey.wasPressedThisFrame)TogglePodiumReady();
             ReturnToMainAfterSessionEnded();
