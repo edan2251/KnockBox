@@ -1,0 +1,109 @@
+{
+  "languages": [
+    {
+      "code": "en",
+      "cards": [
+        {
+          "id": 1009,
+          "description": "Blink to the first\nspot your throw\nhits.",
+          "effects": [
+            "No arrival damage",
+            "One copy only"
+          ],
+          "upgrade": []
+        },
+        {
+          "id": 1007,
+          "description": "Thrown foes and\nshards pierce walls\none after another.",
+          "effects": [
+            "Pierces multiple walls"
+          ],
+          "upgrade": [
+            "Wider path"
+          ]
+        },
+        {
+          "id": 1004,
+          "description": "Thrown shards\nkeep growing\nas they fly.",
+          "effects": [
+            "Bigger hits harder",
+            "Slower throws"
+          ],
+          "upgrade": [
+            "Faster growth"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "ja",
+      "cards": [
+        {
+          "id": 1009,
+          "description": "投げたものが\n最初に当たった場所へ\n瞬間移動！",
+          "effects": [
+            "移動先でのダメージなし",
+            "所持は1枚まで"
+          ],
+          "upgrade": []
+        },
+        {
+          "id": 1007,
+          "description": "投げた相手や破片が\n壁を次々と貫いて\n飛んでいく",
+          "effects": [
+            "壁を連続で貫通"
+          ],
+          "upgrade": [
+            "貫通幅アップ"
+          ]
+        },
+        {
+          "id": 1004,
+          "description": "投げた破片が\n飛んでいる間\nどんどん膨らむ",
+          "effects": [
+            "大きいほど威力アップ",
+            "投げる速さダウン"
+          ],
+          "upgrade": [
+            "より速く膨らむ"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "zh-Hans",
+      "cards": [
+        {
+          "id": 1009,
+          "description": "瞬移到投出物\n第一次撞到的位置！",
+          "effects": [
+            "抵达时不造成伤害",
+            "最多持有一张"
+          ],
+          "upgrade": []
+        },
+        {
+          "id": 1007,
+          "description": "扔出的对手和碎片\n会接连穿过墙壁\n继续飞行",
+          "effects": [
+            "连续穿墙"
+          ],
+          "upgrade": [
+            "穿透范围变宽"
+          ]
+        },
+        {
+          "id": 1004,
+          "description": "扔出的碎片\n在飞行中\n不断变大",
+          "effects": [
+            "越大伤害越高",
+            "投掷速度降低"
+          ],
+          "upgrade": [
+            "膨胀更快"
+          ]
+        }
+      ]
+    }
+  ]
+}

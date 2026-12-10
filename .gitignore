@@ -112,6 +112,8 @@ InitTestScene*.unity*
 /Assets/_Project/LocalOnly/
 /Assets/_Project/LocalOnly.meta
 /LocalOnly/Audio/
+/LocalOnly/TrailerPilot/
+/Tools/Trailer/__pycache__/
 /Assets/Screenshots/
 /Assets/Screenshots.meta
 /Assets/_Recovery/
